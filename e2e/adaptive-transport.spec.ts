@@ -59,7 +59,7 @@ test.describe('sticky transport', () => {
         test.skip(!(await phonePortrait(page)), 'Portrait phones only');
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         const bar = (await page.locator('.transport-bar').boundingBox())!;
-        const last = (await page.locator('section[data-panel]').last().boundingBox())!;
+        const last = (await page.locator('section[data-panel]:visible').last().boundingBox())!;
         expect(last.y + last.height).toBeLessThanOrEqual(bar.y + 1);
     });
 });

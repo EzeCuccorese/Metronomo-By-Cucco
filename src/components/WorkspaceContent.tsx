@@ -6,6 +6,7 @@ import type { PanelId } from '../state/layout';
 import { WORKSPACE_TAB_IDS, WORKSPACE_TAB_PANELS, type WorkspaceTabId } from '../state/workspaceTabs';
 import type { SkinId } from '../theme/skins';
 import type { StudySessionState } from '../hooks/useStudySession';
+import type { usePianoSession } from '../hooks/usePianoSession';
 import type { useMetronomeEngine } from '../hooks/useMetronomeEngine';
 import { CHANNEL_LABELS, type useMixer } from '../hooks/useMixer';
 import { Panel } from './Panel';
@@ -32,6 +33,7 @@ export interface WorkspaceContentProps {
   engine: ReturnType<typeof useMetronomeEngine>;
   mixer: ReturnType<typeof useMixer>;
   harmonySummary: string;
+  pianoSession: ReturnType<typeof usePianoSession>;
   trainer: TrainerConfig;
   onTrainerChange: (next: TrainerConfig) => void;
   silence: SilenceSettings;
@@ -85,7 +87,7 @@ const RitmosTab: React.FC<WorkspaceContentProps> = (p) => {
 
 const ArmoniaTab: React.FC<WorkspaceContentProps> = (p) => (
   <>
-    {p.shown('harmony') && (
+    {p.activeTab === 'armonia' && p.shown('harmony') && (
       <Grid size={12}>
         <Panel id="harmony" title="Armonía" summary={p.harmonySummary}>
           <HarmonyBuilder isPlaying={p.isPlaying} />
@@ -95,7 +97,7 @@ const ArmoniaTab: React.FC<WorkspaceContentProps> = (p) => (
     {p.shown('piano') && (
       <Grid size={12}>
         <Panel id="piano" title="Piano" summary="Teclado y melodías">
-          <PianoPanel engine={p.engine} isPlaying={p.isPlaying} />
+          <PianoPanel engine={p.engine} isPlaying={p.isPlaying} session={p.pianoSession} />
         </Panel>
       </Grid>
     )}
@@ -152,11 +154,12 @@ const TAB_RENDERERS: Record<WorkspaceTabId, React.FC<WorkspaceContentProps>> = {
   practica: PracticaTab,
 };
 
-/** Renders the 4 WAI-ARIA tabpanels, mounting only the active tab's content. */
+/** Keeps the piano mounted so a tab switch doesn't disconnect the player's keyboard. */
 export const WorkspaceContent: React.FC<WorkspaceContentProps> = (props) => (
   <>
     {WORKSPACE_TAB_IDS.map((tabId) => {
       const active = props.activeTab === tabId;
+      const keepPianoConnected = tabId === 'armonia' && props.shown('piano');
       const ActiveGrid = TAB_RENDERERS[tabId];
       const anyShown = WORKSPACE_TAB_PANELS[tabId].some(props.shown);
       return (
@@ -168,7 +171,7 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = (props) => (
           hidden={!active}
           className={active ? 'workspace-tabpanel workspace-tabpanel--active' : 'workspace-tabpanel'}
         >
-          {active && (
+          {(active || keepPianoConnected) && (
             anyShown ? (
               <Grid container spacing={{ xs: 1.5, md: 2 }} sx={{ width: '100%' }}>
                 <ActiveGrid {...props} />

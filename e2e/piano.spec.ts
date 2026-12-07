@@ -120,7 +120,7 @@ test.describe('piano', () => {
         expect(await probe.listen(1.2)).toBeLessThan(SILENT);
     });
 
-    test('a recorded melody loops in time with the metronome', async ({ page, probe }) => {
+    test('a melody recorded across a tab switch loops in time with the metronome', async ({ page, probe }) => {
         await openApp(page);
         await selectPreset(page, 'Metronome (4/4)');
         await setBpm(page, 240); // 1 s per 4/4 bar
@@ -139,6 +139,9 @@ test.describe('piano', () => {
         await page.waitForTimeout(150);
         await page.getByTestId('piano-key-64').dispatchEvent('pointerup', { button: 0, pointerId: 7, pointerType: 'mouse' });
 
+        await openTab(page, 'Mezclador');
+        await expect(status).toHaveText('1 nota · 1 compás · sonando en loop', { timeout: 5_000 });
+        await openTab(page, 'Armonía y Piano');
         await expect(status).toContainText('1 nota · 1 compás', { timeout: 5_000 });
         await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true');
 

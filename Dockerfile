@@ -4,11 +4,12 @@
 FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 WORKDIR /app
 
-# Node 26 no trae corepack: pnpm va en su propia capa (no se invalida con cada cambio de dependencias)
-RUN npm i -g pnpm@11
+# Node 26 no trae Corepack. Instalar la versión de pnpm que declara el proyecto.
+COPY package.json ./
+RUN npm i -g "pnpm@$(node -p 'require("./package.json").devEngines.packageManager.version')"
 
 # Copy package descriptors first to cache dependency layers
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 # Copy all source files and configuration

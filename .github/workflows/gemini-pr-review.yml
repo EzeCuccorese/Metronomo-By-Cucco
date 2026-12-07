@@ -5,7 +5,7 @@ on:
     types: [opened, reopened, ready_for_review, synchronize, labeled]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'synchronize' && 'push' || 'event' }}
   # Cancel stale incremental runs on new pushes; keep labeled/open runs intact.
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
@@ -17,25 +17,41 @@ permissions:
   pull-requests: write
 
 jobs:
-  review:
+  engine-version:
     # Automatic on PR open/reopen/ready/synchronize (never for drafts); on demand with the
     # `gemini-review` label, even on drafts.
     if: >-
       (github.event.action == 'labeled' && github.event.label.name == 'gemini-review') ||
       (github.event.action != 'labeled' && github.event.pull_request.draft == false)
-    # Pinned to a commit: this job gets pull-requests: write and the Gemini key, so a
-    # push to the upstream main branch must not change what runs here. Bump both SHAs
-    # together on purpose (Dependabot only proposes it when tags are published).
-    uses: EzeCuccorese/ia-spec-ops-engine/.github/workflows/reusable-gemini-review.yml@fc66590866e9321d1e490a3e3b17e72be4976ccb # v4.1.0
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Read the script SHA from the workflow pin
+        id: pin
+        shell: bash
+        run: |
+          sha="$(sed -nE 's|^[[:space:]]+uses: EzeCuccorese/ia-spec-ops-engine/\.github/workflows/reusable-gemini-review\.yml@([a-f0-9]{40})([[:space:]].*)?$|\1|p' .github/workflows/gemini-pr-review.yml)"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  review:
+    needs: engine-version
+    uses: EzeCuccorese/ia-spec-ops-engine/.github/workflows/reusable-gemini-review.yml@428d7c8c019538fb063e4b42bd583f8a429b4f22 # v5.0.1
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     with:
       language: "Spanish"
       exclude: "*.lock,package-lock.json,dist/*,build/*,public/audio/*"
       standards: "SOLID, Clean Code, Resource Safety, Web Audio Timing Accuracy, React Performance"
-      model: "gemini-flash-latest"
       # The reusable workflow downloads its review script separately: pin that too.
-      engine-ref: "fc66590866e9321d1e490a3e3b17e72be4976ccb"
+      engine-ref: ${{ needs.engine-version.outputs.sha }}
 
   clear-label:
     needs: review

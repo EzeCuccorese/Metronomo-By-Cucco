@@ -68,6 +68,7 @@ vi.mock('./audio/AudioContextManager', () => ({ default: { getInstance: () => ({
 import App from './App';
 import { STORAGE_PREFIX } from './state/storage';
 import { LAYOUT_TODO } from './state/layout';
+import { FakeMidiAccess, stubRequestMidiAccess, unstubRequestMidiAccess } from './test/fakeMidi';
 
 const scheduler = () => FakeScheduler.last!;
 const bpmInput = () => screen.getByTestId('bpm-input') as HTMLInputElement;
@@ -386,7 +387,8 @@ describe('App (integration with a scripted engine)', () => {
 
     describe('view presets', () => {
         const openView = () => fireEvent.click(screen.getByTestId('view-menu-button'));
-        const panels = () => [...document.querySelectorAll('[data-panel]')].map(r => r.getAttribute('aria-label'));
+        const panels = () => [...document.querySelectorAll('[role="tabpanel"]:not([hidden]) [data-panel], .area-study [data-panel]')]
+            .map(r => r.getAttribute('aria-label'));
 
         it('gives a new user "Ritmos"', () => {
             localStorage.clear();
@@ -437,6 +439,32 @@ describe('App (integration with a scripted engine)', () => {
             fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Ritmo Predefinido' }));
             fireEvent.click(within(await screen.findByRole('listbox')).getByText('Rock Estándar'));
             expect(screen.getByTestId('cell-kick-2')).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it('keeps edits when switching to another rhythm and back', async () => {
+            render(<App />);
+            fireEvent.pointerDown(screen.getByTestId('cell-kick-2'), { button: 0 });
+            await choose('Ritmo Predefinido', 'Metronome (4/4)');
+            await choose('Ritmo Predefinido', 'Rock Estándar');
+            expect(screen.getByTestId('cell-kick-2')).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('keeps a connected MIDI keyboard playing when switching to the mixer', async () => {
+            const access = new FakeMidiAccess();
+            const keyboard = access.plug('keys', 'Test keyboard');
+            stubRequestMidiAccess(access);
+            try {
+                render(<App />);
+                openTab('Armonía y Piano');
+                fireEvent.click(screen.getByTestId('midi-connect'));
+                expect(await screen.findByTestId('midi-status')).toHaveTextContent('Test keyboard');
+                openTab('Mezclador');
+                expect(screen.queryByRole('region', { name: 'Piano' })).toBeNull();
+                await act(async () => { keyboard.send(0x90, 60, 127); });
+                expect(scheduler().calls.pianoNoteOn.at(-1)).toEqual([60, 1]);
+            } finally {
+                unstubRequestMidiAccess();
+            }
         });
 
         it('pins and unpins Study via the top-left trigger pop-up without losing timer state', async () => {

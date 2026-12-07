@@ -77,7 +77,7 @@ export function useLayout(): LayoutApi {
                     }
                 }
                 if (!changed) return prev;
-                return { ...prev, panels };
+                return { ...prev, panels, custom: prev.preset === 'personalizado' ? panels : prev.custom };
             });
         };
         if (animate) runViewTransition(apply);

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useHarmonySync, useMelodySync } from './useEngineSync';
+import type { Melody } from '../audio/piano/melody';
+import { useHarmonySync } from './useEngineSync';
+import { usePianoSession } from './usePianoSession';
 import { usePersistentState } from './usePersistentState';
 import { STORAGE_PREFIX, isNumber } from '../state/storage';
 
@@ -58,23 +60,25 @@ describe('useHarmonySync', () => {
     });
 });
 
-describe('useMelodySync', () => {
+describe('usePianoSession', () => {
     afterEach(() => localStorage.clear());
     const take = { bars: 1, subdivision: 4, notes: [{ step: 0, midi: 60, velocity: 0.9, length: 1 }] };
 
     it('loops the stored melody', () => {
         put('piano.melody.v1', take);
-        const setMelody = vi.fn();
-        renderHook(() => useMelodySync({ setMelody }));
-        expect(setMelody).toHaveBeenLastCalledWith(take);
+        let playingMelody: Melody | null | undefined;
+        const setMelody = (melody: Melody | null) => { playingMelody = melody; };
+        renderHook(() => usePianoSession({ setMelody, subscribeMelodyRecorded: () => () => {} }));
+        expect(playingMelody).toEqual(take);
     });
 
     it('sends nothing to loop when the loop is switched off', () => {
         put('piano.melody.v1', take);
         put('piano.settings', { octave: 3, computerKeys: false, scale: 'none', bars: 2, loop: false });
-        const setMelody = vi.fn();
-        renderHook(() => useMelodySync({ setMelody }));
-        expect(setMelody).toHaveBeenLastCalledWith(null);
+        let playingMelody: Melody | null | undefined;
+        const setMelody = (melody: Melody | null) => { playingMelody = melody; };
+        renderHook(() => usePianoSession({ setMelody, subscribeMelodyRecorded: () => () => {} }));
+        expect(playingMelody).toBeNull();
     });
 
     it('does not mirror unrelated keys', () => {

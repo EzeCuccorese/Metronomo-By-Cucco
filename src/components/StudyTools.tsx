@@ -58,16 +58,16 @@ interface StudyToolsProps {
     bare?: boolean;
 }
 
-function useStudyPanelProps({ onStopRequest, session, pinned, onTogglePin }: Omit<StudyToolsProps, 'bare'>) {
+type StudyPanelProps = Omit<StudyToolsProps, 'onStopRequest' | 'session'> & { session: StudySessionState };
+
+function useStudyPanelProps({ session, pinned, onTogglePin }: StudyPanelProps) {
     const totalBarsPracticed = usePlayback(s => s.totalBars);
-    const localSession = useStudySession(onStopRequest);
-    const activeSession = session ?? localSession;
     const {
         tasksHook: { tasks, activeTaskId, setActiveTaskId, addTask, deleteTask, toggleSubtask, toggleTaskComplete },
         pomodoro: { mode: timerType, timeLeft, isActive, progress, toggle: toggleTimer, reset: resetTimer, setMode },
         notice,
         clearNotice,
-    } = activeSession;
+    } = session;
     const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
 
     // Dialog State
@@ -103,8 +103,8 @@ function useStudyPanelProps({ onStopRequest, session, pinned, onTogglePin }: Omi
     return { totalBarsPracticed, tasks, activeTaskId, setActiveTaskId, deleteTask, toggleSubtask, toggleTaskComplete, expandedTaskId, setExpandedTaskId, timerType, timeLeft, isActive, progress, toggleTimer, resetTimer, setMode, isDialogOpen, setIsDialogOpen, newTaskTitle, setNewTaskTitle, newTaskPomodoros, setNewTaskPomodoros, newTaskSubtasks, setNewTaskSubtasks, handleAddTask, notice, clearNotice, pinButton };
 }
 
-export default function StudyTools({ onStopRequest, session, pinned, onTogglePin, bare = false }: StudyToolsProps) {
-    const s = useStudyPanelProps({ onStopRequest, session, pinned, onTogglePin });
+function StudyTools({ session, pinned, onTogglePin, bare = false }: StudyPanelProps) {
+    const s = useStudyPanelProps({ session, pinned, onTogglePin });
     const {
         totalBarsPracticed, tasks, activeTaskId, setActiveTaskId, deleteTask, toggleSubtask, toggleTaskComplete,
         expandedTaskId, setExpandedTaskId, timerType, timeLeft, isActive, progress, toggleTimer, resetTimer, setMode,
@@ -386,4 +386,15 @@ export default function StudyTools({ onStopRequest, session, pinned, onTogglePin
             {body}
         </Panel>
     );
+}
+
+function LocalStudyPanel({ onStopRequest, ...props }: Omit<StudyToolsProps, 'session'>) {
+    const session = useStudySession(onStopRequest);
+    return <StudyTools {...props} session={session} />;
+}
+
+export default function StudyToolsWithSession({ onStopRequest, session, ...props }: StudyToolsProps) {
+    return session
+        ? <StudyTools {...props} session={session} />
+        : <LocalStudyPanel {...props} onStopRequest={onStopRequest} />;
 }

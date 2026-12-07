@@ -5,7 +5,7 @@ import { WorkspaceTabs } from '../WorkspaceTabs';
 describe('WorkspaceTabs', () => {
   afterEach(cleanup);
 
-  it('renders an accessible tablist with no aria-controls and roving tabindex', () => {
+  it('links each tab to its panel and gives only the selected tab a tab stop', () => {
     const onSelectTab = vi.fn();
     render(
       <WorkspaceTabs activeTab="ritmos" onSelectTab={onSelectTab} skin="obsidian" onSelectSkin={vi.fn()} />,
@@ -15,7 +15,9 @@ describe('WorkspaceTabs', () => {
     expect(tabs).toHaveLength(4);
     expect(tablist.children).toHaveLength(4);
 
-    tabs.forEach(tab => expect(tab).not.toHaveAttribute('aria-controls'));
+    expect(tabs.map(tab => tab.getAttribute('aria-controls'))).toEqual([
+      'workspace-panel-ritmos', 'workspace-panel-armonia', 'workspace-panel-mezcla', 'workspace-panel-practica',
+    ]);
     expect(screen.getByTestId('tab-ritmos')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('tab-ritmos')).toHaveAttribute('tabindex', '0');
     expect(screen.getByTestId('tab-armonia')).toHaveAttribute('tabindex', '-1');

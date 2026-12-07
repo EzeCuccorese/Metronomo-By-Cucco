@@ -67,6 +67,7 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
               role="tab"
               id={`workspace-tab-${tab.id}`}
               data-testid={`tab-${tab.id}`}
+              aria-controls={`workspace-panel-${tab.id}`}
               aria-selected={selected}
               tabIndex={selected ? 0 : -1}
               className="workspace-tab"

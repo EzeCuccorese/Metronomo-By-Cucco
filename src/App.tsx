@@ -38,7 +38,8 @@ import type { PaletteCommand } from './components/CommandPalette';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useLayout } from './hooks/useLayout';
 import { useMixer } from './hooks/useMixer';
-import { useHarmonySync, useMelodySync } from './hooks/useEngineSync';
+import { useHarmonySync } from './hooks/useEngineSync';
+import { usePianoSession } from './hooks/usePianoSession';
 import { LayoutContext } from './state/LayoutContext';
 import { PANEL_IDS, PANEL_LABELS, PANEL_PRESET_ORDER, PRESET_LABELS } from './state/layout';
 import type { LayoutPreset, PanelId, PanelState } from './state/layout';
@@ -122,9 +123,8 @@ function App() {
 
   const loadPreset = useCallback((patternId: string) => {
     const id = normalizePatternId(patternId);
-    const isCustom = id === CUSTOM_PATTERN_ID;
-    const wasOverridden = !isCustom && id in overrides;
-    if (wasOverridden) {
+    const restoresCurrentPreset = id !== CUSTOM_PATTERN_ID && id === currentPattern.id && id in overrides;
+    if (restoresCurrentPreset) {
       setOverrides(prev => {
         if (!(id in prev)) return prev;
         const next = { ...prev };
@@ -132,9 +132,11 @@ function App() {
         return next;
       });
     }
-    const next = isCustom ? resolvePattern(id, overrides) : (getBasePattern(id) ?? PRESET_PATTERNS[0]);
+    const next = restoresCurrentPreset
+      ? (getBasePattern(id) ?? PRESET_PATTERNS[0])
+      : resolvePattern(id, overrides);
     if (isPlaying) {
-      if (id === currentPattern.id && !wasOverridden) {
+      if (id === currentPattern.id && !restoresCurrentPreset) {
         queuePattern(currentPattern);
         setSelectedPatternId(id);
         return;
@@ -248,7 +250,7 @@ function App() {
     onMuteChange: engine.setChannelMute,
   });
   const harmonySummary = useHarmonySync(engine);
-  useMelodySync(engine);
+  const pianoSession = usePianoSession(engine);
 
   const shown = (id: PanelId) => layout.panels[id] !== 'hidden';
   const canRestore = currentPattern.id !== CUSTOM_PATTERN_ID && !!overrides[currentPattern.id];
@@ -322,6 +324,7 @@ function App() {
               engine={engine}
               mixer={mixer}
               harmonySummary={harmonySummary}
+              pianoSession={pianoSession}
               trainer={trainer}
               onTrainerChange={setTrainer}
               silence={silence}

@@ -20,6 +20,7 @@ jobs:
           fetch-depth: 0
 
       - name: Compute next version
+        shell: bash
         run: |
           # Base = the last release merge on main, not the last tag: the tag is created by
           # publish-release.yml in parallel with this run, so it may not exist yet.
