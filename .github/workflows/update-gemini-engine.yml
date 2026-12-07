@@ -1,0 +1,94 @@
+name: Update Gemini engine
+
+on:
+  schedule:
+    - cron: '23 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-gemini-engine
+  cancel-in-progress: false
+
+env:
+  ENGINE_REPO: EzeCuccorese/ia-spec-ops-engine
+  BASE_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          persist-credentials: false
+
+      - name: Read-only access to the private engine
+        id: engine-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ia-spec-ops-engine
+          permission-contents: read
+
+      - name: Find a newer stable release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.engine-token.outputs.token }}
+        run: |
+          read -r current_tag current_sha < .github/gemini-engine-version
+          tag="$(gh api "repos/$ENGINE_REPO/releases/latest" --jq .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$tag" == "$current_tag" || "$(printf '%s\n' "$tag" "$current_tag" | sort -V | tail -n 1)" != "$tag" ]]; then
+            exit 0
+          fi
+          sha="$(gh api "repos/$ENGINE_REPO/commits/$tag" --jq .sha)"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a token scoped to this repository
+        if: steps.release.outputs.sha != ''
+        id: update-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open a pull request for the new pin
+        if: steps.release.outputs.sha != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.update-token.outputs.token }}
+          ENGINE_TAG: ${{ steps.release.outputs.tag }}
+          ENGINE_SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          branch="automation/gemini-engine-$ENGINE_TAG-${ENGINE_SHA:0:12}"
+          if [[ -n "$(gh pr list --head "$branch" --base "$BASE_BRANCH" --json number --jq '.[].number')" ]]; then
+            exit 0
+          fi
+
+          gh auth setup-git
+          pin="$ENGINE_TAG $ENGINE_SHA"
+          if [[ -n "$(git ls-remote --heads origin "refs/heads/$branch")" ]]; then
+            git fetch origin "refs/heads/$branch"
+            [[ "$(git show FETCH_HEAD:.github/gemini-engine-version)" == "$pin" ]]
+          else
+            git switch -c "$branch"
+            printf '%s\n' "$pin" > .github/gemini-engine-version
+            git add .github/gemini-engine-version
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "chore(ci): update Gemini engine to $ENGINE_TAG"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+
+          gh pr create --head "$branch" --base "$BASE_BRANCH" \
+            --title "chore(ci): update Gemini engine to $ENGINE_TAG" \
+            --body "Update the pinned Gemini review engine to $ENGINE_TAG ($ENGINE_SHA)."

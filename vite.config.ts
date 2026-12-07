@@ -3,7 +3,7 @@ import { defineConfig, type Plugin } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { playwright } from '@vitest/browser-playwright'
 import { VitePWA } from 'vite-plugin-pwa'
-import { buildHeadersFile } from './deploy/cloudflareHeaders'
+import { buildHeadersFile } from './deploy/cloudflareHeaders.ts'
 
 /**
  * Reuses the production nginx security headers for `vite preview`, so the E2E suite
@@ -51,8 +51,8 @@ export default defineConfig({
         short_name: 'Metrónomo',
         description: 'Metrónomo profesional y entrenador rítmico con ritmos folclóricos.',
         lang: 'es',
-        theme_color: '#13110f',
-        background_color: '#070605',
+        theme_color: '#0d1118',
+        background_color: '#090c12',
         display: 'standalone',
         display_override: ['standalone'],
         orientation: 'any',

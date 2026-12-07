@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { COMPUTER_KEY_VELOCITY } from '../../hooks/usePianoComputerKeyboard';
 import PianoPanel from '../PianoPanel';
-import { useMelodySync } from '../../hooks/useEngineSync';
+import { usePianoSession } from '../../hooks/usePianoSession';
 import { PlaybackContext } from '../../state/PlaybackContext';
 import { createPlaybackStore } from '../../state/playbackStore';
 import type { PlaybackStore } from '../../state/playbackStore';
@@ -42,15 +42,19 @@ function WithDispatcher({ children }: { children: React.ReactNode }) {
 }
 
 /** App wires the melody loop to the engine (so it survives a hidden card); the card only edits it. */
-const WithMelodySync = ({ engine, isPlaying }: { engine: ReturnType<typeof makeEngine>; isPlaying: boolean }) => {
-    useMelodySync(engine);
-    return <PianoPanel engine={engine as never} isPlaying={isPlaying} />;
+const WithPianoSession = ({ engine, isPlaying, showPiano = true }: {
+    engine: ReturnType<typeof makeEngine>;
+    isPlaying: boolean;
+    showPiano?: boolean;
+}) => {
+    const session = usePianoSession(engine);
+    return showPiano ? <PianoPanel engine={engine as never} isPlaying={isPlaying} session={session} /> : null;
 };
 
 function renderPanel(engine = makeEngine(), isPlaying = false, store: PlaybackStore = createPlaybackStore()) {
     const utils = render(
         <PlaybackContext.Provider value={store}>
-            <WithDispatcher><WithMelodySync engine={engine} isPlaying={isPlaying} /></WithDispatcher>
+            <WithDispatcher><WithPianoSession engine={engine} isPlaying={isPlaying} /></WithDispatcher>
         </PlaybackContext.Provider>
     );
     return { ...utils, engine, store };
@@ -374,6 +378,26 @@ describe('PianoPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Deshacer' })); // before anything was recorded
         expect(stored('piano.melody.v1')).toBeNull();
         expect(screen.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+    });
+
+    it('saves a take that completes with the piano hidden and lets the user undo it on return', () => {
+        const engine = makeEngine();
+        const store = createPlaybackStore();
+        const app = (showPiano: boolean) => (
+            <PlaybackContext.Provider value={store}>
+                <WithDispatcher><WithPianoSession engine={engine} isPlaying showPiano={showPiano} /></WithDispatcher>
+            </PlaybackContext.Provider>
+        );
+        const { rerender } = render(app(true));
+        fireEvent.click(screen.getByRole('button', { name: 'Grabar' }));
+        rerender(app(false));
+        act(() => engine.emitTake(TAKE));
+        expect(stored('piano.melody.v1')).toEqual(TAKE);
+        expect(engine.setMelody).toHaveBeenLastCalledWith(TAKE);
+
+        rerender(app(true));
+        fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+        expect(stored('piano.melody.v1')).toBeNull();
     });
 
     it('shows the count-in and recording progress, and cancels', async () => {

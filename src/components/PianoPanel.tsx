@@ -8,15 +8,14 @@ import { setPianoLayout } from '../shortcuts/pianoLayout';
 import { useKeyLabels } from '../hooks/useKeyLabels';
 import type { MetronomeEngine } from '../hooks/useMetronomeEngine';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { MAX_OCTAVE, MIN_OCTAVE, SCALES, type usePianoSession } from '../hooks/usePianoSession';
 import { DEFAULT_VELOCITY_LEVEL, VELOCITY_LEVELS, usePianoComputerKeyboard } from '../hooks/usePianoComputerKeyboard';
 import { usePlayback } from '../state/PlaybackContext';
-import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
+import { isBoolean } from '../state/storage';
 import { chordPitchClasses, noteToMidi, pitchClass, scalePitchClasses, spanishNoteName } from '../audio/piano/notes';
 import { COMPUTER_LAYOUTS } from '../audio/piano/notes';
 import type { PianoLayout, ScaleMode } from '../audio/piano/notes';
-import { chordSymbol, MODES } from '../theory/harmony';
-import { isMelody, MELODY_BAR_OPTIONS } from '../audio/piano/melody';
-import type { Melody } from '../audio/piano/melody';
+import { chordSymbol } from '../theory/harmony';
 import type { PianoStatus } from '../audio/piano/PianoSampler';
 import PianoKeyboard from './piano/PianoKeyboard';
 import MelodyControls from './piano/MelodyControls';
@@ -25,52 +24,13 @@ import { useMidiInput } from '../hooks/useMidiInput';
 
 type PianoEngine = Pick<MetronomeEngine,
     'harmonyProgression' | 'pianoStatus' | 'pianoNoteOn' | 'pianoNoteOff' | 'setPianoSustain' | 'releaseAllPianoKeys' | 'preloadPiano' |
-    'subscribeMelodyRecorded' | 'recordMelody' | 'cancelMelodyRecording'>;
+    'recordMelody' | 'cancelMelodyRecording'>;
 
 interface PianoPanelProps {
     engine: PianoEngine;
     isPlaying: boolean;
+    session: ReturnType<typeof usePianoSession>;
 }
-
-interface PianoSettings {
-    /** Octave of the lowest visible C (2 -> C2..C4). */
-    octave: number;
-    /** Computer keyboard plays the piano from anywhere (not only with focus in the panel). */
-    computerKeys: boolean;
-    /** "none" or "<pitch class>-<mode>", e.g. "9-minor" (La menor). */
-    scale: string;
-    bars: number;
-    loop: boolean;
-    /** Computer-keyboard letters on the keys (desktop only). Absent in older saves: on. */
-    showLetters?: boolean;
-    /** Velocity level (C / V) of the computer keyboard, an index of VELOCITY_LEVELS. */
-    velocityLevel?: number;
-    /** Computer-keyboard layout: one row (Ableton, default) or two rows (tracker). */
-    layout?: PianoLayout;
-}
-
-const MIN_OCTAVE = 2;
-const MAX_OCTAVE = 4;
-const DEFAULT_SETTINGS: PianoSettings = { octave: 3, computerKeys: false, scale: 'none', bars: 2, loop: true };
-const HISTORY_LIMIT = 20;
-
-const SCALES: { id: string; label: string }[] = [
-    { id: 'none', label: 'Sin escala' },
-    ...Array.from({ length: 12 }, (_, pc) => MODES.map(mode => ({
-        id: `${pc}-${mode.id}`,
-        label: `${spanishNoteName(pc + 60)} ${mode.short}`,
-    }))).flat(),
-];
-
-const isSettings = (v: unknown): v is PianoSettings =>
-    isPlainObject(v) && isNumber(v.octave) && Number.isInteger(v.octave) && v.octave >= MIN_OCTAVE && v.octave <= MAX_OCTAVE &&
-    isBoolean(v.computerKeys) && isString(v.scale) && SCALES.some(s => s.id === v.scale) &&
-    isNumber(v.bars) && (MELODY_BAR_OPTIONS as readonly number[]).includes(v.bars) && isBoolean(v.loop) &&
-    (v.showLetters === undefined || isBoolean(v.showLetters)) &&
-    (v.velocityLevel === undefined || (isNumber(v.velocityLevel) && Number.isInteger(v.velocityLevel) && v.velocityLevel >= 0 && v.velocityLevel < VELOCITY_LEVELS.length)) &&
-    (v.layout === undefined || v.layout === 'ableton' || v.layout === 'tracker');
-
-const isStoredMelody = (v: unknown): v is Melody | null => v === null || isMelody(v);
 
 const STATUS_LABEL: Record<PianoStatus, string> = {
     idle: 'Piano',
@@ -85,18 +45,14 @@ const STATUS_LABEL: Record<PianoStatus, string> = {
  *
  * (ES) Piano tocable con resaltado del acorde, guía de escala y grabación de melodías en loop.
  */
-export default function PianoPanel({ engine, isPlaying }: PianoPanelProps) {
-    const { pianoNoteOn, pianoNoteOff, setPianoSustain, releaseAllPianoKeys, preloadPiano, subscribeMelodyRecorded, recordMelody, cancelMelodyRecording } = engine;
-    const [settings, setSettings] = usePersistentState('piano.settings', DEFAULT_SETTINGS, isSettings);
-    const [melody, setMelody] = usePersistentState<Melody | null>('piano.melody.v1', null, isStoredMelody);
-    const [history, setHistory] = useState<(Melody | null)[]>([]);
+export default function PianoPanel({ engine, isPlaying, session }: PianoPanelProps) {
+    const { pianoNoteOn, pianoNoteOff, setPianoSustain, releaseAllPianoKeys, preloadPiano, recordMelody, cancelMelodyRecording } = engine;
+    const { settings, setSettings, melody, canUndo, replaceMelody, undo } = session;
     const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set());
     const holdCounts = useRef(new Map<number, number>());
     const panelRef = useRef<HTMLElement | null>(null);
-    const melodyRef = useRef(melody);
-    useEffect(() => { melodyRef.current = melody; });
 
-    const update = useCallback((patch: Partial<PianoSettings>) => setSettings(prev => ({ ...prev, ...patch })), [setSettings]);
+    const update = useCallback((patch: Partial<typeof settings>) => setSettings(prev => ({ ...prev, ...patch })), [setSettings]);
 
     // --- Notes (several sources can hold the same key: count them) ---
     const noteOn = useCallback((midi: number, velocity: number) => {
@@ -174,10 +130,10 @@ export default function PianoPanel({ engine, isPlaying }: PianoPanelProps) {
     // --- Samples are downloaded on first interest, not on page load ---
     const preloaded = useRef(false);
     const preload = useCallback(() => {
-        if (preloaded.current) return;
+        if (preloaded.current && engine.pianoStatus !== 'failed') return;
         preloaded.current = true;
         preloadPiano();
-    }, [preloadPiano]);
+    }, [engine.pianoStatus, preloadPiano]);
 
     // --- Sounding chord and scale ---
     const chordIndex = usePlayback(s => s.chordIndex);
@@ -193,25 +149,6 @@ export default function PianoPanel({ engine, isPlaying }: PianoPanelProps) {
         const [pc, mode] = settings.scale.split('-');
         return scalePitchClasses(Number(pc), mode as ScaleMode);
     }, [settings.scale]);
-
-    // --- Melody (the loop reaches the engine through `useMelodySync` in App, so it plays with this card hidden) ---
-
-    useEffect(() => subscribeMelodyRecorded((take, isLateUpdate) => {
-        if (!isLateUpdate) setHistory(prev => [...prev, melodyRef.current].slice(-HISTORY_LIMIT));
-        setMelody(take);
-        setSettings(prev => (prev.loop ? prev : { ...prev, loop: true }));
-    }), [subscribeMelodyRecorded, setMelody, setSettings]);
-
-    const replaceMelody = (next: Melody | null) => {
-        setHistory(prev => [...prev, melody].slice(-HISTORY_LIMIT));
-        setMelody(next);
-    };
-
-    const undo = () => {
-        if (history.length === 0) return;
-        setMelody(history[history.length - 1]);
-        setHistory(prev => prev.slice(0, -1));
-    };
 
     return (
         <Box
@@ -236,7 +173,7 @@ export default function PianoPanel({ engine, isPlaying }: PianoPanelProps) {
                     variant="outlined"
                 />}
                 {chord && (
-                    <Typography variant="caption" sx={{ color: '#e5a95f' }} data-testid="piano-chord">
+                    <Typography variant="caption" sx={{ color: 'var(--skin-accent)' }} data-testid="piano-chord">
                         Acorde: {chordSymbol(chord)} ({chord.map(n => { const m = noteToMidi(n); return m === null ? n : spanishNoteName(m); }).join(' · ')})
                     </Typography>
                 )}
@@ -283,7 +220,7 @@ export default function PianoPanel({ engine, isPlaying }: PianoPanelProps) {
                     <Box role="img" aria-label={`Velocidad del teclado PC: nivel ${velocityLevel + 1} de ${VELOCITY_LEVELS.length}`} data-testid="piano-velocity" data-level={velocityLevel}
                         sx={{ display: 'inline-flex', alignItems: 'flex-end', gap: '2px', height: 20, px: 0.5 }}>
                         {VELOCITY_LEVELS.map((_, i) => (
-                            <Box key={i} sx={{ width: 4, height: 6 + i * 3, borderRadius: '1px', bgcolor: i <= velocityLevel ? '#e5a95f' : '#4a4034' }} />
+                            <Box key={i} sx={{ width: 4, height: 6 + i * 3, borderRadius: '1px', bgcolor: i <= velocityLevel ? 'var(--skin-accent)' : '#334155' }} />
                         ))}
                     </Box>
                 </Tooltip>
@@ -371,7 +308,7 @@ export default function PianoPanel({ engine, isPlaying }: PianoPanelProps) {
                 recordingBar={recordingBar}
                 recordingBars={settings.bars}
                 isPlaying={isPlaying}
-                canUndo={history.length > 0}
+                canUndo={canUndo}
                 onRecord={() => { preload(); void recordMelody(settings.bars); }}
                 onCancel={cancelMelodyRecording}
                 onUndo={undo}

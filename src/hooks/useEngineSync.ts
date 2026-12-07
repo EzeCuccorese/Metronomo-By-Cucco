@@ -1,13 +1,11 @@
 import { useEffect } from 'react';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
-import { isMelody } from '../audio/piano/melody';
-import type { Melody } from '../audio/piano/melody';
 import { usePersistentState } from './usePersistentState';
 import { MODES } from '../theory/harmony';
-import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
+import { isNumber, isPlainObject, isString } from '../state/storage';
 
 /**
- * Keeps the audio engine in step with settings that are edited in a card (Armonía, Piano).
+ * Keeps the audio engine in step with settings that are edited in the Armonía card.
  * These hooks live in App: the card may be hidden (unmounted) or folded and the sound must not change.
  * They read the very same persisted values the cards write (see `usePersistentState`, which keeps
  * every instance of a key in step), so no state needs to be threaded through the cards.
@@ -57,18 +55,4 @@ export function useHarmonySync({ setHarmonyProgression, setHarmonyVolume, setAcc
 
     const degrees = sequence.map(step => step.degree).join('–');
     return `${rootKey} ${MODES.find(m => m.id === mode)?.short ?? mode} · ${degrees || 'sin acordes'}`;
-}
-
-export interface MelodyEngine {
-    setMelody: (melody: Melody | null) => void;
-}
-
-const isLoopSettings = (v: unknown): v is { loop: boolean } => isPlainObject(v) && isBoolean(v.loop);
-const isStoredMelody = (v: unknown): v is Melody | null => v === null || isMelody(v);
-
-/** Pushes the recorded melody loop to the engine (it keeps looping while the piano card is hidden). */
-export function useMelodySync({ setMelody }: MelodyEngine): void {
-    const [settings] = usePersistentState<{ loop: boolean }>('piano.settings', { loop: true }, isLoopSettings);
-    const [melody] = usePersistentState<Melody | null>('piano.melody.v1', null, isStoredMelody);
-    useEffect(() => { setMelody(settings.loop ? melody : null); }, [melody, settings.loop, setMelody]);
 }

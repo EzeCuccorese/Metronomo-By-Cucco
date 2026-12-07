@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
-import { test, expect, openApp, play, selectPreset, setBpm, setMuted, AUDIBLE, SILENT } from './fixtures';
+import { test, expect, openApp, openTab, play, selectPreset, setBpm, setMuted, AUDIBLE, SILENT } from './fixtures';
 
 /** Hovering the panel downloads the samples; waits until the real piano is decoded. */
 async function waitForPianoSamples(page: Page) {
+    await openTab(page, 'Armonía y Piano');
     const panel = page.getByTestId('piano-panel');
     await panel.scrollIntoViewIfNeeded();
     await panel.hover();
@@ -17,6 +18,7 @@ async function choose(page: Page, combobox: string, option: string) {
 test.describe('piano', () => {
     test('the tracker layout plays two rows from the computer keyboard', async ({ page }) => {
         await openApp(page);
+        await openTab(page, 'Armonía y Piano');
         await page.getByTestId('piano-panel').scrollIntoViewIfNeeded();
         await page.getByRole('combobox', { name: /Distribución/ }).click();
         await page.getByRole('option', { name: 'Tracker (2 filas)' }).click();
@@ -40,6 +42,7 @@ test.describe('piano', () => {
             (navigator as unknown as Record<string, unknown>).requestMIDIAccess = async () => access;
         });
         await openApp(page);
+        await openTab(page, 'Armonía y Piano');
         await page.getByTestId('piano-panel').scrollIntoViewIfNeeded();
         await page.getByTestId('midi-connect').click();
         await expect(page.getByTestId('midi-status')).toContainText('Test Keys');
@@ -100,6 +103,7 @@ test.describe('piano', () => {
     test('the "Piano" accompaniment plays the progression on the PIANO mixer channel', async ({ page, probe }) => {
         await openApp(page);
         await selectPreset(page, 'Metronome (4/4)'); // no drums: only the piano is heard
+        await openTab(page, 'Armonía y Piano');
         await page.getByText('I', { exact: true }).click();
         await page.getByText('V', { exact: true }).click();
         await choose(page, 'Estilo', 'Piano (bajo + acordes)');
@@ -116,7 +120,7 @@ test.describe('piano', () => {
         expect(await probe.listen(1.2)).toBeLessThan(SILENT);
     });
 
-    test('a recorded melody loops in time with the metronome', async ({ page, probe }) => {
+    test('a melody recorded across a tab switch loops in time with the metronome', async ({ page, probe }) => {
         await openApp(page);
         await selectPreset(page, 'Metronome (4/4)');
         await setBpm(page, 240); // 1 s per 4/4 bar
@@ -135,6 +139,9 @@ test.describe('piano', () => {
         await page.waitForTimeout(150);
         await page.getByTestId('piano-key-64').dispatchEvent('pointerup', { button: 0, pointerId: 7, pointerType: 'mouse' });
 
+        await openTab(page, 'Mezclador');
+        await expect(status).toHaveText('1 nota · 1 compás · sonando en loop', { timeout: 5_000 });
+        await openTab(page, 'Armonía y Piano');
         await expect(status).toContainText('1 nota · 1 compás', { timeout: 5_000 });
         await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true');
 

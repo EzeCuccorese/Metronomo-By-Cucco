@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0 (lee la versión de `packageManager`)
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (lee la versión de `packageManager`)
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0 (lee la versión de `packageManager`)
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (lee la versión de `packageManager`)
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -60,7 +60,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate nginx.conf with the production image
         run: |
+          image="$(awk '$1 == "FROM" && $2 ~ /^nginx:/ {print $2}' Dockerfile)"
+          test -n "$image"
           docker run --rm \
             -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "$PWD/deploy/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro" \
-            nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7 nginx -t
+            "$image" nginx -t
