@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0 - 2026-12-07
+
+### Features
+- Audio and UI improvements, CI workflows, and dependency updates.
+- Obsidian Slate theme, accessible layout, SVG glyphs, folklore calibration, non-destructive figures.
+- Add functional workspace tabs, 3 skins, and silent E2E audio.
+
+### Fixes
+- Improve audio engine accuracy, UI layout, and StudyTools accessibility.
+- Update desktop visual baseline and guard empty release range.
+- Queue factory preset on engine when restoring while playing.
+- Notify consumer when queued same-id preset applies.
+- Preserve compact view presets when returning to a tab.
+- Preserve workspace state and align CI with production.
+- Load Gemini review from the private engine release.
+- Review engine updates with the approved pin.
+- Resolve the default branch for scheduled engine updates.
+
 ## 1.0.1 - 2026-10-20
 
 ### Fixes
