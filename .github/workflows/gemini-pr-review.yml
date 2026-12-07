@@ -5,9 +5,8 @@ on:
     types: [opened, reopened, ready_for_review, synchronize, labeled]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'synchronize' && 'push' || 'event' }}
-  # Cancel stale incremental runs on new pushes; keep labeled/open runs intact.
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 # A reusable workflow can't get more token permissions than its caller grants:
 # without this block the nested job (which needs pull-requests: write to post
@@ -47,25 +46,22 @@ jobs:
           repositories: ia-spec-ops-engine
           permission-contents: read
 
-      - name: Resolve the latest published engine release
-        if: steps.configured.outputs.enabled == 'true'
-        id: engine
-        shell: bash
-        env:
-          GH_TOKEN: ${{ steps.engine-token.outputs.token }}
-        run: |
-          tag="$(gh api "repos/$ENGINE_REPO/releases/latest" --jq .tag_name)"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          sha="$(gh api "repos/$ENGINE_REPO/commits/$tag" --jq .sha)"
-          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Gemini review engine: $tag ($sha)" >> "$GITHUB_STEP_SUMMARY"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.configured.outputs.enabled == 'true'
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Read the locked engine version
+        if: steps.configured.outputs.enabled == 'true'
+        id: engine
+        shell: bash
+        run: |
+          read -r tag sha < .github/gemini-engine-version
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Gemini review engine: $tag ($sha)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check out the engine review files
         if: steps.configured.outputs.enabled == 'true'
