@@ -17,41 +17,88 @@ permissions:
   pull-requests: write
 
 jobs:
-  engine-version:
-    # Automatic on PR open/reopen/ready/synchronize (never for drafts); on demand with the
-    # `gemini-review` label, even on drafts.
+  review:
+    # Automatic for open PRs, or on demand with the gemini-review label.
     if: >-
       (github.event.action == 'labeled' && github.event.label.name == 'gemini-review') ||
       (github.event.action != 'labeled' && github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      sha: ${{ steps.pin.outputs.sha }}
+    env:
+      ENGINE_REPO: EzeCuccorese/ia-spec-ops-engine
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Read the script SHA from the workflow pin
-        id: pin
+      - name: Check Gemini configuration
+        id: configured
         shell: bash
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          sha="$(sed -nE 's|^[[:space:]]+uses: EzeCuccorese/ia-spec-ops-engine/\.github/workflows/reusable-gemini-review\.yml@([a-f0-9]{40})([[:space:]].*)?$|\1|p' .github/workflows/gemini-pr-review.yml)"
+          if [[ -n "$GEMINI_API_KEY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Read-only access to the private engine
+        if: steps.configured.outputs.enabled == 'true'
+        id: engine-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ia-spec-ops-engine
+          permission-contents: read
+
+      - name: Resolve the latest published engine release
+        if: steps.configured.outputs.enabled == 'true'
+        id: engine
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.engine-token.outputs.token }}
+        run: |
+          tag="$(gh api "repos/$ENGINE_REPO/releases/latest" --jq .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha="$(gh api "repos/$ENGINE_REPO/commits/$tag" --jq .sha)"
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Gemini review engine: $tag ($sha)" >> "$GITHUB_STEP_SUMMARY"
 
-  review:
-    needs: engine-version
-    uses: EzeCuccorese/ia-spec-ops-engine/.github/workflows/reusable-gemini-review.yml@428d7c8c019538fb063e4b42bd583f8a429b4f22 # v5.0.1
-    secrets:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-    with:
-      language: "Spanish"
-      exclude: "*.lock,package-lock.json,dist/*,build/*,public/audio/*"
-      standards: "SOLID, Clean Code, Resource Safety, Web Audio Timing Accuracy, React Performance"
-      # The reusable workflow downloads its review script separately: pin that too.
-      engine-ref: ${{ needs.engine-version.outputs.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.configured.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the engine review files
+        if: steps.configured.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.engine.outputs.sha }}
+          token: ${{ steps.engine-token.outputs.token }}
+          path: .engine_tools
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/gemini_review.py
+            .github/copilot-code-review-instructions.md
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.configured.outputs.enabled == 'true'
+        with:
+          python-version: '3.11'
+
+      - name: Run Gemini review
+        if: steps.configured.outputs.enabled == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_EVENT_ACTION: ${{ github.event.action }}
+          BEFORE_SHA: ${{ github.event.before }}
+          REVIEW_LANGUAGE: Spanish
+          EXCLUDE_PATTERNS: "*.lock,package-lock.json,dist/*,build/*,public/audio/*"
+          REVIEW_STANDARDS: "SOLID, Clean Code, Resource Safety, Web Audio Timing Accuracy, React Performance"
+        run: python .engine_tools/.github/scripts/gemini_review.py
 
   clear-label:
     needs: review
