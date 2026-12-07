@@ -56,8 +56,18 @@ jobs:
         if: steps.configured.outputs.enabled == 'true'
         id: engine
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          read -r tag sha < .github/gemini-engine-version
+          # A proposed engine update is itself reviewed with the currently approved pin.
+          git cat-file -e "$BASE_SHA^{commit}"
+          if pin="$(git show "$BASE_SHA:.github/gemini-engine-version" 2>/dev/null)"; then
+            read -r tag sha <<< "$pin"
+          else
+            # Bootstrap PRs whose base predates the lock file.
+            tag=v5.0.1
+            sha=428d7c8c019538fb063e4b42bd583f8a429b4f22
+          fi
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
