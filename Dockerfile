@@ -1,7 +1,7 @@
 # Multi-stage build for Metrónomo by Cucco
 
 # Stage 1: Build the React/Vite application
-FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS builder
 WORKDIR /app
 
 # Node 26 no trae Corepack. Instalar la versión de pnpm que declara el proyecto.
