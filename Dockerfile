@@ -19,7 +19,7 @@ COPY . .
 RUN pnpm build
 
 # Stage 2: Serve the application using Nginx
-FROM nginx:1.31.7-alpine@sha256:892bb2152464f0c5d8972593a5f5afaf8054552580b699d95f8ff4af08c2d33d
+FROM nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 # Custom Nginx configuration and shared security headers
