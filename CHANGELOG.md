@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 - 2026-12-26
+
+### Features
+- mejoras de audio y UI, workflows de CI y actualización de dependencias (#84)
+
 ## 1.0.1 - 2026-10-20
 
 ### Fixes
