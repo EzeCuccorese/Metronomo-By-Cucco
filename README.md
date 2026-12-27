@@ -2,6 +2,8 @@
 
 Metrónomo profesional y entrenador rítmico para músicos, con foco en ritmos folclóricos argentinos y latinoamericanos. Es una PWA: se instala en el celular o la PC desde el navegador y funciona sin conexión.
 
+> **Estado local · 27 de diciembre de 2026.** La implementación de 6B está integrada localmente. La fase 7 sigue en curso con los 20 patrones anteriores y cinco ejercicios de estudio nuevos. La coordinación reportó aprobada localmente la PWA de 25 estilos (1/1); la E2E completa registró 231 aprobadas y 50 omitidas, antes de las correcciones de caja y ride. Hay que repetir las pruebas después de esos cambios; siguen pendientes licencias, agrupaciones irregulares y revisión musical. Esta validación local no implica merge ni publicación.
+
 ## Funciones
 
 - **Metrónomo de precisión.** Usa un reloj en un Web Worker con agendado *lookahead* sobre el reloj de Web Audio. El click cae exacto sobre la grilla, sin jitter.

@@ -169,11 +169,11 @@ Las mezclas estéreo de zamba y bossa se escucharon desde capturas de la app a 4
 
 La compilación de producción y los controles estáticos pasaron. Vitest aprobó 820 pruebas. Playwright aprobó 228 y omitió 50 en macOS. La revisión independiente cerró los cinco fallos iniciales y detectó dos adicionales de sincronización. Las pruebas de regresión y la repetición de la sonda del motor comprobaron las últimas dos correcciones.
 
-### 6B · Interpretación y pruebas · En revisión (PR #105)
+### 6B · Interpretación y pruebas · Integrada localmente
 
 Introducir variaciones reproducibles con semilla, densidad y articulación, con controles opcionales. Separar el azar de la interpretación del que decide los silencios de estudio. El clic mantiene su instante exacto. Validar con repeticiones idénticas, cambios de tempo y pruebas largas sin deriva. Sumar cortes, entradas, finales y variaciones por vuelta. Para ampliar timbres de bajo, piano y guitarra se requieren muestras con procedencia y permisos verificables o síntesis propia. Medir el peso y la memoria antes de incluirlas en la caché sin conexión.
 
-**Resumen local de 6B · 27 de diciembre de 2026.** Se incorporaron ajustes opcionales de interpretación reproducible (semilla, humanización, densidad, articulación y variación) y fraseo (`intro`, cortes cada 4 u 8 compases y final), conservando el clic exacto y el comportamiento por defecto. En `PolyphonicSynth`, el recorte usa la duración original para los offsets y `effectiveDuration` para cortar colas sin comprimir los ataques en `quarters`, `offbeats`, `arpeggio_8`, `zamba_base` y `pad`.
+**Resumen local de 6B · 27 de diciembre de 2026.** La implementación quedó integrada en el trabajo local. Se incorporaron ajustes opcionales de interpretación reproducible (semilla, humanización, densidad, articulación y variación) y fraseo (`intro`, cortes cada 4 u 8 compases y final), conservando el clic exacto y el comportamiento por defecto. En `PolyphonicSynth`, el recorte usa la duración original para los offsets y `effectiveDuration` para cortar colas sin comprimir los ataques en `quarters`, `offbeats`, `arpeggio_8`, `zamba_base` y `pad`.
 
 - **Decisiones de comportamiento.** El cambio de tempo se difiere al final del compás únicamente cuando ese compás tiene un corte o un final ya programado. Sin corte ni final, el tempo cambia de inmediato. Un pedido de cierre tardío, cuando el último compás ya está programado, completa el compás entero sin aplicar un final parcial.
 - **Verificación local.** Vitest aprobó **921 pruebas en 80 archivos** con **86,28 % de cobertura de líneas** y Playwright aprobó **228 pruebas** y omitió **50 en macOS**, además de compilación de producción, lint y controles de diseño en verde. Las pruebas del repositorio (`PolyphonicSynth.test.ts`, `bandGrid.test.ts`, `pianoAccompaniment.test.ts`, `performanceSettings.test.ts`, `arrangementCues.test.ts`, `Scheduler.test.ts` y `useExercises.test.ts`) cubren interpretación por compás, cortes y finales sin comprimir el ritmo, reloj simulado de 31 minutos, control de transición y compatibilidad de ejercicios con y sin `cues` por defecto.
@@ -185,6 +185,10 @@ Introducir variaciones reproducibles con semilla, densidad y articulación, con 
 ## Fase 7 — Biblioteca visual de estilos
 
 Distinguir una base de percusión de un arreglo con acompañamiento. Revisar primero los 20 patrones existentes y sus imágenes. Incorporar por tandas folclore argentino, jazz, música brasileña y latina, rock, pop, funk, blues, reggae, tango, milonga y candombe. Cada ficha indica métrica, agrupación, tempo sugerido, instrumentos y variantes. Definir explícitamente las agrupaciones irregulares, por ejemplo 2+2+3 y 3+2+2.
+
+**Estado local · 27 de diciembre de 2026.** Fase en curso: a los 20 patrones anteriores se sumaron cinco ejercicios de estudio (`jazz_swing`, `pop_straight`, `funk_sixteenths`, `reggae_one_drop`, `tango_marcato`). La coordinación reportó la prueba PWA de 25 como aprobada localmente (1/1); la E2E completa registró 231 aprobadas y 50 omitidas. Ambas ejecuciones anteceden las correcciones de caja y ride, por lo que hay que repetir las pruebas después. Esto describe validación local, no un merge.
+
+Siguen pendientes la procedencia y licencias de imágenes y muestras, la revisión de agrupaciones irregulares, la prueba posterior a las correcciones y la revisión musical con intérpretes. Las portadas de los cinco ejercicios nuevos siguen provisionales.
 
 **Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
 

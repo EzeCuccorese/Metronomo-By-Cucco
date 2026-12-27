@@ -5,7 +5,6 @@ import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { usePlayback } from '../state/PlaybackContext';
 import type { WorkspaceTabId } from '../state/workspaceTabs';
 import type { MixerApi } from '../hooks/useMixer';
-import { CHANNEL_LABELS } from '../hooks/useMixer';
 import { harmonyGrid } from '../theory/harmonicRhythm';
 import { chordSymbol } from '../theory/harmony';
 import type { ExerciseLibrary } from '../hooks/useExercises';
@@ -103,7 +102,7 @@ export function PlayRoom(p: Props) {
                     <div className="desk-row"><b>Mezcla</b><button onClick={() => edit('mezcla')}>Ajustar</button></div>
                     <div>{mixer.visibleChannels.map(channel =>
                         <button key={channel.id} onClick={() => mixer.toggleMute(channel.id)} aria-pressed={channel.isMuted}
-                            aria-label={`Silenciar ${CHANNEL_LABELS[channel.id]}`}>{CHANNEL_LABELS[channel.id]}</button>)}</div>
+                            aria-label={`Silenciar ${mixer.channelLabels[channel.id]}`}>{mixer.channelLabels[channel.id]}</button>)}</div>
                 </section>
             </div>
         </div>

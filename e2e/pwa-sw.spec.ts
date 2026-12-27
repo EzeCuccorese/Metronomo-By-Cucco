@@ -1,6 +1,19 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { test, expect, openApp, play, stop, setBpm, setMuted, selectPreset, AUDIBLE } from './fixtures';
+import { STYLE_CATALOG } from '../src/rhythms/styleCatalog';
+import { STUDY_PATTERNS } from '../src/rhythms/patterns/studyStyles';
+
+const EXPECTED_BASE_STYLE_IDS = [
+    'rock_basic', 'blues_shuffle', 'samba', 'chacarera', 'chacarera_trunca',
+    'zamba', 'gato', 'chamame', 'salsa_clave_3_2', 'cumbia', 'salsa_clave_2_3',
+    'milonga_pampeana', 'bossa_nova', 'malambo', 'vidala', 'chaya', 'candombe',
+    'huayno', 'tresDosTres', 'metronome_4_4',
+] as const;
+const EXPECTED_STUDY_STYLE_IDS = [
+    'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato',
+] as const;
+const EXPECTED_STYLE_IDS = [...EXPECTED_BASE_STYLE_IDS, ...EXPECTED_STUDY_STYLE_IDS];
 
 /**
  * Real service worker (this project is the only one that does not block them): offline use and the
@@ -55,15 +68,36 @@ async function openStyleLibrary(page: import('@playwright/test').Page) {
 }
 
 async function decodeStyleCovers(page: import('@playwright/test').Page) {
+    const cards = page.locator('[data-testid^="genre-card-"]');
+    const cardIds = await cards.evaluateAll(elements => elements.map(element =>
+        element.getAttribute('data-testid')?.replace(/^genre-card-/, '') ?? ''));
+    expect(cardIds.length).toBeGreaterThan(0);
+    expect(new Set(cardIds).size).toBe(cardIds.length);
+    expect([...cardIds].sort()).toEqual([...EXPECTED_STYLE_IDS].sort());
+
     const images = page.locator('[data-testid^="genre-card-"] img');
-    await expect(images).toHaveCount(20);
+    await expect(images).toHaveCount(EXPECTED_STYLE_IDS.length);
     const decoded = await images.evaluateAll(async elements => {
         const covers = elements as HTMLImageElement[];
         for (const cover of covers) cover.loading = 'eager';
         await Promise.all(covers.map(cover => cover.decode()));
         return covers.map(cover => ({ src: new URL(cover.src).pathname, width: cover.naturalWidth, height: cover.naturalHeight }));
     });
+    expect(decoded).toHaveLength(EXPECTED_STYLE_IDS.length);
     expect(decoded.every(cover => cover.width > 0 && cover.height > 0)).toBe(true);
+}
+
+function verifyStyleCatalogIds() {
+    const expectedIds = [...EXPECTED_STYLE_IDS];
+    const catalogIds = STYLE_CATALOG.map(({ pattern }) => pattern.id);
+    const studyIds = STUDY_PATTERNS.map(({ id }) => id);
+
+    expect(expectedIds.length).toBeGreaterThan(0);
+    expect(new Set(expectedIds).size).toBe(expectedIds.length);
+    expect(catalogIds.length).toBeGreaterThan(0);
+    expect(new Set(catalogIds).size).toBe(catalogIds.length);
+    expect([...catalogIds].sort()).toEqual([...expectedIds].sort());
+    expect([...studyIds].sort()).toEqual([...EXPECTED_STUDY_STYLE_IDS].sort());
 }
 
 async function checkForUpdate(page: import('@playwright/test').Page) {
@@ -87,7 +121,8 @@ test.describe('offline', () => {
         await stop(page);
     });
 
-    test('opens all style covers and plays a base offline with click muted', async ({ page, context, probe }) => {
+    test('opens every expected style cover and plays funk offline with click muted', async ({ page, context, probe }) => {
+        verifyStyleCatalogIds();
         await openControlled(page);
         await selectPreset(page, 'Metronome (4/4)');
         const selectedPreset = page.getByTestId('preset-select').locator('input');
@@ -99,11 +134,11 @@ test.describe('offline', () => {
         await openStyleLibrary(page);
         await decodeStyleCovers(page);
 
-        await page.getByTestId('genre-card-rock_basic').click();
-        await expect(selectedPreset).toHaveValue('rock_basic');
+        await page.getByTestId('genre-card-funk_sixteenths').click();
+        await expect(selectedPreset).toHaveValue('funk_sixteenths');
         await setMuted(page, 'click', true);
         await play(page);
-        expect(await probe.listen(1.5), 'the Rock base has audible digital output while click is muted').toBeGreaterThan(AUDIBLE);
+        expect(await probe.listen(1.5), 'the funk base has digital output while click is muted').toBeGreaterThan(AUDIBLE);
         await stop(page);
     });
 });

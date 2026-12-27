@@ -12,6 +12,7 @@ import { usePlaybackStore } from '../state/PlaybackContext';
 interface MixerConsoleProps {
   /** The strips to draw. The mix is owned by `useMixer` (in App) so it keeps sounding while this card is hidden. */
   channels: ChannelState[];
+  channelLabels?: Record<ChannelId, string>;
   view: MixerView;
   onViewChange: (view: MixerView) => void;
   showAll: boolean;
@@ -68,6 +69,7 @@ const panLabel = (pan: number) =>
 
 export const MixerConsole: React.FC<MixerConsoleProps> = ({
   channels,
+  channelLabels = CHANNEL_LABELS,
   view,
   onViewChange,
   showAll,
@@ -241,7 +243,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       {view === 'compact' ? (
         <div className="mixer-rows">
           {channels.map((ch) => {
-            const label = CHANNEL_LABELS[ch.id];
+            const label = channelLabels[ch.id];
             return (
               <div
                 key={ch.id}
@@ -290,7 +292,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       ) : (
       <div className="mixer-channels-container">
         {channels.map((ch) => {
-          const label = CHANNEL_LABELS[ch.id];
+          const label = channelLabels[ch.id];
 
           // Generate 10 VU segments (Green, Yellow, Red), rendered top-down
           const segments = Array.from({ length: VU_SEGMENTS }).map((_, idx) => ({

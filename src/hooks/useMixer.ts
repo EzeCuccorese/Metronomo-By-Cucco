@@ -87,6 +87,15 @@ export const CHANNEL_LABELS: Record<ChannelId, string> = {
     piano: 'Piano',
 };
 
+export const getHihatChannelLabel = (pattern: RhythmPattern): string => {
+    const instruments = new Set(pattern.steps.map(step => step.instrument));
+    const hasRide = instruments.has('ride');
+    const hasHiHat = instruments.has('hihat') || instruments.has('hihat_foot');
+    if (hasRide && hasHiHat) return 'Ride / Hi-hat';
+    if (hasRide) return 'Ride';
+    return 'Hi-hat';
+};
+
 export type MixerView = 'console' | 'compact';
 const isMixerView = (v: unknown): v is MixerView => v === 'console' || v === 'compact';
 const PHONE_QUERY = '(max-width: 599.98px)';
@@ -102,6 +111,8 @@ export interface MixerApi {
     restore?: (patternId: string, channels: ChannelState[], solo: ChannelId[]) => void;
     /** Every channel, in console order (this is what is saved and sent to the engine). */
     channels: ChannelState[];
+    /** Labels for the current pattern, including the instrument using the shared cymbal channel. */
+    channelLabels: Record<ChannelId, string>;
     /** The strips to draw: the ones this rhythm and the harmony/piano use, or all of them. */
     visibleChannels: ChannelState[];
     showAll: boolean;
@@ -126,6 +137,10 @@ const isStoredMelody = (v: unknown): v is Melody | null => v === null || isMelod
  * (ES) La mezcla vive en App: ocultar o plegar el mezclador no cambia el sonido.
  */
 export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, onMuteChange }: MixerEngine): MixerApi {
+    const channelLabels = useMemo(
+        () => ({ ...CHANNEL_LABELS, hihat: getHihatChannelLabel(pattern) }),
+        [pattern],
+    );
     const sanitize = useCallback(
         (v: unknown) => sanitizeMixerState(v, readStored('harmony.style', 'pad', isString)),
         [],
@@ -211,5 +226,5 @@ export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, 
         setMixer({ clickRulePatternId: patternId, channels: saved });
         setSolo(new Set(selected));
     };
-    return { restore, channels, visibleChannels, showAll, setShowAll, view, setView, solo, toggleSolo, setVolume, setPan, toggleMute };
+    return { restore, channels, channelLabels, visibleChannels, showAll, setShowAll, view, setView, solo, toggleSolo, setVolume, setPan, toggleMute };
 }
