@@ -104,6 +104,8 @@ function stopSourceSafely(source: OscillatorNode, when: number): void {
 
 interface ActiveBassVoice {
     sources: OscillatorNode[];
+    start: number;
+    stopAt: number;
     cleanup: () => void;
 }
 
@@ -176,8 +178,11 @@ export class BassVoice {
             env.disconnect();
         };
 
+        const stopAt = end + STOP_TAIL_SEC;
         const handle: ActiveBassVoice = {
             sources: [sub, body],
+            start: note.start,
+            stopAt,
             cleanup,
         };
         this.voices.add(handle);
@@ -185,7 +190,6 @@ export class BassVoice {
         sub.addEventListener('ended', cleanup, { once: true });
         sub.start(note.start);
         body.start(note.start);
-        const stopAt = end + STOP_TAIL_SEC;
         sub.stop(stopAt);
         body.stop(stopAt);
     }
@@ -215,6 +219,30 @@ export class BassVoice {
 
         const stopAt = now + safeFade;
         for (const voice of Array.from(this.voices)) {
+            for (const source of voice.sources) {
+                stopSourceSafely(source, stopAt);
+            }
+        }
+    }
+
+    /**
+     * Cancels scheduled voices whose attack is at or after `fromTime`, leaving
+     * earlier voices untouched and never extending any voice's original stop time.
+     */
+    public cancelFrom(fromTime: number): void {
+        if (this.disposed || !Number.isFinite(fromTime)) return;
+        const now = this.context.currentTime;
+        const cutoff = Math.max(now, fromTime);
+        for (const voice of Array.from(this.voices)) {
+            if (voice.start < fromTime - 1e-6) continue;
+            if (voice.start > now) {
+                for (const source of voice.sources) {
+                    stopSourceSafely(source, voice.start);
+                }
+                voice.cleanup();
+                continue;
+            }
+            const stopAt = Math.min(voice.stopAt, cutoff);
             for (const source of voice.sources) {
                 stopSourceSafely(source, stopAt);
             }

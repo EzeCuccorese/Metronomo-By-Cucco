@@ -104,6 +104,7 @@ interface Voice {
     id: number;
     midi: number;
     bus: PianoBus;
+    start: number;
     source: AudioBufferSourceNode;
     env: GainNode;
     released: boolean;
@@ -228,7 +229,7 @@ export class PianoSampler {
         env.connect(this.buses[bus]);
 
         const id = this.nextId++;
-        const voice: Voice = { id, midi, bus, source, env, released: false };
+        const voice: Voice = { id, midi, bus, start, source, env, released: false };
         this.voices.set(id, voice);
         source.addEventListener('ended', () => {
             this.voices.delete(id);
@@ -306,6 +307,33 @@ export class PianoSampler {
         for (const voice of Array.from(this.voices.values())) {
             if (!buses.includes(voice.bus)) continue;
             voice.released = false; // force a fresh fade even if a release was scheduled
+            this.noteOff(voice.id, now, STEAL_TAU, true);
+            this.voices.delete(voice.id);
+        }
+    }
+
+    /**
+     * Cancels scheduled voices on `buses` whose attack is at or after `fromTime`,
+     * leaving earlier sounding voices and other buses (live, melody) untouched.
+     */
+    public cancelFrom(fromTime: number, buses: readonly PianoBus[] = ['harmony']): void {
+        if (!Number.isFinite(fromTime)) return;
+        const now = this.context.currentTime;
+        for (const voice of Array.from(this.voices.values())) {
+            if (!buses.includes(voice.bus)) continue;
+            if (voice.start < fromTime - 1e-6) continue;
+            if (voice.start > now) {
+                try {
+                    voice.source.stop(voice.start);
+                } catch (error) {
+                    if (!(error instanceof Error && error.name === 'InvalidStateError')) throw error;
+                }
+                voice.source.disconnect();
+                voice.env.disconnect();
+                this.voices.delete(voice.id);
+                continue;
+            }
+            voice.released = false;
             this.noteOff(voice.id, now, STEAL_TAU, true);
             this.voices.delete(voice.id);
         }

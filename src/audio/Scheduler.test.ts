@@ -28,14 +28,15 @@ vi.mock('./DrumSynthesizer', () => ({
 const poly = {
     playChord: vi.fn(),
     playNote: vi.fn(),
+    cancelFrom: vi.fn(),
     silence: vi.fn(),
     dispose: vi.fn(),
     connect: vi.fn(),
     setVolume: vi.fn(),
 };
 // Each Scheduler builds: harmony synth, live/melody piano fallback, harmony piano fallback.
-const pianoFallback = { ...poly, playNote: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
-const harmonyFallback = { ...poly, playNote: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
+const pianoFallback = { ...poly, playNote: vi.fn(), cancelFrom: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
+const harmonyFallback = { ...poly, playNote: vi.fn(), cancelFrom: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
 let polyInstances = 0;
 vi.mock('./PolyphonicSynth', () => ({
     PolyphonicSynth: class {
@@ -51,6 +52,7 @@ vi.mock('./PolyphonicSynth', () => ({
 const bass = {
     playNote: vi.fn(),
     setVolume: vi.fn(),
+    cancelFrom: vi.fn(),
     silence: vi.fn(),
     dispose: vi.fn(),
 };
@@ -74,6 +76,7 @@ const piano = {
     noteOn: vi.fn(() => nextVoice++),
     noteOff: vi.fn(),
     play: vi.fn(),
+    cancelFrom: vi.fn(),
     silence: vi.fn(),
     dispose: vi.fn(),
 };
@@ -2117,6 +2120,67 @@ describe('Scheduler', () => {
             runAnchored([240, 120], 8.55);
             // Deceleration: 120 -> 60 (8.05 + 1.00 = 9.05 s).
             runAnchored([60], 9.05);
+        });
+
+        it('replaces already-scheduled harmony voices when tempo changes right before the next bar starts (including multiple changes and deceleration)', () => {
+            const runLookaheadHarmony = (requests: number[], expectedBassTimes: number[]) => {
+                drum.play.mockClear();
+                bass.playNote.mockClear();
+                bass.cancelFrom.mockClear();
+                piano.cancelFrom.mockClear();
+                harmonyFallback.cancelFrom.mockClear();
+                poly.cancelFrom.mockClear();
+                ctx.currentTime = 0;
+
+                const local = new Scheduler();
+                local.setHarmonySequence([{ degree: 'I', notes: ['C4', 'E4', 'G4'], durationUnits: 2 }]);
+                local.setAccompanimentStyle('band_bossa');
+                local.setPattern(makePattern({
+                    subdivision: 16,
+                    steps: [{ step: 1, instrument: 'kick', velocity: 0.8 }],
+                }));
+                local.setTempo(120);
+                local.setPerformance({
+                    ...DEFAULT_PERFORMANCE,
+                    seed: 31,
+                    cues: { intro: false, breakEvery: 4, ending: false },
+                });
+                local.start();
+                // Advance to 8.00 s: bar 4 step 0 (8.05 s) and its band_bossa bass/piano are already scheduled.
+                run(local, 8.0);
+                bass.playNote.mockClear();
+                bass.cancelFrom.mockClear();
+                piano.cancelFrom.mockClear();
+                harmonyFallback.cancelFrom.mockClear();
+                poly.cancelFrom.mockClear();
+
+                requests.forEach(bpm => local.setTempo(bpm));
+                expect(bass.cancelFrom).toHaveBeenCalledTimes(requests.length);
+                expect(bass.cancelFrom).toHaveBeenLastCalledWith(8.05);
+                expect(piano.cancelFrom).toHaveBeenLastCalledWith(8.05, ['harmony']);
+                expect(harmonyFallback.cancelFrom).toHaveBeenLastCalledWith(8.05);
+                expect(poly.cancelFrom).toHaveBeenLastCalledWith(8.05);
+
+                // Latest reschedule emits the exact bass offsets for the requested BPM.
+                const lastFour = bass.playNote.mock.calls
+                    .slice(-4)
+                    .map(c => Number((c[2] as number).toFixed(6)));
+                expect(lastFour).toEqual(expectedBassTimes);
+                local.stop();
+                local.dispose();
+            };
+
+            // 120 -> 240: 1.0 s bar => 8.05, 8.425, 8.55, 8.925.
+            runLookaheadHarmony([240], [8.05, 8.425, 8.55, 8.925]);
+            // Multiple changes 120 -> 240 -> 180: 4/3 s bar.
+            runLookaheadHarmony([240, 180], [
+                8.05,
+                Number((8.05 + 0.375 * (4 / 3)).toFixed(6)),
+                Number((8.05 + 0.5 * (4 / 3)).toFixed(6)),
+                Number((8.05 + 0.875 * (4 / 3)).toFixed(6)),
+            ]);
+            // Deceleration 120 -> 60: 4.0 s bar => 8.05, 9.55, 10.05, 11.55.
+            runLookaheadHarmony([60], [8.05, 9.55, 10.05, 11.55]);
         });
 
         it('keeps immediate tempo changes on non-cut bars and lets deferred BPM override trainer at the bar line', () => {

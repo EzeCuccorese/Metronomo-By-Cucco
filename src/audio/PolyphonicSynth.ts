@@ -48,6 +48,11 @@ export class PolyphonicSynth {
         this.voices.stopAll(now + fadeSeconds);
     }
 
+    /** Cancels pending chord voices starting at or after `fromTime` without touching earlier voices. */
+    public cancelFrom(fromTime: number) {
+        this.voices.cancelFrom(fromTime, this.context.currentTime);
+    }
+
     public dispose() {
         this.voices.stopAll(this.context.currentTime);
         this.output.disconnect();
@@ -305,11 +310,11 @@ export class PolyphonicSynth {
 
         for (const osc of [...harmonics, lfo]) {
             osc.start(t);
-            this.voices.add(osc);
+            this.voices.add(osc, t);
             osc.stop(stopAt);
         }
         tine.start(t);
-        this.voices.add(tine);
+        this.voices.add(tine, t);
         tine.stop(Math.min(t + 0.05, stopAt));
     }
 
