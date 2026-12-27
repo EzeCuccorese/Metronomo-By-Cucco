@@ -4,6 +4,7 @@ import { STUDY_PATTERNS } from './studyStyles';
 
 const EXPECTED_IDS = [
     'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato',
+    'seven_223', 'seven_322',
 ];
 
 const stepsAt = (patternId: string, instrument: string) => {
@@ -13,7 +14,7 @@ const stepsAt = (patternId: string, instrument: string) => {
 };
 
 describe('study percussion patterns', () => {
-    it('exports the five study patterns in the agreed order', () => {
+    it('exports the seven study patterns in the agreed order', () => {
         expect(STUDY_PATTERNS.map(({ id }) => id)).toEqual(EXPECTED_IDS);
         expect(new Set(EXPECTED_IDS).size).toBe(EXPECTED_IDS.length);
     });
@@ -86,13 +87,34 @@ describe('study percussion patterns', () => {
             .toEqual(['parche', 'aro', 'parche', 'aro']);
     });
 
+    it('keeps the two seven-step 7/8 accent groupings as tempo and instrument variants', () => {
+        const twoTwoThree = STUDY_PATTERNS.find(({ id }) => id === 'seven_223');
+        const threeTwoTwo = STUDY_PATTERNS.find(({ id }) => id === 'seven_322');
+        if (!twoTwoThree || !threeTwoTwo) throw new Error('Faltan las variantes 7/8');
+
+        expect(twoTwoThree.timeSignature).toEqual([7, 8]);
+        expect(threeTwoTwo.timeSignature).toEqual([7, 8]);
+        expect(twoTwoThree.subdivision).toBe(7);
+        expect(threeTwoTwo.subdivision).toBe(7);
+        expect(twoTwoThree.grouping).toEqual([2, 2, 3]);
+        expect(threeTwoTwo.grouping).toEqual([3, 2, 2]);
+        expect(twoTwoThree.recommendedTempo).toBe(threeTwoTwo.recommendedTempo);
+        expect(twoTwoThree.instruments).toEqual(threeTwoTwo.instruments);
+        expect(stepsAt('seven_223', 'kick').map(({ step }) => step)).toEqual([1, 3, 5]);
+        expect(stepsAt('seven_322', 'kick').map(({ step }) => step)).toEqual([1, 4, 6]);
+        expect(stepsAt('seven_223', 'hihat').map(({ step }) => step)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(stepsAt('seven_322', 'hihat').map(({ step }) => step)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    });
+
     it('uses the requested provisional cover art and concise exercise descriptions', () => {
         expect(STUDY_PATTERNS.map(({ name }) => name)).toEqual([
             'Jazz swing', 'Pulso pop recto', 'Subdivisión funk', 'Reggae one drop', 'Tango marcato',
+            'Acentos 7/8 · 2+2+3', 'Acentos 7/8 · 3+2+2',
         ]);
         expect(STUDY_PATTERNS.map(({ coverImage }) => coverImage)).toEqual([
             '/instruments/kick.webp', '/instruments/kick.webp', '/instruments/snare.webp',
             '/instruments/hihat.webp', '/genres/genre_milonga.webp',
+            '/instruments/hihat.webp', '/instruments/hihat.webp',
         ]);
         expect(STUDY_PATTERNS.every(({ description }) => !description.includes(';'))).toBe(true);
     });

@@ -28,6 +28,7 @@ vi.mock('./DrumSynthesizer', () => ({
 
 const poly = {
     playChord: vi.fn(),
+    truncateFrom: vi.fn(),
     playNote: vi.fn(),
     cancelFrom: vi.fn(),
     silence: vi.fn(),
@@ -172,6 +173,26 @@ describe('Scheduler', () => {
 
             const velocities = playsOf('click').slice(0, 6).map(c => c.velocity);
             expect(velocities).toEqual([1, 0.45, 0.45, 0.7, 0.45, 0.45]);
+        });
+
+        it.each([
+            { subdivision: 7, expected: [1, 0.45, 0.45, 0.7, 0.45, 0.7, 0.45] },
+            { subdivision: 14, expected: [1, 0.45, 0.45, 0.7, 0.45, 0.7, 0.45] },
+        ])('accents explicit 7/8 groups on a $subdivision-step grid', ({ subdivision, expected }) => {
+            scheduler.setPattern(makePattern({
+                timeSignature: [7, 8],
+                grouping: [3, 2, 2],
+                subdivision,
+                steps: [],
+            }));
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 1.7);
+
+            expect(playsOf('click').slice(0, 7).map(c => c.velocity)).toEqual(expected);
+            expect(playsOf('click').slice(0, 7).map(c => c.time)).toEqual(
+                [0.05, 0.3, 0.55, 0.8, 1.05, 1.3, 1.55],
+            );
         });
 
         it('keeps the click on time even when humanize moves the instruments', () => {
@@ -1070,6 +1091,67 @@ describe('Scheduler', () => {
             expect(bass.playNote.mock.calls.length).toBe(callsBefore);
         });
 
+        it('preserves the loop slot when alternating 7/8 groupings at bar lines', () => {
+            const events: PlaybackEvent[] = [];
+            scheduler.setOnPlaybackUpdate(e => events.push(e));
+            const grouping223 = makePattern({ id: '7-8', timeSignature: [7, 8], grouping: [2, 2, 3], subdivision: 7, steps: [] });
+            const grouping322 = { ...grouping223, grouping: [3, 2, 2] };
+            const sequence = [
+                { degree: 'A', notes: ['C4'], durationUnits: 1, pulses: 1 },
+                { degree: 'B', notes: ['G4'], durationUnits: 1, pulses: 1 },
+            ];
+
+            scheduler.setPattern(grouping223);
+            scheduler.setHarmonySequence(sequence);
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 0.6);
+
+            scheduler.setPattern(grouping322);
+            expect(scheduler.getQueuedPatternId()).toBe('7-8');
+            run(scheduler, 1.4); // Apply grouping 3+2+2 at the bar line, preserving the loop slot at index 7.
+            expect(scheduler.getQueuedPatternId()).toBeNull();
+
+            scheduler.setPattern(grouping223);
+            run(scheduler, 3.2); // Apply 2+2+3 at the next bar line and observe the following attacks.
+
+            const calls = poly.playChord.mock.calls;
+            const attacks = calls.map(call => ({
+                time: Math.round(((call[2] as number) - 0.05) * 1000) / 1000,
+                note: (call[0] as string[])[0],
+            }));
+            expect(attacks.slice(0, 9)).toEqual([
+                { time: 0, note: 'C4' },
+                { time: 0.5, note: 'G4' },
+                { time: 1, note: 'C4' },
+                { time: 1.75, note: 'G4' },
+                { time: 2.5, note: 'C4' },
+                { time: 3, note: 'G4' },
+                { time: 3.5, note: 'C4' },
+                { time: 4, note: 'G4' },
+                { time: 4.5, note: 'C4' },
+            ]);
+            expect(attacks.map(attack => attack.time)).toEqual([...new Set(attacks.map(attack => attack.time))]);
+            expect(events.some(event => event.pattern.grouping === grouping322.grouping)).toBe(true);
+        });
+
+        it('keeps accompaniment beats and offsets aligned to denominator units in irregular 7/8', () => {
+            scheduler.setAccompanimentStyle('band_bossa');
+            scheduler.setPattern(makePattern({
+                timeSignature: [7, 8], grouping: [2, 2, 3], subdivision: 7, steps: [],
+            }));
+            scheduler.setHarmonySequence([
+                { degree: 'A', notes: ['C4'], durationUnits: 1, pulses: 1 },
+                { degree: 'B', notes: ['G4'], durationUnits: 1, pulses: 1 },
+            ]);
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 1.7);
+
+            expect(bass.playNote.mock.calls.map(call => Math.round(((call[2] as number) - 0.05) * 1000) / 1000))
+                .toEqual([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5]);
+        });
+
         it('schedules harmony boundaries at exact theoretical times on non-divisible subdivisions (3/4 with 8 steps)', () => {
             const zamba8 = makePattern({ id: 'zamba8', timeSignature: [3, 4], subdivision: 8, steps: [] });
             scheduler.setAccompanimentStyle('band_zamba');
@@ -1804,6 +1886,36 @@ describe('Scheduler', () => {
             expect(playsOf('bombo_leguero').filter(b => b.time >= 4.5 && b.time < 5.29)).toHaveLength(1);
             expect(playsOf('bombo_leguero').filter(b => b.time >= 5.29 && b.time < 6.0)).toHaveLength(0);
             expect(playsOf('hihat').filter(h => h.time >= 5.29 && h.time < 6.0)).toHaveLength(0);
+        });
+
+        it('uses the configured final 7/8 group boundary for a break cue', () => {
+            scheduler.setPattern(makePattern({
+                timeSignature: [7, 8],
+                grouping: [3, 2, 2],
+                subdivision: 7,
+                steps: Array.from({ length: 7 }, (_, index) => ({
+                    step: index + 1,
+                    instrument: 'kick' as const,
+                    velocity: 0.8,
+                })),
+            }));
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 7.1);
+
+            const clicks = playsOf('click');
+            const fourthBarClicks = clicks.slice(21, 28);
+            expect(fourthBarClicks).toHaveLength(7);
+            const fourthBarStart = fourthBarClicks[0].time;
+            const fourthBarKicks = playsOf('kick').filter(k =>
+                k.time >= fourthBarStart - 1e-9 && k.time < fourthBarStart + 1.75 - 1e-9,
+            );
+            expect(fourthBarKicks).toHaveLength(5);
+            expect(fourthBarKicks.at(-1)?.time).toBeCloseTo(fourthBarStart + 1.0, 6);
+            expect(fourthBarClicks.map(c => c.velocity)).toEqual([1, 0.45, 0.45, 0.7, 0.45, 0.7, 0.45]);
         });
 
         it('plays only the first musical group on the final bar when ending is enabled and finishCycle is called', () => {

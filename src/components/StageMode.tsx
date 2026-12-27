@@ -16,6 +16,7 @@ import { getGroupCount } from '../rhythms/meter';
 import type { MixerApi } from '../hooks/useMixer';
 import { noteToMidi, spanishNoteName } from '../audio/piano/notes';
 import { BpmStepButton } from './TransportControls';
+import { getRhythmGroupIndexAtStep } from './rhythmGroupIndex';
 
 function label(step?: HarmonyStep) {
   if (!step) return null;
@@ -59,15 +60,14 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
   const reduceMotion = usePrefersReducedMotion();
   const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
   const chordIndex = usePlayback(s => s.chordIndex);
-  const active = harmonyGrid(sequence, pattern.timeSignature).indices[chordIndex];
+  const active = harmonyGrid(sequence, pattern.timeSignature, pattern.grouping).indices[chordIndex];
   const describe = (step?: HarmonyStep) => controls && step ? step.degree + ' · ' + chordSymbol(step.notes) : label(step);
   const chordLabel = controls ? describe(sequence[active ?? 0]) : isPlaying && label(sequence[active]);
   const upcoming = sequence.length > 1 ? describe(sequence[((active ?? 0) + 1) % sequence.length]) : null;
 
-  const beats = getGroupCount(pattern.timeSignature);
-  const stepsPerBeat = pattern.subdivision / beats;
+  const beats = getGroupCount(pattern.timeSignature, pattern.grouping);
   // Wraps, so a transient out-of-range step can never read "Pulso 5 de 4".
-  const current = isPlaying && beats > 0 ? Math.floor(step / stepsPerBeat) % beats : -1;
+  const current = isPlaying && beats > 0 ? getRhythmGroupIndexAtStep(pattern, step) : -1;
   const downbeat = current === 0;
 
   const close = () => {

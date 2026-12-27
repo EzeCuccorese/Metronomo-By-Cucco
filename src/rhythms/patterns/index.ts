@@ -36,6 +36,8 @@ export const PRESET_PATTERN_ORDER = [
     'funk_sixteenths',
     'reggae_one_drop',
     'tango_marcato',
+    'seven_223',
+    'seven_322',
     'metronome_4_4',
 ] as const;
 

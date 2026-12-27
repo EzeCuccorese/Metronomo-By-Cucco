@@ -2,7 +2,7 @@ import { PRESET_PATTERNS } from './RhythmPatterns';
 import type { InstrumentType, RhythmPattern, RhythmStep } from './RhythmPatterns';
 import { INSTRUMENT_CHANNEL } from '../audio/instrumentChannels';
 import { isPlainObject } from '../state/storage';
-import { MAX_BPM, MIN_BPM } from './meter';
+import { isCompatibleMeterGrid, isValidMeterGrouping, MAX_BPM, MIN_BPM } from './meter';
 
 export const METRONOME_PATTERN_ID = 'metronome_4_4';
 export const CUSTOM_PATTERN_ID = 'custom';
@@ -67,6 +67,8 @@ export const isValidPattern = (v: unknown): v is RhythmPattern => {
         Array.isArray(timeSignature) && timeSignature.length === 2 &&
         timeSignature.every(n => Number.isInteger(n) && n > 0 && n <= 32) &&
         Number.isInteger(subdivision) && (subdivision as number) > 0 && (subdivision as number) <= 96 &&
+        (timeSignature[0] !== 7 || timeSignature[1] !== 8 || isCompatibleMeterGrid(timeSignature as [number, number], subdivision as number)) &&
+        (v.grouping === undefined || isValidMeterGrouping(timeSignature as [number, number], v.grouping, subdivision as number)) &&
         Array.isArray(instruments) && instruments.every(i => typeof i === 'string' && KNOWN_INSTRUMENTS.has(i)) &&
         Array.isArray(steps) && steps.every(s => isValidStep(s, subdivision as number)) &&
         // Optional fields reach the audio engine too (e.g. recommendedTempo becomes the tempo).

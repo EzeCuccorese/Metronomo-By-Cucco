@@ -13,12 +13,13 @@ const EXPECTED_IDS = [
     'rock_basic', 'blues_shuffle', 'samba', 'chacarera', 'chacarera_trunca', 'zamba', 'gato',
     'chamame', 'salsa_clave_3_2', 'cumbia', 'salsa_clave_2_3', 'milonga_pampeana', 'bossa_nova',
     'malambo', 'vidala', 'chaya', 'candombe', 'huayno', 'tresDosTres',
-    'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato', 'metronome_4_4',
+    'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato',
+    'seven_223', 'seven_322', 'metronome_4_4',
 ];
 
 describe('preset pattern aggregation', () => {
     it('exposes the presets in the established UI order', () => {
-        expect(PRESET_PATTERNS).toHaveLength(25);
+        expect(PRESET_PATTERNS).toHaveLength(27);
         expect(PRESET_PATTERNS.map((p) => p.id)).toEqual(EXPECTED_IDS);
         expect([...PRESET_PATTERN_ORDER]).toEqual(EXPECTED_IDS);
     });

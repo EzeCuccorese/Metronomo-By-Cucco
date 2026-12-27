@@ -28,6 +28,7 @@ class MockScheduler {
     setChannelMute = vi.fn();
     getChannelLevel = vi.fn(() => 0);
     setHarmonyProgression = vi.fn();
+    setHarmonySequence = vi.fn();
     setHarmonyVolume = vi.fn();
     setAccompanimentStyle = vi.fn();
     configureTrainer = vi.fn();
@@ -212,6 +213,27 @@ describe('useMetronomeEngine', () => {
         rerender({ pattern: next, bpm: 140 });
         expect(scheduler().setPattern).toHaveBeenLastCalledWith(next);
         expect(scheduler().setTempo).toHaveBeenLastCalledWith(140);
+    });
+
+    it('passes active irregular grouping through the harmony sequence sync', () => {
+        const initial = pattern('7-8', { timeSignature: [7, 8], grouping: [2, 2, 3], subdivision: 7 });
+        const { result, rerender, scheduler } = setup(initial);
+        const sequence = [
+            { degree: 'A', notes: ['C4'], durationUnits: 1, pulses: 1 },
+            { degree: 'B', notes: ['G4'], durationUnits: 1, pulses: 1 },
+        ];
+
+        act(() => result.current.setHarmonySequence(sequence));
+        expect(scheduler().setHarmonySequence).toHaveBeenLastCalledWith(sequence, [2, 2, 3]);
+        expect(result.current.harmonyProgression.slice(0, 7).map(chord => chord[0]))
+            .toEqual(['C4', 'C4', 'G4', 'G4', 'C4', 'C4', 'C4']);
+
+        const next = pattern('7-8', { timeSignature: [7, 8], grouping: [3, 2, 2], subdivision: 7 });
+        rerender({ pattern: next, bpm: 120 });
+        act(() => result.current.setHarmonySequence(sequence));
+        expect(scheduler().setHarmonySequence).toHaveBeenLastCalledWith(sequence, [3, 2, 2]);
+        expect(result.current.harmonyProgression.slice(0, 7).map(chord => chord[0]))
+            .toEqual(['C4', 'C4', 'C4', 'G4', 'G4', 'C4', 'C4']);
     });
 
     it('waits for the samples, and a stop pressed meanwhile cancels the start', async () => {

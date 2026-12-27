@@ -53,6 +53,11 @@ export class PolyphonicSynth {
         this.voices.cancelFrom(fromTime, this.context.currentTime);
     }
 
+    /** Cuts voices crossing a transport boundary with a short gate fade and cancels later voices. */
+    public truncateFrom(fromTime: number, fadeSeconds = 0.02) {
+        this.voices.truncateFrom(fromTime, this.context.currentTime, fadeSeconds);
+    }
+
     public dispose() {
         this.voices.stopAll(this.context.currentTime);
         this.output.disconnect();
@@ -241,30 +246,29 @@ export class PolyphonicSynth {
         t: number,
         safeDuration: number,
         opts: { releaseTail?: number; fadeOutSeconds?: number },
-    ): number {
+    ): { gate: GainNode; stopAt: number } {
         const end = t + safeDuration;
+        const gate = this.context.createGain();
+        gate.gain.setValueAtTime(1, t);
         if (opts.releaseTail !== undefined) {
-            const gate = this.context.createGain();
-            gate.gain.setValueAtTime(1, t);
             gate.gain.setValueAtTime(1, end);
             gate.gain.linearRampToValueAtTime(0, end + opts.releaseTail);
             env.connect(gate);
             gate.connect(this.output);
-            return end + opts.releaseTail + 0.005;
+            return { gate, stopAt: end + opts.releaseTail + 0.005 };
         }
         if (opts.fadeOutSeconds !== undefined) {
-            const gate = this.context.createGain();
             const fadeLen = Math.min(opts.fadeOutSeconds, safeDuration);
             const fadeStart = end - fadeLen;
-            gate.gain.setValueAtTime(1, t);
             if (fadeStart > t) gate.gain.setValueAtTime(1, fadeStart);
             gate.gain.linearRampToValueAtTime(0, end);
             env.connect(gate);
             gate.connect(this.output);
-            return end + 0.005;
+            return { gate, stopAt: end + 0.005 };
         }
-        env.connect(this.output);
-        return end + 0.1;
+        env.connect(gate);
+        gate.connect(this.output);
+        return { gate, stopAt: end + 0.1 };
     }
 
     private playVoice(
@@ -286,7 +290,12 @@ export class PolyphonicSynth {
         filter.connect(tremoloGain);
         tremoloGain.connect(env);
 
-        const stopAt = this.connectOutputGate(env, t, safeDuration, opts);
+        const { gate, stopAt } = this.connectOutputGate(env, t, safeDuration, opts);
+        const truncateGate = (when: number, fadeSeconds: number) => {
+            const cutAt = Math.max(when, this.context.currentTime);
+            gate.gain.cancelAndHoldAtTime(cutAt);
+            gate.gain.linearRampToValueAtTime(0, cutAt + fadeSeconds);
+        };
 
         const harmonics = this.createHarmonicOscillators(freq, filter);
         const tine = this.context.createOscillator();
@@ -310,12 +319,13 @@ export class PolyphonicSynth {
 
         for (const osc of [...harmonics, lfo]) {
             osc.start(t);
-            this.voices.add(osc, t);
+            this.voices.add(osc, t, stopAt, truncateGate);
             osc.stop(stopAt);
         }
         tine.start(t);
-        this.voices.add(tine, t);
-        tine.stop(Math.min(t + 0.05, stopAt));
+        const tineStopAt = Math.min(t + 0.05, stopAt);
+        this.voices.add(tine, t, tineStopAt, truncateGate);
+        tine.stop(tineStopAt);
     }
 
     public setVolume(vol: number) {

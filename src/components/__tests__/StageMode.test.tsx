@@ -58,6 +58,31 @@ describe('StageMode', () => {
         expect(lit).toEqual(['false', 'true', 'false', 'false']);
     });
 
+    it('keeps the active chord and lights the correct group in 7/8 after regrouping', () => {
+        const sevenEight = {
+            ...pattern,
+            id: 'seven_223',
+            name: 'Acentos 7/8 · 2+2+3',
+            timeSignature: [7, 8] as [number, number],
+            grouping: [2, 2, 3],
+            subdivision: 7,
+        };
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { degree: 'I', durationUnits: 2, notes: ['C4', 'E4', 'G4'] },
+            { degree: 'V', durationUnits: 2, notes: ['G3', 'B3', 'D4'] },
+        ]));
+        const { store, rerenderWith } = setup({ pattern: sevenEight });
+
+        act(() => store.update({ step: 2, chordIndex: 7 }));
+        rerenderWith({ isPlaying: true });
+
+        expect(screen.getByTestId('stage-beats')).toHaveAttribute('aria-label', 'Pulso 2 de 3');
+        expect(screen.getByTestId('stage-chord')).toHaveTextContent('V · Sol');
+        const lit = [...document.querySelectorAll('[data-testid="stage-beats"] [data-active]')]
+            .map(el => el.getAttribute('data-active'));
+        expect(lit).toEqual(['false', 'true', 'false']);
+    });
+
     it('never reads a beat beyond the bar, even for a transient out-of-range step', () => {
         const { store, rerenderWith } = setup();
         act(() => store.update({ step: pattern.subdivision + 3 }));

@@ -103,7 +103,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             if (ch.pan !== undefined) scheduler.setChannelPan(name, ch.pan);
             if (ch.muted !== undefined) scheduler.setChannelMute(name, ch.muted);
         });
-        if (s.harmonySequence) scheduler.setHarmonySequence(s.harmonySequence);
+        if (s.harmonySequence) scheduler.setHarmonySequence(s.harmonySequence, patternRef.current.grouping);
         else if (s.grid === undefined) scheduler.setHarmonyProgression(s.harmony);
         else scheduler.setHarmonyProgression(s.harmony, s.grid);
         if (s.harmonyVolume !== null) scheduler.setHarmonyVolume(s.harmonyVolume);
@@ -139,7 +139,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             if (event.pattern.id !== patternRef.current.id || wasPending) {
                 callbacksRef.current.onPatternChange(event.pattern);
                 if (settingsRef.current.harmonySequence) {
-                    const grid = harmonyGrid(settingsRef.current.harmonySequence, event.pattern.timeSignature);
+                    const grid = harmonyGrid(settingsRef.current.harmonySequence, event.pattern.timeSignature, event.pattern.grouping);
                     const chords = grid.indices.map(i => settingsRef.current.harmonySequence![i].notes);
                     setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
                 }
@@ -304,11 +304,11 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
     }, []);
 
-    const setHarmonySequence = useCallback((sequence: HarmonyStep[]) => {
+    const setHarmonySequence = useCallback((sequence: HarmonyStep[], grouping = patternRef.current.grouping) => {
         settingsRef.current.harmonySequence = sequence;
         settingsRef.current.grid = undefined;
-        schedulerRef.current?.setHarmonySequence(sequence);
-        const grid = harmonyGrid(sequence, patternRef.current.timeSignature);
+        schedulerRef.current?.setHarmonySequence(sequence, grouping);
+        const grid = harmonyGrid(sequence, patternRef.current.timeSignature, grouping);
         const chords = grid.indices.map(i => sequence[i].notes);
         settingsRef.current.harmony = chords;
         setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);

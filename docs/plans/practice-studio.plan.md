@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fase 6A integrada (PR #104) · Fase 6B en revisión (PR #105) · 27 de diciembre de 2026**
+**Plan activo · Fases 6B y 7 base integradas en `main` (PR #105–#107) · Fase 7 de 7/8 en rama local · 27 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -169,16 +169,16 @@ Las mezclas estéreo de zamba y bossa se escucharon desde capturas de la app a 4
 
 La compilación de producción y los controles estáticos pasaron. Vitest aprobó 820 pruebas. Playwright aprobó 228 y omitió 50 en macOS. La revisión independiente cerró los cinco fallos iniciales y detectó dos adicionales de sincronización. Las pruebas de regresión y la repetición de la sonda del motor comprobaron las últimas dos correcciones.
 
-### 6B · Interpretación y pruebas · Integrada localmente
+### 6B · Interpretación y pruebas · Integrada en `main` (PR #105)
 
 Introducir variaciones reproducibles con semilla, densidad y articulación, con controles opcionales. Separar el azar de la interpretación del que decide los silencios de estudio. El clic mantiene su instante exacto. Validar con repeticiones idénticas, cambios de tempo y pruebas largas sin deriva. Sumar cortes, entradas, finales y variaciones por vuelta. Para ampliar timbres de bajo, piano y guitarra se requieren muestras con procedencia y permisos verificables o síntesis propia. Medir el peso y la memoria antes de incluirlas en la caché sin conexión.
 
-**Resumen local de 6B · 27 de diciembre de 2026.** La implementación quedó integrada en el trabajo local. Se incorporaron ajustes opcionales de interpretación reproducible (semilla, humanización, densidad, articulación y variación) y fraseo (`intro`, cortes cada 4 u 8 compases y final), conservando el clic exacto y el comportamiento por defecto. En `PolyphonicSynth`, el recorte usa la duración original para los offsets y `effectiveDuration` para cortar colas sin comprimir los ataques en `quarters`, `offbeats`, `arpeggio_8`, `zamba_base` y `pad`.
+**Resumen de 6B · 27 de diciembre de 2026.** La implementación está integrada en `main` mediante PR #105. Se incorporaron ajustes opcionales de interpretación reproducible (semilla, humanización, densidad, articulación y variación) y fraseo (`intro`, cortes cada 4 u 8 compases y final), conservando el clic exacto y el comportamiento por defecto. En `PolyphonicSynth`, el recorte usa la duración original para los offsets y `effectiveDuration` para cortar colas sin comprimir los ataques en `quarters`, `offbeats`, `arpeggio_8`, `zamba_base` y `pad`.
 
 - **Decisiones de comportamiento.** El cambio de tempo se difiere al final del compás únicamente cuando ese compás tiene un corte o un final ya programado. Sin corte ni final, el tempo cambia de inmediato. Un pedido de cierre tardío, cuando el último compás ya está programado, completa el compás entero sin aplicar un final parcial.
 - **Verificación local.** Vitest aprobó **921 pruebas en 80 archivos** con **86,28 % de cobertura de líneas** y Playwright aprobó **228 pruebas** y omitió **50 en macOS**, además de compilación de producción, lint y controles de diseño en verde. Las pruebas del repositorio (`PolyphonicSynth.test.ts`, `bandGrid.test.ts`, `pianoAccompaniment.test.ts`, `performanceSettings.test.ts`, `arrangementCues.test.ts`, `Scheduler.test.ts` y `useExercises.test.ts`) cubren interpretación por compás, cortes y finales sin comprimir el ritmo, reloj simulado de 31 minutos, control de transición y compatibilidad de ejercicios con y sin `cues` por defecto.
 - **Comprobación en navegadores.** En Chromium y WebKit se verificó que los ataques de negras, contratiempos, arpegio, base de zamba y colchón sostienen su posición sobre el pulso antes de un corte y en un final, que un cierre temprano corta a la vez percusión, bajo y piano mientras uno tardío cierra el compás completo, y que los cambios a 60 y 240 BPM esperan al cierre solo cuando hay un corte o final programado. También se escuchó la captura de Patio con entrada y corte y se revisaron vista y accesibilidad (`axe`) en 320, 390, 844 y 1440 px.
-- **Pendientes.** Verificación final independiente, CI del PR #105, pruebas en equipos reales (altavoz, Bluetooth, bloqueo y MIDI físico), nuevos timbres verificables de bajo/piano/guitarra y agrupaciones irregulares.
+- **Pendientes.** Verificación final independiente, pruebas en equipos reales (altavoz, Bluetooth, bloqueo y MIDI físico), nuevos timbres verificables de bajo/piano/guitarra y agrupaciones irregulares.
 
 **Salida.** Comparar la misma progresión con distintas divisiones del compás. Deben coincidir los ataques rítmicos previstos. Escuchar pistas y mezcla estéreo y comprobar que un respaldo anterior se puede importar dos veces sin pérdidas ni duplicados.
 
@@ -186,15 +186,26 @@ Introducir variaciones reproducibles con semilla, densidad y articulación, con 
 
 Distinguir una base de percusión de un arreglo con acompañamiento. Revisar primero los 20 patrones existentes y sus imágenes. Incorporar por tandas folclore argentino, jazz, música brasileña y latina, rock, pop, funk, blues, reggae, tango, milonga y candombe. Cada ficha indica métrica, agrupación, tempo sugerido, instrumentos y variantes. Definir explícitamente las agrupaciones irregulares, por ejemplo 2+2+3 y 3+2+2.
 
-**Estado local · 27 de diciembre de 2026.** Fase en curso: a los 20 patrones anteriores se sumaron cinco ejercicios de estudio (`jazz_swing`, `pop_straight`, `funk_sixteenths`, `reggae_one_drop`, `tango_marcato`). La coordinación reportó la prueba PWA de 25 como aprobada localmente (1/1); la E2E completa registró 231 aprobadas y 50 omitidas. Ambas ejecuciones anteceden las correcciones de caja y ride, por lo que hay que repetir las pruebas después. Esto describe validación local, no un merge.
+**Estado integrado y local · 27 de diciembre de 2026.** Los PR #106 y #107 están integrados en `main`, donde el catálogo conserva 25 fichas: los 20 patrones anteriores y cinco ejercicios de estudio (`jazz_swing`, `pop_straight`, `funk_sixteenths`, `reggae_one_drop`, `tango_marcato`). La rama local `feat/practice-irregular-meter-7` añade `seven_223` (2+2+3) y `seven_322` (3+2+2), reutiliza portadas existentes y llega a 27 fichas. La prueba PWA local de las 27 fichas pasó al abrirlas offline y reproducir funk y 7/8. Pasaron 1003 pruebas Vitest; la revisión visual decodificó 27/27 imágenes en 320, 390, 844 y 1440 px, sin overflow horizontal ni errores de accesibilidad, búsqueda o selección táctil. El editor móvil se verificó en Chromium y WebKit. Una sonda digital confirmó continuidad del Pad sin reataque en 2+2+3 y 3+2+2; esto no sustituye una revisión profesional. La rama de 7/8 continúa en curso; estas validaciones locales no implican que esos dos ejercicios estén integrados en `main`.
 
-Siguen pendientes la procedencia y licencias de imágenes y muestras, la revisión de agrupaciones irregulares, la prueba posterior a las correcciones y la revisión musical con intérpretes. Las portadas de los cinco ejercicios nuevos siguen provisionales.
+Siguen pendientes la revisión profesional del Pad, la evaluación de uso con músicos, las pruebas en dispositivos físicos y la revisión de agrupaciones irregulares con intérpretes, además de confirmar la procedencia y licencias de imágenes y muestras. Las portadas reutilizadas de los ejercicios de estudio y de 7/8 son provisionales; la prueba PWA no acredita su pertinencia musical ni sus derechos.
 
 **Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
 
-## Fase 8 — Laboratorio de armonía
+## Fase 8 — Laboratorio de armonía · Pendiente
 
 Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tensiones, sustituciones, intercambio modal y dominantes secundarios. Agregar ciclos de quintas y terceras, ejercicios aleatorios con restricciones, diapasón junto al piano y opción de ocultar el acorde siguiente.
+
+**Entregas pequeñas.** Cada entrega agrega sus pruebas antes de pasar a la siguiente:
+
+1. **Modelo de acorde transportable** — `src/theory/harmony.ts` y `harmony.test.ts`: representar función, cifrado, intervalos, bajo e inversión; cubrir escritura enarmónica y acordes en las doce tonalidades.
+2. **Inversiones y conducción** — `src/audio/piano/notes.ts`, acompañamiento y `HarmonyBuilder`: probar inversiones, notas comunes, registro y bajo; verificar visualmente la inversión elegida y escuchar en render offline que coincida con el teclado.
+3. **Vocabulario no diatónico** — teoría, estado persistido y `HarmonyBuilder`: incorporar por separado tensiones, dominantes secundarios/sustituciones e intercambio modal; probar cifrado, función y transposición, mostrar cada tipo sin perder secuencias anteriores y comparar las notas dibujadas con audio offline.
+4. **Ciclos de quintas y terceras** — módulo puro de ciclos y editor: definir dirección y recorrido, probar cobertura y retorno, revisar controles accesibles y confirmar raíces, bajos y ataques en una reproducción de prueba.
+5. **Ejercicios aleatorios restringidos** — generador puro, estado y vista de práctica: probar repetibilidad con semilla, restricciones satisfechas e imposibles; verificar controles y estados accesibles, y que la secuencia reproducida sea la mostrada.
+6. **Diapasón junto al piano** — componente de diapasón y `PianoPanel`: definir afinación y mapa cuerda/traste; probar alturas y rangos, cotejar visualmente las notas resaltadas en ambas vistas a 320, 390, 844 y 1440 px, y escuchar que ambas disparen el mismo MIDI.
+7. **Ocultar acorde siguiente** — estado, `HarmonyBuilder`, `StageMode` y `PlayRoom`: probar que el control oculte también cualquier anuncio accesible del próximo acorde sin alterar la progresión; comparar vistas visible/oculta y verificar que audio y tiempos no cambien.
+8. **Integración por métrica** — grilla, sincronización, scheduler y pruebas de componentes/audio: verificar posiciones de ataque y reinicio en métricas simples, compuestas y agrupaciones irregulares; comprobar que piano y diapasón resalten el acorde correcto y que el render offline conserve notas, bajo y tiempos.
 
 **Salida.** Transportar una progresión a doce tonalidades conservando función, bajo e intervalos. Comparar las notas de piano, diapasón y reproducción en métricas simples, compuestas e irregulares.
 

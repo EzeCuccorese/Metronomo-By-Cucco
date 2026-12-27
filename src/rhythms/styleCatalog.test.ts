@@ -8,12 +8,13 @@ const EXPECTED_IDS = [
     'rock_basic', 'blues_shuffle', 'samba', 'chacarera', 'chacarera_trunca', 'zamba', 'gato',
     'chamame', 'salsa_clave_3_2', 'cumbia', 'salsa_clave_2_3', 'milonga_pampeana', 'bossa_nova',
     'malambo', 'vidala', 'chaya', 'candombe', 'huayno', 'tresDosTres',
-    'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato', 'metronome_4_4',
+    'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato',
+    'seven_223', 'seven_322', 'metronome_4_4',
 ];
 
 describe('style catalog', () => {
-    it('contains all 25 presets in the established order with local cover routes', () => {
-        expect(STYLE_CATALOG).toHaveLength(25);
+    it('keeps the 25 existing presets and adds two 7/8 variants with local cover routes', () => {
+        expect(STYLE_CATALOG).toHaveLength(27);
         expect(STYLE_CATALOG.map(({ pattern }) => pattern.id)).toEqual(EXPECTED_IDS);
         expect(STYLE_CATALOG.map(({ pattern }) => pattern.id)).toEqual([...PRESET_PATTERN_ORDER]);
 
@@ -31,7 +32,7 @@ describe('style catalog', () => {
         };
 
         for (const { pattern, grouping } of STYLE_CATALOG) {
-            expect(grouping).toBe(expectedGrouping(...pattern.timeSignature));
+            expect(grouping).toBe(pattern.grouping?.join('+') ?? expectedGrouping(...pattern.timeSignature));
             expect(pattern.subdivision % pattern.timeSignature[0]).toBe(0);
             expect(pattern.steps.every(({ step }) => step <= pattern.subdivision)).toBe(true);
         }
@@ -54,6 +55,7 @@ describe('style catalog', () => {
         for (const [leftId, rightId] of [
             ['chacarera', 'chacarera_trunca'],
             ['salsa_clave_3_2', 'salsa_clave_2_3'],
+            ['seven_223', 'seven_322'],
         ]) {
             const left = STYLE_CATALOG.find(({ pattern }) => pattern.id === leftId);
             const right = STYLE_CATALOG.find(({ pattern }) => pattern.id === rightId);
@@ -75,6 +77,9 @@ describe('style catalog', () => {
         expect(filterStyles('3-3-2').map(({ pattern }) => pattern.id)).toEqual(['tresDosTres']);
         expect(filterStyles('3–3–2').map(({ pattern }) => pattern.id)).toEqual(['tresDosTres']);
         expect(filterStyles('3—3—2').map(({ pattern }) => pattern.id)).toEqual(['tresDosTres']);
+        expect(filterStyles('2+2+3').map(({ pattern }) => pattern.id)).toEqual(['seven_223']);
+        expect(filterStyles('3+2+2').map(({ pattern }) => pattern.id)).toEqual(['seven_322']);
+        expect(filterStyles('7/8').map(({ pattern }) => pattern.id)).toEqual(['seven_223', 'seven_322']);
         expect(filterStyles('13-3-2')).toEqual([]);
         expect(filterStyles('bombo leguero').map(({ pattern }) => pattern.id)).toContain('zamba');
         expect(filterStyles('jazz swing').map(({ pattern }) => pattern.id)).toEqual(['jazz_swing']);
@@ -88,7 +93,7 @@ describe('style catalog', () => {
             'chacarera', 'chacarera_trunca', 'zamba', 'gato', 'chamame',
             'milonga_pampeana', 'malambo', 'vidala', 'chaya',
         ]);
-        expect(filterStyles('', '   ')).toHaveLength(25);
+        expect(filterStyles('', '   ')).toHaveLength(27);
         expect(filterStyles('rock', '')).toEqual(filterStyles('rock'));
     });
 

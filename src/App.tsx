@@ -255,7 +255,7 @@ function App() {
     onPanChange: engine.setChannelPan,
     onMuteChange: engine.setChannelMute,
   });
-  const harmonySummary = useHarmonySync(engine, currentPattern.timeSignature);
+  const harmonySummary = useHarmonySync(engine, currentPattern.timeSignature, currentPattern.grouping);
   const pianoSession = usePianoSession(engine);
 
   const shown = (id: PanelId) => layout.panels[id] !== 'hidden';

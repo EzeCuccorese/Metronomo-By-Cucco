@@ -19,7 +19,7 @@ import SpeedIcon from '@mui/icons-material/Speed';
 import LibraryMusicIcon from '@mui/icons-material/LibraryMusic';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { CUSTOM_PATTERN_ID } from '../rhythms/patternLibrary';
-import { MAX_BPM, MIN_BPM, clampBpm, isCompoundMeter } from '../rhythms/meter';
+import { getMeterGrouping, MAX_BPM, MIN_BPM, clampBpm, isCompoundMeter } from '../rhythms/meter';
 import type { TimeSignature } from '../rhythms/meter';
 import { usePlayback } from '../state/PlaybackContext';
 import { BeatLeds, BpmStepButton } from './TransportControls';
@@ -312,6 +312,11 @@ export const HeaderToolbar: React.FC<HeaderToolbarProps> = ({
               ♩ BPM{compound ? ` · ♩.=${Math.round(bpm * 2 / 3)}` : ''}
             </Typography>
           </Tooltip>
+          {timeSignature[0] === 7 && timeSignature[1] === 8 && (
+            <Typography variant="caption" data-testid="meter-grouping-label" sx={{ fontSize: '0.55rem', color: 'text.secondary', lineHeight: 1 }}>
+              {pattern ? getMeterGrouping(pattern.timeSignature, pattern.grouping).join('+') : '2+2+3'}
+            </Typography>
+          )}
         </Box>
 
         <BpmStepButton direction={1} onStep={nudge} disabled={tempoLocked} className="tempo-step" size={56} testId="bpm-up" />

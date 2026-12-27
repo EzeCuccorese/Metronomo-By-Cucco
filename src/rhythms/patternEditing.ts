@@ -6,8 +6,14 @@ export const TIME_SIGNATURES: { label: string; value: TimeSignature }[] = [
     { label: '3/4', value: [3, 4] },
     { label: '4/4', value: [4, 4] },
     { label: '6/8', value: [6, 8] },
+    { label: '7/8', value: [7, 8] },
     { label: '12/8', value: [12, 8] },
 ];
+
+export const SEVEN_EIGHT_GROUPINGS = [
+    { label: '2+2+3', value: [2, 2, 3] },
+    { label: '3+2+2', value: [3, 2, 2] },
+] as const;
 
 export const sameSignature = (a: TimeSignature, b: TimeSignature) => a[0] === b[0] && a[1] === b[1];
 
