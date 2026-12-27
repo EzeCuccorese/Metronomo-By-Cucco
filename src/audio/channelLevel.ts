@@ -2,10 +2,10 @@ import type { ChannelId } from './instrumentChannels';
 
 /**
  * Channels whose meter follows the real audio output (an AnalyserNode on the strip) because
- * their notes are not steps of the rhythm pattern: the harmony pad and the piano.
+ * their notes are not steps of the rhythm pattern: the bass, the harmony pad and the piano.
  * (ES) Canales cuyo medidor sigue el audio real, porque sus notas no son pasos del patrón.
  */
-export const ANALYSED_CHANNELS: readonly ChannelId[] = ['synth', 'piano'];
+export const ANALYSED_CHANNELS: readonly ChannelId[] = ['bass', 'synth', 'piano'];
 
 /** Peak absolute amplitude (0..1+) of a block of samples. */
 export function peakLevel(samples: ArrayLike<number>): number {

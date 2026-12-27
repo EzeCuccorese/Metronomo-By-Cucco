@@ -338,9 +338,14 @@ describe('DrumSynthesizer', () => {
     it('sends the guide click through a clean bus that bypasses the saturator', () => {
         const clickPanner = (synth as any).channels.click.panner;
         const saturator = (synth as any).saturator;
+        const outputInput = (synth as any).outputProtection.input;
         expect(reaches(clickPanner, saturator)).toBe(false);
         expect(clickPanner.connect).toHaveBeenCalledWith((synth as any).clickTransport);
         expect((synth as any).channels.kick.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect(saturator.oversample).toBe('none');
+        expect((synth as any).clickTransport.connect).toHaveBeenCalledWith(outputInput);
+        expect((synth as any).ambienceFilter.connect).toHaveBeenCalledWith(outputInput);
+        expect((synth as any).outputProtection.limiter.oversample).toBe('none');
     });
 
     it('silence() stops every scheduled voice and fades the transports', () => {
@@ -367,9 +372,18 @@ describe('DrumSynthesizer', () => {
         expect(synth.getChannelLevel('nope')).toBe(0);
     });
 
-    it('dispose() disconnects the mixer graph', () => {
+    it('dispose() disconnects the mixer graph and stops active voices', () => {
+        loadAllSamples();
+        synth.play('kick', 0.5, 1);
+        synth.play('click', 0.6, 1);
+        expect(synth.activeVoiceCount).toBe(2);
+
         synth.dispose();
+
+        expect(synth.activeVoiceCount).toBe(0);
         expect((synth as any).masterGain.disconnect).toHaveBeenCalled();
         expect((synth as any).channels.kick.gain.disconnect).toHaveBeenCalled();
+        expect((synth as any).outputProtection.input.disconnect).toHaveBeenCalled();
+        expect((synth as any).outputProtection.limiter.disconnect).toHaveBeenCalled();
     });
 });

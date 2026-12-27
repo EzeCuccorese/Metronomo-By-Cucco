@@ -4,6 +4,8 @@ import type { ChannelId } from './instrumentChannels';
 import { meterFromPeak, peakLevel } from './channelLevel';
 import { VoiceTracker } from './VoiceTracker';
 import { loadSamples } from './sampleLibrary';
+import { createOutputProtection, createSaturatorCurve } from './outputProtection';
+import type { OutputProtection } from './outputProtection';
 import {
     renderBomboAro, renderBomboParche,
     synthBomboAro, synthBomboParche, synthClave, synthClick, synthCrash, synthHiHat,
@@ -24,6 +26,7 @@ class DrumSynthesizer {
     private masterGain: GainNode;
     private ambienceFilter: BiquadFilterNode;
     private saturator: WaveShaperNode;
+    private outputProtection: OutputProtection;
     // Transport gains sit between the mixer strips and the outputs so stop() can fade everything at once.
     private drumTransport: GainNode;
     private clickTransport: GainNode;
@@ -61,16 +64,11 @@ class DrumSynthesizer {
         this.masterGain = this.context.createGain();
         this.masterGain.gain.value = 0.85; // Headroom
 
-        // Setup saturator (soft clipping warm analog emulation)
+        // Setup saturator (soft clipping warm analog emulation).
+        // `oversample = 'none'` avoids the ~4 ms FIR delay that would misalign the band against the click.
         this.saturator = this.context.createWaveShaper();
-        const n_samples = 44100;
-        const curve = new Float32Array(n_samples);
-        for (let i = 0; i < n_samples; ++i) {
-            const x = (i * 2) / n_samples - 1;
-            curve[i] = Math.tanh(x * 1.2); // Warm analog tube saturation emulation
-        }
-        this.saturator.curve = curve;
-        this.saturator.oversample = '4x';
+        this.saturator.curve = createSaturatorCurve(1.2);
+        this.saturator.oversample = 'none';
 
         // Ambience / Room Simulation (Warmth + High air dampening)
         this.ambienceFilter = this.context.createBiquadFilter();
@@ -78,10 +76,14 @@ class DrumSynthesizer {
         this.ambienceFilter.frequency.value = 150;
         this.ambienceFilter.gain.value = 3.0; // Boost bass/warmth
 
-        // Chain: Master -> Saturator -> Ambience -> Destination
+        // Final stereo output protection (zero-latency per-channel soft limiter, ceiling <= 0.98).
+        // Both the band (post-saturator/EQ) and the clean click sum here so attacks stay aligned.
+        this.outputProtection = createOutputProtection(this.context, this.context.destination);
+
+        // Chain: Master -> Saturator -> Ambience -> Output Protection -> Destination
         this.masterGain.connect(this.saturator);
         this.saturator.connect(this.ambienceFilter);
-        this.ambienceFilter.connect(this.context.destination);
+        this.ambienceFilter.connect(this.outputProtection.input);
 
         this.drumTransport = this.context.createGain();
         this.drumTransport.connect(this.masterGain);
@@ -89,7 +91,7 @@ class DrumSynthesizer {
         // The guide click bypasses saturation/EQ: it must stay a clean, precise transient.
         this.clickTransport = this.context.createGain();
         this.clickTransport.gain.value = 0.85;
-        this.clickTransport.connect(this.context.destination);
+        this.clickTransport.connect(this.outputProtection.input);
 
         // Initialize Mixer Channels
         CHANNEL_IDS.forEach(name => {
@@ -198,6 +200,7 @@ class DrumSynthesizer {
         this.masterGain.disconnect();
         this.saturator.disconnect();
         this.ambienceFilter.disconnect();
+        this.outputProtection.dispose();
     }
 
     private startVoice(node: AudioScheduledSourceNode, time: number) {

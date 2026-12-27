@@ -165,7 +165,7 @@ describe('PianoSampler', () => {
     it('uses the fallback voice (and starts loading) until the samples are ready', async () => {
         expect(sampler.status).toBe('idle');
         expect(sampler.noteOn(60, 1, 0.8)).toBeNull();
-        expect(fallback).toHaveBeenCalledWith(60, 1, 0.8, 1.2);
+        expect(fallback).toHaveBeenCalledWith(60, 1, 0.8, 1.2, 'live');
         expect(sampler.status).toBe('loading');
         await sampler.load();
         expect(sampler.status).toBe('ready');
@@ -275,15 +275,28 @@ describe('PianoSampler', () => {
         expect(env.gain.cancelAndHoldAtTime).toHaveBeenCalledWith(0.5);
     });
 
-    it('schedules whole notes with play()', async () => {
+    it('schedules whole notes with play() using a tight damper only on harmony', async () => {
         await ready();
         sampler.play(64, 3, 0.7, 0.5, 'harmony');
-        const env = ctx.gains.at(-1)!;
-        expect(env.gain.setTargetAtTime).toHaveBeenCalledWith(0, 3.5, expect.any(Number));
-        // Fallback durations follow the note length.
+        const harmonyEnv = ctx.gains.at(-1)!;
+        expect(harmonyEnv.gain.setTargetAtTime).toHaveBeenCalledWith(0, 3.5, 0.0045);
+
+        // Short harmony notes start releasing right at their requested duration (not padded to 50 ms).
+        sampler.play(64, 4, 0.7, 0.02, 'harmony');
+        const shortHarmonyEnv = ctx.gains.at(-1)!;
+        expect(shortHarmonyEnv.gain.setTargetAtTime).toHaveBeenCalledWith(0, 4.02, 0.0045);
+
+        // Melody keeps the natural 90 ms release constant and 50 ms floor.
+        sampler.play(64, 5, 0.7, 0.02, 'melody');
+        const melodyEnv = ctx.gains.at(-1)!;
+        expect(melodyEnv.gain.setTargetAtTime).toHaveBeenCalledWith(0, 5.05, 0.09);
+
+        // Fallback durations follow the note length without allocating a sampler voice.
         const cold = new PianoSampler(new FakeContext() as unknown as BaseAudioContext, fallback);
         cold.play(64, 3, 0.7, 0.5, 'harmony');
-        expect(fallback).toHaveBeenLastCalledWith(64, 3, 0.7, 0.5);
+        expect(sampler.activeVoiceCount).toBe(3);
+        expect(cold.activeVoiceCount).toBe(0);
+        expect(fallback).toHaveBeenLastCalledWith(64, 3, 0.7, 0.5, 'harmony');
     });
 
     it('steals the oldest voice beyond the voice limit', async () => {

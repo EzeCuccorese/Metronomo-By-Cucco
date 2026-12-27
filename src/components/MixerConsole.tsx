@@ -24,7 +24,7 @@ interface MixerConsoleProps {
   /** Steps of this pattern light the strip meters. */
   pattern: RhythmPattern;
   isPlaying: boolean;
-  /** Real output level (0..1) of a channel; feeds the PIANO and TECLADO meters. */
+  /** Real output level (0..1) of a channel; feeds the BAJO, PIANO and TECLADO meters. */
   getChannelLevel?: (channel: string) => number;
 }
 
@@ -32,6 +32,33 @@ const VU_SEGMENTS = 10;
 const PAN_STEP = 0.05;
 
 const CHANNEL_IMAGES = INSTRUMENT_IMAGES;
+
+const BassClefIcon: React.FC = () => (
+  <span
+    className="channel-avatar"
+    role="img"
+    aria-label="Bajo"
+    style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: 26,
+      height: 26,
+      fontSize: 20,
+      lineHeight: 1,
+      color: 'var(--skin-accent)',
+    }}
+  >
+    𝄢
+  </span>
+);
+
+const ChannelAvatar: React.FC<{ id: ChannelId }> = ({ id }) => {
+  const channelImg = CHANNEL_IMAGES[id];
+  if (channelImg) return <img src={channelImg} alt="" className="channel-avatar" width={26} height={26} />;
+  if (id === 'bass') return <BassClefIcon />;
+  return null;
+};
 
 /** Analyser polling interval while nothing is playing. */
 const IDLE_POLL_MS = 150;
@@ -78,7 +105,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       CHANNEL_IDS.forEach(id => {
         const prev = peaksRef.current[id] || 0;
         let next = Math.max(0, prev * 0.87 - 0.005);
-        // Pad and piano are not pattern steps: they follow their strip's real output.
+        // Bass, pad and piano are not pattern steps: they follow their strip's real output.
         if ((ANALYSED_CHANNELS as readonly string[]).includes(id)) {
           next = Math.max(next, Math.min(1, getLevelRef.current?.(id) ?? 0));
         }
@@ -214,8 +241,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       {view === 'compact' ? (
         <div className="mixer-rows">
           {channels.map((ch) => {
-            const label = ch.name === 'BAJO' ? 'Bajo' : CHANNEL_LABELS[ch.id];
-            const channelImg = CHANNEL_IMAGES[ch.id];
+            const label = CHANNEL_LABELS[ch.id];
             return (
               <div
                 key={ch.id}
@@ -225,7 +251,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
               >
                 <div className="vu-fill" aria-hidden="true" />
                 <div className="mixer-row__head">
-                  {channelImg && <img src={channelImg} alt="" className="channel-avatar" width={26} height={26} />}
+                  <ChannelAvatar id={ch.id} />
                   <span className="mixer-row__name">{label}</span>
                   <span className="mixer-row__db" data-testid={`db-${ch.id}`}>{formatDb(ch.volume)}</span>
                   {muteButton(ch, label)}
@@ -264,8 +290,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       ) : (
       <div className="mixer-channels-container">
         {channels.map((ch) => {
-          const channelImg = CHANNEL_IMAGES[ch.id];
-          const label = ch.name === 'BAJO' ? 'Bajo' : CHANNEL_LABELS[ch.id];
+          const label = CHANNEL_LABELS[ch.id];
 
           // Generate 10 VU segments (Green, Yellow, Red), rendered top-down
           const segments = Array.from({ length: VU_SEGMENTS }).map((_, idx) => ({
@@ -280,9 +305,9 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
               className={`mixer-channel-strip ${dimmed(ch) ? 'muted' : ''}`}
               data-testid={`mixer-channel-${ch.id}`}
             >
-              {channelImg && (
+              {(CHANNEL_IMAGES[ch.id] || ch.id === 'bass') && (
                 <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', marginBottom: '10px', marginTop: '4px', position: 'relative' }}>
-                  <img src={channelImg} alt="" className="channel-avatar" width={26} height={26} />
+                  <ChannelAvatar id={ch.id} />
                 </div>
               )}
 

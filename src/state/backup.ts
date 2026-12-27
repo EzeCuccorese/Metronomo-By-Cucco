@@ -1,4 +1,4 @@
-import { isExercise, type Exercise } from './exercise';
+import { isExercise, migrateExercise, type Exercise } from './exercise';
 import { isCursor, isLogEntry, isRoutine, type Cursor, type LogEntry, type Routine } from './routine';
 import { isPlainObject } from './storage';
 import { isSong, type Song } from '../theory/setlist';
@@ -25,18 +25,38 @@ function isArchive(v: unknown): v is Archive {
 }
 
 export function parseArchive(raw: string): Archive {
-    const data: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed) || !Array.isArray(parsed.exercises)) throw Error('Respaldo inválido');
+    const exercises: unknown[] = [];
+    for (const entry of parsed.exercises) {
+        const migrated = migrateExercise(entry);
+        if (!migrated) throw Error('Respaldo inválido');
+        exercises.push(migrated);
+    }
+    const data: unknown = { ...parsed, exercises };
     if (!isArchive(data)) throw Error('Respaldo inválido');
     const cursor = data.cursor;
     if (cursor && !data.routines.find(plan => plan.id === cursor.id)?.blocks[cursor.index]) throw Error('Bloque inválido');
     return data;
 }
 
-// Ignore generated version labels and time counters when identifying the same exercise on two devices.
+function canonicalValue(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(canonicalValue);
+    if (!isPlainObject(value)) return value;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+        const entry = value[key];
+        if (entry !== undefined) sorted[key] = canonicalValue(entry);
+    }
+    return sorted;
+}
+
+// Ignore generated version labels, object key order and time counters when identifying the same item on two devices.
 function identity(item: Item) {
     const id = item.id.replace(/(~[0-9]+)+$/, '');
     const title = item.title?.replace(/( · versión [0-9]+)+$/, '');
-    return JSON.stringify({ ...item, id, title, elapsedMs: undefined, playingMs: undefined });
+    const normalized = isExercise(item) ? migrateExercise(item) ?? item : item;
+    return JSON.stringify(canonicalValue({ ...normalized, id, title, elapsedMs: undefined, playingMs: undefined }));
 }
 
 function reconcile<T extends Item>(a: T, b: T): T {

@@ -5,7 +5,7 @@ import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { clampBpm } from '../rhythms/meter';
 import { isBoolean, isNumber, isPlainObject, isString } from './storage';
 import { isHarmonySettings, type HarmonySettings } from '../hooks/useHarmonySettings';
-import { isChannelState, type ChannelState } from '../hooks/useMixer';
+import { isChannelState, migrateChannelsAndSolo, type ChannelState } from './channelMigration';
 import { CHANNEL_IDS, type ChannelId } from '../audio/instrumentChannels';
 
 export const isBpm = (v: unknown): v is number => isNumber(v) && clampBpm(v) === v;
@@ -61,10 +61,34 @@ function validLog(v: Record<string, unknown>) {
         v.minutes > 0 && v.minutes <= 120 && isBpm(v.comfortable);
 }
 
+/**
+ * Migrates a legacy 9-channel exercise to the canonical 10-channel shape (or canonicalizes
+ * an already-10-channel exercise) before validation or deduplication, without mutating input.
+ */
+export function migrateExercise(v: unknown): Exercise | undefined {
+    if (!isPlainObject(v) || !isString(v.id) || !isString(v.title) || !isString(v.notes)) return undefined;
+    if (!validMusic(v) || !validLog(v)) return undefined;
+    const style = (v.harmony as HarmonySettings).style;
+    const migrated = migrateChannelsAndSolo(v.channels, v.solo, style);
+    if (!migrated) return undefined;
+    return {
+        ...(v as unknown as Exercise),
+        channels: migrated.channels,
+        solo: migrated.solo,
+    };
+}
+
 export function isExercise(v: unknown): v is Exercise {
     return isPlainObject(v) && isString(v.id) && isString(v.title) && isString(v.notes) &&
         validMusic(v) && validMix(v) && validLog(v);
 }
 
-export const readExercises = (v: unknown): Exercise[] | undefined =>
-    Array.isArray(v) ? v.filter(isExercise) : undefined;
+export const readExercises = (v: unknown): Exercise[] | undefined => {
+    if (!Array.isArray(v)) return undefined;
+    const result: Exercise[] = [];
+    for (const item of v) {
+        const migrated = migrateExercise(item);
+        if (migrated) result.push(migrated);
+    }
+    return result;
+};

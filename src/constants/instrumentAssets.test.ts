@@ -15,6 +15,10 @@ describe('instrumentAssets', () => {
         expect(INSTRUMENT_IMAGES.caja).toBeUndefined();
     });
 
+    it('does not map bass to the kick photo (rendered as a bass clef icon in the mixer)', () => {
+        expect(INSTRUMENT_IMAGES.bass).toBeUndefined();
+    });
+
     it('should contain mapped images in INSTRUMENT_IMAGES object', () => {
         expect(INSTRUMENT_IMAGES.snare).toBe('/instruments/snare.webp');
     });

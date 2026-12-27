@@ -1,9 +1,11 @@
-import { attackLength, type HarmonyGrid } from '../theory/harmonicRhythm';
+import { attackLength, harmonyGrid, type HarmonyGrid, type HarmonyStep } from '../theory/harmonicRhythm';
+import { harmonySlotTimingsInStep } from './harmonyTiming';
 import AudioContextManager from './AudioContextManager';
 import DrumSynthesizer from './DrumSynthesizer';
 import type { RhythmPattern, RhythmStep } from '../rhythms/RhythmPatterns';
 import { PolyphonicSynth } from './PolyphonicSynth';
 import type { AccompanimentStyle } from './PolyphonicSynth';
+import { BassVoice } from './BassVoice';
 import { clampBpm, getBarDurationSeconds, getClickVelocity, getGroupCount, isCompoundMeter } from '../rhythms/meter';
 import { PianoSampler } from './piano/PianoSampler';
 import type { PianoStatus } from './piano/PianoSampler';
@@ -135,8 +137,11 @@ class Scheduler {
 
     // Harmony State
     private polySynth: PolyphonicSynth;
+    private bassVoice: BassVoice;
     private harmonyProgression: string[][] = [];
     private harmonyGrid?: HarmonyGrid;
+    private harmonySequence: HarmonyStep[] | null = null;
+    private harmonyMeterKey: string | null = null;
     private endingCycle = false;
     private cycleEndTime: number | null = null;
     private harmonyPosition: number = 0;
@@ -147,6 +152,7 @@ class Scheduler {
     // Piano: accompaniment, live keyboard and recorded melody
     private piano: PianoSampler;
     private pianoFallback: PolyphonicSynth;
+    private harmonyFallback: PolyphonicSynth;
     private lastPianoVoicing: number[] = [];
     private liveVoices = new Map<number, number | null>();
     private melody: Melody | null = null;
@@ -181,6 +187,7 @@ class Scheduler {
 
     // Precise Visual Synchronization Queue
     private visualQueue: VisualQueueEvent[] = [];
+    private pendingVisualChordEvents: Array<{ time: number; chordIndex: number; silent: boolean }> = [];
 
     // Speed Trainer State
     private trainer: TrainerConfig = { active: false, startBpm: 60, targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' };
@@ -215,14 +222,20 @@ class Scheduler {
 
         // Connect Polyphonic Synth to the multi-channel mixer strip
         this.polySynth.connect(this.synthesizer.getChannelNode('synth'));
+        this.bassVoice = new BassVoice(this.audioContext, this.synthesizer.getChannelNode('bass'));
 
-        // The piano has its own strip; while its samples load it falls back to the synth voice.
+        // The piano has its own strip; while its samples load it falls back to synth voices.
+        // Accompaniment fallback is isolated from live/melody so leaving a style cancels only harmony.
         this.pianoFallback = new PolyphonicSynth();
-        this.piano = new PianoSampler(this.audioContext, (midi, time, velocity, duration) =>
-            this.pianoFallback.playNote(midiToNoteName(midi), duration, time, velocity));
+        this.harmonyFallback = new PolyphonicSynth();
+        this.piano = new PianoSampler(this.audioContext, (midi, time, velocity, duration, bus) => {
+            const target = bus === 'harmony' ? this.harmonyFallback : this.pianoFallback;
+            target.playNote(midiToNoteName(midi), duration, time, velocity);
+        });
         const pianoChannel = this.synthesizer.getChannelNode('piano');
         this.piano.connect(pianoChannel);
         this.pianoFallback.connect(pianoChannel);
+        this.harmonyFallback.connect(pianoChannel);
 
 
         this.clockWorker = new ClockWorker();
@@ -253,12 +266,76 @@ class Scheduler {
 
     // --- Harmony ---
     public setAccompanimentStyle(style: AccompanimentStyle) {
+        const previous = this.accompanimentStyle;
         this.accompanimentStyle = style;
         this.setHarmonyVolume(this.harmonyLevel);
         if (isPianoStyle(style)) void this.piano.load();
+        if (previous !== style && this.isPlaying) {
+            // Cancel only accompaniment voices from the previous style; keep live keys and melody intact.
+            if (previous.startsWith('band_')) this.bassVoice.silence();
+            if (isPianoStyle(previous)) {
+                this.piano.silence(['harmony']);
+                this.harmonyFallback.silence();
+            } else {
+                this.polySynth.silence();
+            }
+            if (!isPianoStyle(style)) this.lastPianoVoicing = [];
+        }
+    }
+
+    /**
+     * Stores the original harmonic sequence so meter changes rebuild the grid synchronously
+     * inside the scheduler (before the new bar's first attack) without waiting for React.
+     *
+     * Continuity policy on meter change: preserve the next chord's index in `harmonySequence`
+     * by jumping `harmonyPosition` to the first slot of that chord in the new meter's grid.
+     */
+    public setHarmonySequence(sequence: HarmonyStep[]) {
+        const changed = JSON.stringify(this.harmonySequence) !== JSON.stringify(sequence);
+        this.harmonySequence = sequence;
+        const meter = this.currentPattern?.timeSignature ?? [4, 4];
+        const meterKey = `${meter[0]}/${meter[1]}`;
+        if (!changed && this.harmonyMeterKey === meterKey) return;
+        this.rebuildHarmonyFromSequence(meter, !changed);
+    }
+
+    private readHarmonyContinuation(preserveChord: boolean): { completedCycle: boolean; targetSequenceIndex: number | null } {
+        const indices = this.harmonyGrid?.indices;
+        if (!preserveChord || !indices || indices.length === 0) {
+            return { completedCycle: false, targetSequenceIndex: null };
+        }
+        const completedCycle = this.endingCycle && this.harmonyPosition > 0 && this.harmonyPosition % indices.length === 0;
+        const oldSlot = this.harmonyPosition % indices.length;
+        return { completedCycle, targetSequenceIndex: indices[oldSlot] ?? null };
+    }
+
+    private rebuildHarmonyFromSequence(meter: [number, number], preserveChord: boolean) {
+        if (!this.harmonySequence) return;
+        const { completedCycle, targetSequenceIndex } = this.readHarmonyContinuation(preserveChord);
+
+        const grid = harmonyGrid(this.harmonySequence, meter);
+        this.harmonyGrid = grid;
+        this.harmonyProgression = grid.indices.map(i => this.harmonySequence![i].notes);
+        this.harmonyMeterKey = `${meter[0]}/${meter[1]}`;
+
+        if (completedCycle) {
+            // Preserve the completed-cycle boundary across the meter switch so finishCycle() still closes here.
+            this.harmonyPosition = grid.indices.length;
+            return;
+        }
+        if (targetSequenceIndex !== null) {
+            const nextSlot = grid.indices.indexOf(targetSequenceIndex);
+            this.harmonyPosition = nextSlot >= 0 ? nextSlot : 0;
+            return;
+        }
+        this.harmonyPosition = 0;
+        this.lastChord = [];
+        this.lastPianoVoicing = [];
     }
 
     public setHarmonyProgression(chords: string[][], grid?: HarmonyGrid) {
+        this.harmonySequence = null;
+        this.harmonyMeterKey = null;
         const isDifferent = JSON.stringify(this.harmonyProgression) !== JSON.stringify(chords);
         if (isDifferent || JSON.stringify(this.harmonyGrid) !== JSON.stringify(grid)) {
             this.harmonyGrid = grid;
@@ -274,6 +351,8 @@ class Scheduler {
         if (this.accompanimentStyle.startsWith('band_')) vol = Math.pow(Math.max(0, vol), 0.35);
         this.polySynth.setVolume(vol);
         this.piano.setHarmonyVolume(vol);
+        this.harmonyFallback.setVolume(vol);
+        this.bassVoice.setVolume(vol);
     }
 
     // --- Piano ---
@@ -435,9 +514,16 @@ class Scheduler {
     }
 
     private applyPattern(pattern: RhythmPattern) {
+        const previousMeter = this.currentPattern?.timeSignature;
         this.currentPattern = pattern;
         this.queuedPattern = null;
         this.stepCache = buildStepCache(pattern);
+        const meterChanged = !previousMeter ||
+            previousMeter[0] !== pattern.timeSignature[0] ||
+            previousMeter[1] !== pattern.timeSignature[1];
+        if (this.harmonySequence && meterChanged) {
+            this.rebuildHarmonyFromSequence(pattern.timeSignature, this.isPlaying);
+        }
     }
 
     public getQueuedPatternId(): string | null {
@@ -495,6 +581,7 @@ class Scheduler {
         this.melodyBar = 0;
         this.melodyBarPlayed = false;
         this.visualQueue = [];
+        this.pendingVisualChordEvents = [];
         this.formEndTime = null;
         this.isMutedBar = false;
         this.trainerCurrentBarCount = 0;
@@ -527,6 +614,8 @@ class Scheduler {
         if (this.isPlaying) {
             this.synthesizer.silence();
             this.polySynth.silence();
+            this.bassVoice.silence();
+            this.harmonyFallback.silence();
             this.pianoFallback.silence();
             // Keys still held by the musician keep sounding; scheduled piano notes are cut.
             this.piano.silence(['harmony', 'melody']);
@@ -537,6 +626,7 @@ class Scheduler {
         this.clockWorker?.postMessage({ action: 'stop' });
         this.stopVisualLoop();
         this.visualQueue = [];
+        this.pendingVisualChordEvents = [];
         this.formEndTime = null;
         if (this.queuedPattern) {
             // A queued switch that never reached its bar line becomes the active pattern.
@@ -561,6 +651,8 @@ class Scheduler {
         this.liveVoices.clear();
         this.synthesizer.dispose();
         this.polySynth.dispose();
+        this.bassVoice.dispose();
+        this.harmonyFallback.dispose();
         this.piano.dispose();
         this.pianoFallback.dispose();
     }
@@ -573,18 +665,13 @@ class Scheduler {
     private cycleComplete() {
         if (!this.endingCycle || this.formasMode || !this.currentPattern) return false;
         if (!this.harmonyProgression.length) return this.currentStepIndex === 0 && this.gridAnchored;
-        return this.harmonyPosition > 0 && this.harmonyPosition % this.harmonyProgression.length === 0 &&
-            this.isHarmonyBoundary(this.currentStepIndex, this.currentPattern.subdivision, this.segmentCount());
+        return false; // Harmony cycles end at the exact theoretical slot boundary inside scheduleNote.
     }
 
     private segmentCount() {
         if (this.harmonyGrid) return this.harmonyGrid.segments;
         const pattern = this.currentPattern;
         return pattern && getGroupCount(pattern.timeSignature) % 2 === 0 && pattern.subdivision % 2 === 0 ? 2 : 1;
-    }
-
-    private isHarmonyBoundary(index: number, subdivision: number, segments: number) {
-        return Math.floor(index * segments / subdivision) !== Math.floor((index - 1) * segments / subdivision);
     }
 
     private scheduler() {
@@ -616,7 +703,7 @@ class Scheduler {
             this.take = null;
         }
 
-        while (this.isPlaying && this.formEndTime === null && this.nextNoteTime < now + this.scheduleAheadTime) {
+        while (this.isPlaying && this.formEndTime === null && this.cycleEndTime === null && this.nextNoteTime < now + this.scheduleAheadTime) {
             if (this.cycleComplete()) {
                 this.cycleEndTime = this.nextNoteTime;
                 return;
@@ -681,45 +768,73 @@ class Scheduler {
         const section = this.currentSection();
 
         // --- HARMONY TRIGGER ---
+        this.pendingVisualChordEvents = [];
         const harmonyAllowed = !section || (section.audioId !== 'Precuenta' && section.audioId !== 'Silencio');
         const groups = getGroupCount(ts);
         const segments = this.segmentCount();
-        const isSegmentStart = this.isHarmonyBoundary(idx, sub, segments);
+        const barDuration = getBarDurationSeconds(this.tempo, ts);
+        const slotTimings = harmonySlotTimingsInStep(idx, sub, segments, time, barDuration);
 
-        if (isSegmentStart) {
+        if (slotTimings.length > 0) {
             if (this.harmonyProgression.length > 0 && harmonyAllowed) {
-                const chordIndex = this.harmonyPosition % this.harmonyProgression.length;
-                this.currentChordIndex = chordIndex;
-                const chord = this.harmonyProgression[chordIndex];
-                const span = this.harmonyGrid ? attackLength(this.harmonyGrid, chordIndex, Math.floor(idx * segments / sub)) : 1;
-                const segmentDuration = getBarDurationSeconds(this.tempo, ts) * span / segments;
-
-                if (silent) {
-                    // Missed during a stall: keep voice leading anchored to the progression.
-                    if (chord && chord.length > 0) this.lastChord = chord;
-                } else if (span > 0 && chord && chord.length > 0 && !(this.silenceModeActive && this.isMutedBar)) {
-                    // A slightly late chord starts now: envelope ramps can't be scheduled in the past.
-                    const chordTime = Math.max(time, this.audioContext.currentTime);
-                    if (isPianoStyle(this.accompanimentStyle)) {
-                        const { notes, voicing, bassLine } = buildPianoSegment(this.accompanimentStyle, {
-                            chord,
-                            previous: this.lastPianoVoicing,
-                            duration: segmentDuration,
-                            beats: groups * span / segments,
-                            pulsesPerBeat: isCompoundMeter(ts) ? 3 : 2,
-                        });
-                        bassLine?.forEach(n => this.polySynth.playNote(midiToNoteName(n.midi), n.duration, chordTime + n.offset, n.velocity));
-                        notes.forEach(n => this.piano.play(n.midi, chordTime + n.offset, n.velocity, n.duration, 'harmony'));
-                        this.lastPianoVoicing = voicing;
-                    } else {
-                        this.polySynth.playChord(chord, segmentDuration, chordTime, this.accompanimentStyle, this.lastChord, groups * span / segments);
+                for (const { slot: slotInBar, time: slotTime } of slotTimings) {
+                    if (
+                        this.endingCycle &&
+                        !this.formasMode &&
+                        this.harmonyPosition > 0 &&
+                        this.harmonyPosition % this.harmonyProgression.length === 0
+                    ) {
+                        this.cycleEndTime = Math.max(slotTime, this.audioContext.currentTime);
+                        break;
                     }
-                    this.lastChord = chord;
+                    const now = this.audioContext.currentTime;
+                    const slotMissed = slotTime < now - this.lateToleranceSeconds;
+                    const chordIndex = this.harmonyPosition % this.harmonyProgression.length;
+                    if (slotTime <= time + 1e-9) {
+                        this.currentChordIndex = chordIndex;
+                    } else {
+                        this.pendingVisualChordEvents.push({ time: slotTime, chordIndex, silent: slotMissed });
+                    }
+                    const chord = this.harmonyProgression[chordIndex];
+                    const span = this.harmonyGrid ? attackLength(this.harmonyGrid, chordIndex, slotInBar) : 1;
+                    const segmentDuration = barDuration * span / segments;
+                    const beats = groups * span / segments;
+                    const barBeatOffset = groups * slotInBar / segments;
+
+                    if (slotMissed) {
+                        // Missed during a stall: keep voice leading anchored to the progression.
+                        if (chord && chord.length > 0) this.lastChord = chord;
+                    } else if (span > 0 && chord && chord.length > 0 && !(this.silenceModeActive && this.isMutedBar)) {
+                        // A slightly late chord starts now: envelope ramps can't be scheduled in the past.
+                        const chordTime = Math.max(slotTime, now);
+                        if (isPianoStyle(this.accompanimentStyle)) {
+                            const { notes, voicing, bassLine } = buildPianoSegment(this.accompanimentStyle, {
+                                chord,
+                                previous: this.lastPianoVoicing,
+                                duration: segmentDuration,
+                                beats,
+                                barBeats: groups,
+                                barBeatOffset,
+                                timeSignature: ts,
+                                pulsesPerBeat: isCompoundMeter(ts) ? 3 : 2,
+                            });
+                            bassLine?.forEach(n => this.bassVoice.playNote(n.midi, n.duration, chordTime + n.offset, n.velocity));
+                            notes.forEach(n => this.piano.play(n.midi, chordTime + n.offset, n.velocity, n.duration, 'harmony'));
+                            this.lastPianoVoicing = voicing;
+                        } else {
+                            this.polySynth.playChord(chord, segmentDuration, chordTime, this.accompanimentStyle, this.lastChord, beats);
+                        }
+                        this.lastChord = chord;
+                    }
+                    this.harmonyPosition += this.harmonyGrid ? 1 : 2 / segments;
                 }
-                this.harmonyPosition += this.harmonyGrid ? 1 : 2 / segments;
             } else {
                 this.currentChordIndex = -1;
             }
+        }
+
+        if (this.cycleEndTime !== null && this.cycleEndTime <= time + 1e-9) {
+            return; // Cycle finished right on this step boundary: do not sound the next cycle.
         }
 
         this.scheduleMelody(time, idx, sub, ts, harmonyAllowed, silent);
@@ -822,20 +937,41 @@ class Scheduler {
 
         const sub = this.currentPattern.subdivision;
         const timePerStep = getBarDurationSeconds(this.tempo, this.currentPattern.timeSignature) / sub;
+        const pendingChords = this.pendingVisualChordEvents;
+        this.pendingVisualChordEvents = [];
 
-        if (!silent) this.visualQueue.push({
+        if (this.cycleEndTime !== null && this.cycleEndTime <= time + 1e-9) {
+            return;
+        }
+
+        const baseEvent = {
             step: this.currentStepIndex,
-            time,
             bpm: Math.round(this.tempo),
             trainerBar: this.trainerCurrentBarCount,
             totalBars: this.totalBarsPracticed,
             pattern: this.currentPattern,
             formState: this.buildFormState(),
-            chordIndex: this.currentChordIndex,
             queuedPatternId: this.getQueuedPatternId(),
             melodyState: this.getMelodyState(),
             recordingBar: this.take && !this.take.isFinished ? this.take.barsStarted - 1 : 0,
+        };
+
+        if (!silent) this.visualQueue.push({
+            ...baseEvent,
+            time,
+            chordIndex: this.currentChordIndex,
         });
+
+        for (const pending of pendingChords) {
+            this.currentChordIndex = pending.chordIndex;
+            if (!pending.silent) {
+                this.visualQueue.push({
+                    ...baseEvent,
+                    time: pending.time,
+                    chordIndex: pending.chordIndex,
+                });
+            }
+        }
 
         this.nextNoteTime += timePerStep;
         this.currentStepIndex++;

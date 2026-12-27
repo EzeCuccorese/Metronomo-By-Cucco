@@ -66,4 +66,162 @@ describe('DrumSynthesizer (real Web Audio, offline render)', () => {
 
         expect(half.maxPeak).toBeCloseTo(full.maxPeak * 0.5, 1);
     });
+
+    describe.each([44100, 48000])('output protection & alignment (%i Hz)', (sampleRate) => {
+        async function createSynth(seconds: number) {
+            const ctx = createOfflineContext(seconds, sampleRate);
+            const synth = new DrumSynthesizer();
+            await synth.loadPromise;
+            return { ctx, synth };
+        }
+
+        function createImpulseSource(ctx: OfflineAudioContext, amplitude: number): AudioBufferSourceNode {
+            const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
+            buf.getChannelData(0)[0] = amplitude;
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            return src;
+        }
+
+        function createStereoDcSource(
+            ctx: OfflineAudioContext,
+            leftAmp: number,
+            rightAmp: number,
+            duration: number,
+        ): AudioBufferSourceNode {
+            const len = Math.ceil(duration * ctx.sampleRate);
+            const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+            buf.getChannelData(0).fill(leftAmp);
+            buf.getChannelData(1).fill(rightAmp);
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            return src;
+        }
+
+        it('keeps click and band impulse attacks aligned well under 2 ms', async () => {
+            const targetTime = 0.2;
+
+            const clickSetup = await createSynth(0.5);
+            const clickSrc = createImpulseSource(clickSetup.ctx, 0.5);
+            clickSrc.connect(clickSetup.synth.getChannelNode('click'));
+            clickSrc.start(targetTime);
+            const clickAudio = await render(clickSetup.ctx);
+            clickSetup.synth.dispose();
+
+            const bandSetup = await createSynth(0.5);
+            const bandSrc = createImpulseSource(bandSetup.ctx, 0.5);
+            bandSrc.connect(bandSetup.synth.getChannelNode('kick'));
+            bandSrc.start(targetTime);
+            const bandAudio = await render(bandSetup.ctx);
+            bandSetup.synth.dispose();
+
+            const [clickOnset] = clickAudio.onsets({ threshold: 0.05 });
+            const [bandOnset] = bandAudio.onsets({ threshold: 0.05 });
+            const deltaMs = Math.abs(bandOnset.time - clickOnset.time) * 1000;
+
+            console.log(`[alignment ${sampleRate}Hz] click=${(clickOnset.time * 1000).toFixed(3)}ms band=${(bandOnset.time * 1000).toFixed(3)}ms delta=${deltaMs.toFixed(3)}ms`);
+            expect(deltaMs).toBeLessThan(2);
+            expect(clickAudio.maxPeak).toBeLessThanOrEqual(0.98);
+            expect(bandAudio.maxPeak).toBeLessThanOrEqual(0.98);
+        });
+
+        it('keeps pure silence at exact zero (no DC offset)', async () => {
+            const { ctx, synth } = await createSynth(0.3);
+            const audio = await render(ctx);
+            synth.dispose();
+
+            console.log(`[silence ${sampleRate}Hz] maxPeak=${audio.maxPeak}`);
+            expect(audio.maxPeak).toBe(0);
+        });
+
+        it('enforces ceiling <= 0.98 per channel under extreme 150 Hz + click + drum stress', async () => {
+            const { ctx, synth } = await createSynth(0.6);
+
+            // Loud 150 Hz sine hits the exact peak of the +3 dB ambienceFilter lowshelf
+            const lowOsc = ctx.createOscillator();
+            lowOsc.type = 'sine';
+            lowOsc.frequency.value = 150;
+            const lowGain = ctx.createGain();
+            lowGain.gain.value = 3.0;
+            lowOsc.connect(lowGain);
+            lowGain.connect(synth.getChannelNode('kick'));
+            lowOsc.start(0.05);
+            lowOsc.stop(0.45);
+
+            // Simultaneous full-velocity click + multiple drum hits
+            synth.play('click', 0.1, 1.0);
+            synth.play('kick', 0.1, 1.0);
+            synth.play('snare', 0.1, 1.0);
+            synth.play('bombo_leguero', 0.1, 1.0);
+            synth.play('surdo', 0.1, 1.0);
+
+            // Extra click impulse stacked on top
+            const spike = createImpulseSource(ctx, 4.0);
+            spike.connect(synth.getChannelNode('click'));
+            spike.start(0.2);
+
+            const audio = await render(ctx);
+            synth.dispose();
+
+            const peakL = audio.channelPeak(0, 0, 0.6);
+            const peakR = audio.channelPeak(1, 0, 0.6);
+            console.log(`[stress ${sampleRate}Hz] peakL=${peakL.toFixed(6)} peakR=${peakR.toFixed(6)} max=${audio.maxPeak.toFixed(6)}`);
+
+            expect(peakL).toBeLessThanOrEqual(0.98);
+            expect(peakR).toBeLessThanOrEqual(0.98);
+            expect(audio.maxPeak).toBeLessThanOrEqual(0.98);
+            expect(peakL).toBeGreaterThan(0.8);
+            expect(peakR).toBeGreaterThan(0.8);
+        });
+
+        it('limits anti-phase stereo cancellation signals independently per channel', async () => {
+            const { ctx, synth } = await createSynth(0.3);
+
+            // Anti-phase +2.5 on L and -2.5 on R: mono downmix cancels to ~0, real channels clip without protection
+            const stereo = createStereoDcSource(ctx, 2.5, -2.5, 0.15);
+            stereo.connect(synth.getChannelNode('click'));
+            stereo.start(0.05);
+
+            const audio = await render(ctx);
+            synth.dispose();
+
+            const peakL = audio.channelPeak(0, 0.05, 0.2);
+            const peakR = audio.channelPeak(1, 0.05, 0.2);
+            let monoDownmixPeak = 0;
+            for (let i = 0; i < audio.length; i++) {
+                const m = Math.abs((audio.left[i] + audio.right[i]) / 2);
+                if (m > monoDownmixPeak) monoDownmixPeak = m;
+            }
+            console.log(`[anti-phase ${sampleRate}Hz] peakL=${peakL.toFixed(6)} peakR=${peakR.toFixed(6)} monoDownmix=${monoDownmixPeak.toFixed(6)}`);
+
+            expect(monoDownmixPeak).toBeLessThan(1e-4);
+            expect(peakL).toBeGreaterThan(0.9);
+            expect(peakR).toBeGreaterThan(0.9);
+            expect(peakL).toBeLessThanOrEqual(0.98);
+            expect(peakR).toBeLessThanOrEqual(0.98);
+        });
+
+        it('cuts ringing sound immediately on silence() with no limiter tail', async () => {
+            const { ctx, synth } = await createSynth(0.6);
+            // Trigger loud real voices on both buses (plus a future scheduled click that must be cancelled)
+            synth.play('kick', 0.05, 1.0);
+            synth.play('crash', 0.05, 1.0);
+            synth.play('click', 0.3, 1.0);
+
+            let silenced = false;
+            const audio = await render(ctx, (time) => {
+                if (!silenced && time >= 0.15) {
+                    silenced = true;
+                    synth.silence(0.012);
+                }
+            });
+            synth.dispose();
+
+            const beforePeak = audio.peak(0.05, 0.14);
+            const afterPeak = audio.peak(0.22, 0.55);
+            console.log(`[silence() ${sampleRate}Hz] before=${beforePeak.toFixed(6)} after=${afterPeak.toFixed(6)}`);
+            expect(beforePeak).toBeGreaterThan(0.1);
+            expect(afterPeak).toBeLessThan(1e-3);
+        });
+    });
 });

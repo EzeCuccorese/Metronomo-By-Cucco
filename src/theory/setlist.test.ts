@@ -17,10 +17,39 @@ describe('stand charts', () => {
         expect(() => arrange(text)).toThrow();
         expect(isSong({ id: 'a', title: 'first', chart: text })).toBe(false);
     });
-    it.each(['band_zamba','band_bossa'] as const)('articulates separate voices inside %s', style => {
-        const { notes, bassLine } = buildPianoSegment(style, { chord: ['A3','C4','E4'], previous: [], duration: 2, beats: 3, pulsesPerBeat: 2 });
-        expect(bassLine?.length).toBe(style === 'band_zamba' ? 3 : 4);
+    it.each([
+        ['band_zamba', 3, [3, 4], 3],
+        ['band_bossa', 4, [4, 4], 4],
+    ] as const)('articulates separate voices inside %s', (style, barBeats, timeSignature, expectedBassCount) => {
+        const { notes, bassLine } = buildPianoSegment(style, {
+            chord: ['A3', 'C4', 'E4'],
+            previous: [],
+            duration: 2,
+            beats: barBeats,
+            barBeats,
+            barBeatOffset: 0,
+            timeSignature: [...timeSignature],
+            pulsesPerBeat: 2,
+        });
+        expect(bassLine?.length).toBe(expectedBassCount);
         expect(bassLine?.map(n => n.midi)).toContain(40);
+        expect(notes.every(n => n.offset + n.duration <= 2)).toBe(true);
+    });
+
+    it('falls back to a neutral per-beat pattern when band_bossa runs in an incompatible meter', () => {
+        const { notes, bassLine } = buildPianoSegment('band_bossa', {
+            chord: ['A3', 'C4', 'E4'],
+            previous: [],
+            duration: 2,
+            beats: 3,
+            barBeats: 3,
+            barBeatOffset: 0,
+            timeSignature: [3, 4],
+            pulsesPerBeat: 2,
+        });
+        expect(bassLine).toHaveLength(3);
+        expect(bassLine?.map(n => n.midi)).toEqual([45, 45, 45]);
+        expect(Array.from(new Set(notes.map(n => n.offset)))).toEqual([0, 2 / 3, 4 / 3]);
         expect(notes.every(n => n.offset + n.duration <= 2)).toBe(true);
     });
 });

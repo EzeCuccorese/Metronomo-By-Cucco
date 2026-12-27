@@ -6,6 +6,7 @@ import { createPlaybackStore } from '../../state/playbackStore';
 import { PRESET_PATTERNS } from '../../rhythms/RhythmPatterns';
 import { STORAGE_PREFIX } from '../../state/storage';
 import { isFullscreenSupported } from '../../hooks/useFullscreen';
+import type { ChannelId } from '../../audio/instrumentChannels';
 
 const pattern = PRESET_PATTERNS.find(p => p.id === 'rock_basic')!;
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1';
@@ -89,6 +90,30 @@ describe('StageMode', () => {
         setup({ isPlaying: true, tempoLocked: true });
         expect(screen.getByTestId('stage-play-toggle')).toHaveTextContent('DETENER');
         expect(screen.getByTestId('stage-bpm-up')).toBeDisabled();
+    });
+
+    it('renders quick mute buttons using channel labels including Bajo', () => {
+        const toggleMute = vi.fn();
+        const mixer = {
+            channels: [],
+            visibleChannels: [
+                { id: 'bass' as const, name: 'BAJO', volume: 0.85, pan: 0, isMuted: false },
+                { id: 'synth' as const, name: 'TECLADO', volume: 0.7, pan: -0.3, isMuted: false },
+            ],
+            showAll: false,
+            setShowAll: vi.fn(),
+            view: 'console' as const,
+            setView: vi.fn(),
+            solo: new Set<ChannelId>(),
+            toggleSolo: vi.fn(),
+            setVolume: vi.fn(),
+            setPan: vi.fn(),
+            toggleMute,
+        };
+        setup({ mixer });
+        fireEvent.click(screen.getByRole('button', { name: 'Silenciar Bajo' }));
+        expect(toggleMute).toHaveBeenCalledWith('bass');
+        expect(screen.getByRole('button', { name: 'Silenciar Teclado' })).toBeInTheDocument();
     });
 
     it('shows the sounding chord from the saved progression', () => {
