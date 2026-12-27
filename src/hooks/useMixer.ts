@@ -36,7 +36,7 @@ const INITIAL_CHANNELS: ChannelState[] = [
 
 const INITIAL_MIXER: MixerState = { channels: INITIAL_CHANNELS, clickRulePatternId: null };
 
-const isChannelState = (v: unknown): v is ChannelState =>
+export const isChannelState = (v: unknown): v is ChannelState =>
     isPlainObject(v) && isString(v.id) && (CHANNEL_IDS as readonly string[]).includes(v.id) && isString(v.name) &&
     isNumber(v.volume) && v.volume >= 0 && v.volume <= 1.5 && isNumber(v.pan) && v.pan >= -1 && v.pan <= 1 && isBoolean(v.isMuted);
 
@@ -89,6 +89,7 @@ export const formatDb = (gain: number): string => {
 };
 
 export interface MixerApi {
+    restore?: (patternId: string, channels: ChannelState[], solo: ChannelId[]) => void;
     /** Every channel, in console order (this is what is saved and sent to the engine). */
     channels: ChannelState[];
     /** The strips to draw: the ones this rhythm and the harmony/piano use, or all of them. */
@@ -120,6 +121,7 @@ export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, 
     const [storedView, setView] = usePersistentState<MixerView | null>('mixer.view', null, (v): v is MixerView | null => v === null || isMixerView(v));
     const [solo, setSolo] = useState<ReadonlySet<ChannelId>>(() => new Set());
     // Same persisted values the harmony and piano cards write (see usePersistentState): no state is threaded through.
+    const [style] = usePersistentState<string>('harmony.style', 'pad', (v): v is string => typeof v === 'string');
     const [sequence] = usePersistentState<unknown[]>('harmony.sequence', [], isSequenceArray);
     const [melody] = usePersistentState<Melody | null>('piano.melody.v1', null, isStoredMelody);
     const channels = mixer.channels;
@@ -170,8 +172,9 @@ export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, 
     }, [pattern, sequence.length, melody]);
     // A soloed channel stays on screen so its Solo can be switched off.
     const visibleChannels = useMemo(
-        () => showAll ? channels : channels.filter(ch => used.has(ch.id) || solo.has(ch.id)),
-        [channels, showAll, used, solo],
+        () => (showAll ? channels : channels.filter(ch => used.has(ch.id) || solo.has(ch.id)))
+            .map(ch => ch.id === 'synth' && style.startsWith('band_') ? { ...ch, name: 'BAJO' } : ch),
+        [channels, showAll, used, solo, style],
     );
 
     const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches);
@@ -183,5 +186,9 @@ export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, 
     }, []);
     const view: MixerView = storedView ?? (phone ? 'compact' : 'console');
 
-    return { channels, visibleChannels, showAll, setShowAll, view, setView, solo, toggleSolo, setVolume, setPan, toggleMute };
+    const restore = (patternId: string, saved: ChannelState[], selected: ChannelId[]) => {
+        setMixer({ clickRulePatternId: patternId, channels: saved });
+        setSolo(new Set(selected));
+    };
+    return { restore, channels, visibleChannels, showAll, setShowAll, view, setView, solo, toggleSolo, setVolume, setPan, toggleMute };
 }

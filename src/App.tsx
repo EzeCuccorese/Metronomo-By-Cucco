@@ -1,12 +1,19 @@
+import { Backup } from './components/Backup';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Box } from '@mui/material';
+import { Box, Button } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import './App.css';
 import './adaptive.css';
 
-import type { FormGenre, TrainerConfig } from './audio/Scheduler';
-import { FORM_GENRES } from './audio/Scheduler';
+import type { TrainerConfig } from './audio/Scheduler';
+import { isBpm, isPatternId, isTrainer, isSilence, isFormas } from './state/exercise';
+import { Repertoire, StandControls } from './components/Repertoire';
+import { useSetlist } from './hooks/useSetlist';
+import { PlayRoom } from './components/PlayRoom';
+import { PracticeDesk } from './components/PracticeDesk';
+import { useRoutines } from './hooks/useRoutines';
+import { useExercises } from './hooks/useExercises';
 import { PRESET_PATTERNS } from './rhythms/RhythmPatterns';
 import type { RhythmPattern } from './rhythms/RhythmPatterns';
 import {
@@ -64,26 +71,20 @@ import { CompactTransport } from './components/CompactTransport';
 import { useElementOutOfView } from './hooks/useElementOutOfView';
 import { BluetoothNotice } from './components/BluetoothNotice';
 import { PlaybackContext } from './state/PlaybackContext';
-import { isBoolean, isNumber, isPlainObject, isString } from './state/storage';
+import { isBoolean } from './state/storage';
 
 const DEFAULT_TRAINER: TrainerConfig = { active: false, startBpm: 60, targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' };
 const DEFAULT_SILENCE: SilenceSettings = { active: false, chance: 0.3 };
 const DEFAULT_FORMAS: FormasSettings = { enabled: false, genre: 'Chacarera Simple', introBars: 8 };
 
-const isBpm = (v: unknown): v is number => isNumber(v) && clampBpm(v) === v;
-const isPatternId = (v: unknown): v is string => isString(v) && getBasePattern(v) !== undefined;
-const isTrainer = (v: unknown): v is TrainerConfig =>
-  isPlainObject(v) && isBoolean(v.active) && isBpm(v.startBpm) && isBpm(v.targetBpm) &&
-  isNumber(v.barsPerStep) && v.barsPerStep >= 1 && isNumber(v.bpmIncrement) && v.bpmIncrement >= 1 &&
-  (v.mode === 'linear' || v.mode === 'resistance_loop');
-const isSilence = (v: unknown): v is SilenceSettings =>
-  isPlainObject(v) && isBoolean(v.active) && isNumber(v.chance) && v.chance >= 0 && v.chance <= 1;
-const isFormas = (v: unknown): v is FormasSettings =>
-  isPlainObject(v) && isBoolean(v.enabled) && FORM_GENRES.includes(v.genre as FormGenre) &&
-  isNumber(v.introBars) && v.introBars >= 1;
-
 function App() {
-  const skinState = useSkin();
+  const [room, setRoom] = useState(() => window.location.hash === '#sala');
+  const skinState = useSkin(room);
+  useEffect(() => {
+    const onHash = () => setRoom(window.location.hash === '#sala');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [bpm, setBpmRaw] = usePersistentState('bpm', 120, isBpm);
   const [selectedPatternId, setSelectedPatternId] = usePersistentState('pattern', DEFAULT_PATTERN_ID, isPatternId);
   const [overrides, setOverrides] = usePersistentState<Record<string, RhythmPattern>>('patternOverrides', {}, { sanitize: sanitizeOverrides });
@@ -170,6 +171,7 @@ function App() {
 
   const rawLayout = useLayout();
   const selectTab = useCallback((nextTab: WorkspaceTabId) => {
+    if (window.location.hash === '#sala') window.location.hash = 'editor';
     const tabPanels = WORKSPACE_TAB_PANELS[nextTab];
     const needsAutoOpen = rawLayout.preset === 'personalizado'
       ? tabPanels.every(id => rawLayout.panels[id] === 'hidden')
@@ -249,25 +251,59 @@ function App() {
     onPanChange: engine.setChannelPan,
     onMuteChange: engine.setChannelMute,
   });
-  const harmonySummary = useHarmonySync(engine);
+  const harmonySummary = useHarmonySync(engine, currentPattern.timeSignature);
   const pianoSession = usePianoSession(engine);
 
   const shown = (id: PanelId) => layout.panels[id] !== 'hidden';
   const canRestore = currentPattern.id !== CUSTOM_PATTERN_ID && !!overrides[currentPattern.id];
-  const studySession = useStudySession(engine.stop);
+  const study = useStudySession(engine.finishCycle);
+  const exercises = useExercises({
+    bpm, pattern: currentPattern, trainer, silence, formas, mixer, isPlaying, clock: study.pomodoro,
+    restore: saved => {
+      engine.stop();
+      setTrainer(saved.trainer);
+      setSilence(saved.silence);
+      setFormas(saved.formas);
+      setSelectedPatternId(saved.pattern.id);
+      setOverrides(prev => {
+        const next = { ...prev };
+        if (JSON.stringify(saved.pattern) === JSON.stringify(getBasePattern(saved.pattern.id))) delete next[saved.pattern.id];
+        else next[saved.pattern.id] = saved.pattern;
+        return next;
+      });
+      setBpm(saved.bpm);
+    },
+  });
+  const routine = useRoutines(exercises, engine, study.finishCycle);
+  const studySession = { ...study, exercises };
   const studyDockRef = useRef<HTMLDivElement | null>(null);
   const toggleStudyPin = useCallback(() => setStudyPinned(prev => !prev), [setStudyPinned]);
   const focusPinnedStudy = useCallback(() => {
     studyDockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, []);
 
+  const list = useSetlist(exercises, engine, song => {
+    if (routine.engaged) routine.pause();
+    setTrainer(prev => ({ ...prev, active: false }));
+    setSilence(prev => ({ ...prev, active: false }));
+    setFormas(prev => ({ ...prev, enabled: false }));
+    setSelectedPatternId(song.rhythm);
+    setBpm(song.bpm);
+  });
+  const desk = <><PracticeDesk routine={routine} library={exercises} /><Repertoire list={list} /><Backup list={list} library={exercises} routine={routine} playing={isPlaying} /></>;
   return (
     <ThemeProvider theme={skinState.theme}>
       <CssBaseline />
       <LayoutContext.Provider value={layout}>
       <PlaybackContext.Provider value={engine.store}>
         <Box component="main" className="app-shell" sx={{ minHeight: '100dvh', width: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'var(--skin-bg)', overflowX: 'hidden', alignItems: 'center', boxSizing: 'border-box' }}>
-          <Box className="studio-chassis console-wood-edge" sx={{ width: '100%', maxWidth: '1440px', display: 'flex', flexDirection: 'column', gap: { xs: 1.5, md: 2 }, p: { xs: 1, md: 2 }, boxSizing: 'border-box' }}>
+          {room && <PlayRoom title={list.active?.title} library={exercises} mixer={mixer} pattern={currentPattern} playing={isPlaying} locked={tempoLocked}
+            toggle={toggle} nudge={nudgeBpm} tap={guardedTap} stage={openStage} edit={selectTab}
+            browse={() => setLibraryOpen(true)}
+            clock={<StudyTrigger session={studySession} pinned={false} onTogglePin={toggleStudyPin} onFocusPinned={focusPinnedStudy} />}>
+            {desk}
+          </PlayRoom>}
+          <Box className={`studio-chassis console-wood-edge${room ? ' room-hidden' : ''}`} sx={{ width: '100%', maxWidth: '1440px', display: 'flex', flexDirection: 'column', gap: { xs: 1.5, md: 2 }, p: { xs: 1, md: 2 }, boxSizing: 'border-box' }}>
             <HeaderToolbar
               isPlaying={isPlaying}
               bpm={bpm}
@@ -287,7 +323,7 @@ function App() {
               headerRef={setHeaderEl}
             />
 
-            {headerOutOfView && (
+            {!room && headerOutOfView && (
               <CompactTransport
                 pattern={currentPattern}
                 bpm={bpm}
@@ -300,6 +336,7 @@ function App() {
               />
             )}
 
+            <div className="practice-bar"><Button variant="outlined" href="#sala">Sala de práctica</Button>{!room && desk}</div>
             <BluetoothNotice isPlaying={isPlaying} />
 
             <WorkspaceTabs activeTab={activeTab} onSelectTab={selectTab} skin={skinState.skin} onSelectSkin={skinState.setSkin} />
@@ -338,7 +375,7 @@ function App() {
           </Box>
         </Box>
 
-        <StageMode open={stageOpen} onClose={closeStage} pattern={currentPattern} bpm={bpm} isPlaying={isPlaying} tempoLocked={tempoLocked} onTogglePlay={toggle} onNudgeBpm={nudgeBpm} />
+        <StageMode controls={list.active && <StandControls list={list} />} mixer={mixer} open={stageOpen} onClose={closeStage} pattern={currentPattern} bpm={bpm} isPlaying={isPlaying} tempoLocked={tempoLocked} onTogglePlay={toggle} onNudgeBpm={nudgeBpm} />
         <FirstUseTips />
         <PwaUpdater isPlaying={isPlaying} />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={paletteCommands} onSetBpm={setBpmFromPalette} tempoLocked={tempoLocked} />

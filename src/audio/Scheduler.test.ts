@@ -505,6 +505,41 @@ describe('Scheduler', () => {
             expect(drum.play.mock.calls.length).toBeGreaterThan(afterFirstBar);
         });
 
+        it('finishes a 2 + 1 progression in 3/4 without attacking the next downbeat', () => {
+            const stopped = vi.fn();
+            scheduler.setOnStopped(stopped);
+            scheduler.setPattern(makePattern({ timeSignature: [3, 4], subdivision: 12 }));
+            scheduler.setHarmonyProgression([['C4'], ['C4'], ['G3']], { segments: 3, indices: [0, 0, 1] });
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 0.7);
+            scheduler.finishCycle();
+            run(scheduler, 0.8);
+            expect(stopped).not.toHaveBeenCalled();
+            expect(poly.playChord.mock.calls.map(c => c[0])).toEqual([['C4'], ['G3']]);
+            expect(poly.playChord.mock.calls[0][1]).toBeCloseTo(1, 6);
+            expect(poly.playChord.mock.calls[1][2]).toBeCloseTo(1.05, 6);
+            run(scheduler, 0.15);
+            expect(stopped).toHaveBeenCalledWith('cycle_finished');
+            expect(poly.playChord).toHaveBeenCalledTimes(2);
+            expect(scheduler.getIsPlaying()).toBe(false);
+        });
+
+        it('ends at the next bar without chords, but manual stop cancels the request', () => {
+            scheduler.setPattern(makePattern());
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 0.3);
+            scheduler.finishCycle();
+            scheduler.stop();
+            scheduler.start();
+            run(scheduler, 2.3);
+            expect(scheduler.getIsPlaying()).toBe(true);
+            scheduler.finishCycle();
+            run(scheduler, 1.9);
+            expect(scheduler.getIsPlaying()).toBe(false);
+        });
+
         it('plays the harmony twice per bar with half-bar durations', () => {
             scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['F4', 'A4', 'C5']]);
             scheduler.setAccompanimentStyle('quarters');

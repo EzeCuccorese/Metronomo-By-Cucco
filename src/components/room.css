@@ -1,0 +1,79 @@
+.app-shell:has(.room){background:#101916!important}
+.room{width:min(1080px,94%);margin:0 auto;color:#f4f2de;--line:#35443d;--frost:#b9f4c9;--sun:#ffb263;font-variant-numeric:tabular-nums;padding-bottom:20px}
+.room header,.room strong,.room nav,.room-intro,.room-beats,.room-tempo,.room footer,.room-cover,.room-mix>div{display:flex;align-items:center;gap:12px}
+.room header,.room-intro{justify-content:space-between}
+.room header{min-height:76px;border-bottom:1px solid var(--line)}
+.room strong{font-size:34px;letter-spacing:-2px}
+.room strong svg{width:32px;color:var(--frost)}
+.room button{cursor:pointer;min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:#24332d;padding:0 16px;color:inherit;font:600 16px Outfit,sans-serif}
+.room button:hover{border-color:var(--frost)}
+.room button:focus-visible{outline:3px solid var(--sun)}
+.room button:disabled{opacity:.5}
+.room nav button,.room .desk-row button,.room footer button{background:none;border-color:transparent;color:var(--frost)}
+.room .MuiChip-root{font-size:17px;min-height:44px;border-color:var(--line);color:inherit}
+.room-intro{margin:clamp(12px,3vh,32px) 0}
+.room h1{margin:0;font-size:clamp(26px,3vw,42px);letter-spacing:-.04em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.room-grid,.room-band,.room-pulse{display:grid;min-width:0;gap:16px}
+.room-grid{grid-template-columns:1.05fr 1fr}
+.room section,.room .room-cover{margin:0;border:1px solid var(--line);border-radius:22px;padding:22px;background:#192521;min-width:0}
+.room .room-pulse{justify-items:center;align-content:center;background:radial-gradient(ellipse at 50% 10%,#284036,#182620 80%);gap:22px}
+.room-dial{position:relative;width:min(100%,390px)}
+.room-dial svg{display:block;stroke:#91af9d;stroke-width:1.5;width:100%}
+.room-dial div{position:absolute;inset:23% 0 0;display:grid;place-content:center;font-size:clamp(84px,9vw,124px);letter-spacing:-.06em;line-height:1.1;font-weight:600;text-align:center}
+.room small,.room b{display:block;font-size:14px;line-height:1.6;font-weight:600;color:#b5c8bd;letter-spacing:.02em}
+.room-beats i{width:17px;height:17px;border-radius:50%;border:2px solid #8ca698}
+.room-beats i:first-child{border-color:var(--sun)}
+.room-beats .lit{background:var(--frost);transform:scale(1.2)}
+.room-beats i:first-child.lit{background:var(--sun)}
+.room-tempo button:not(:nth-child(2)){font-size:24px}
+.room .room-play{width:100%;background:var(--frost);color:#10251a;font-size:19px;min-height:54px}
+.room .room-play[aria-pressed=true]{background:var(--sun)}
+.room .room-cover{position:relative;isolation:isolate;overflow:hidden;text-align:left;font-size:26px;justify-content:space-between}
+.room-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.room-cover:before{content:'';position:absolute;inset:0;background:linear-gradient(95deg,#0c1916 5%,#0c191698 65%,#0c191640);z-index:-1}
+.room .room-cover small{color:#d5e5de}
+.room-chords,.room-mix>div:last-child{display:flex;overflow-x:auto;position:relative;gap:8px;margin-top:10px;scrollbar-width:thin}
+.room-chords span{flex:1 0 calc(25% - 6px);min-width:max-content;text-align:center;background:#101b17;border-radius:12px;padding:8px;font-size:30px;font-weight:600}
+.room-chords [aria-current=true]{background:var(--sun);color:#10251a;text-decoration:underline}
+.room-chords [aria-current=true] small{color:#10251a}
+.room-mix>div:last-child button{padding:0 9px;flex:1 0 auto}
+.room-mix button[aria-pressed=false]::before{content:'● ';color:var(--frost)}
+.room-mix button[aria-pressed=true]{text-decoration:line-through;color:#b5c8bd}
+.room .empty-chart{width:100%;margin-top:10px;min-height:64px}
+.room footer{flex-wrap:wrap;justify-content:center;margin:12px 0}
+.room footer button{font-size:15px;padding:0 10px}
+.practice-bar{grid-column:1/-1}
+.app-shell .studio-chassis.room-hidden{display:none!important}
+@media(max-width:950px){
+.room{width:96%}.room nav{gap:3px}.room button{padding:0 10px}.room-grid,.room-band{gap:10px}
+.room section,.room .room-cover{padding:14px}
+}
+@media(max-width:700px),(max-width:900px) and (min-height:950px){
+.room{width:min(94%,680px)}.room header{flex-wrap:wrap;padding:8px 0;gap:4px}.room nav{order:3;width:100%;justify-content:space-between}
+.room strong{font-size:28px}.room nav button{font-size:14px;padding:0 7px}.room-grid{grid-template-columns:1fr}
+.room .room-pulse{gap:12px}.room-dial{width:min(300px,32vh)}.room-dial div{font-size:min(10vh,94px)}
+}
+@media(max-width:700px){
+.room-intro{margin:9px 0}.room .room-pulse{grid-template-columns:auto 1fr;gap:10px}
+.room section,.room .room-cover{padding:11px;border-radius:16px}.room .room-cover{font-size:20px}
+.room-dial,.room-play{grid-column:1/-1}.room-dial{width:min(212px,24dvh)}.room-dial div{font-size:min(7.6dvh,65px)}
+.room-beats{gap:7px}.room-beats i{width:13px;height:13px}.room-tempo{gap:6px}.room-tempo button{font-size:14px;padding:0 7px}
+.room-chords span{font-size:21px;padding:3px}.room .desk-row{height:36px}.room small,.room b{font-size:13px}
+.room footer{gap:3px;margin:5px 0}.room .empty-chart{min-height:44px}
+}
+@media(max-height:510px) and (min-width:640px){
+.room{width:97%;padding:0}.room header{min-height:48px;flex-wrap:nowrap;padding:0}.room nav{order:0;width:auto}
+.room strong{font-size:24px}.room nav button{font-size:14px;padding:0 6px}
+.room-intro{position:absolute;top:56px;left:2%;margin:0;z-index:1}.room-intro h1,.room-mix .desk-row{display:none}
+.room-grid{grid-template-columns:1fr 1.12fr;gap:8px}.room-band{gap:5px}
+.room section,.room .room-cover{padding:7px;border-radius:13px}.room .room-cover{font-size:18px}
+.room .room-pulse{grid-template-columns:1fr;gap:5px}.room-dial{width:158px}.room-dial div{font-size:50px}
+.room .desk-row{height:36px}.room-chords span{padding:2px;font-size:22px}
+.room-chords,.room-mix>div:last-child{margin-top:3px}.room .empty-chart,.room .room-play{min-height:44px;margin:0}
+.room footer{margin:0;gap:3px}
+}
+.app-shell:has(.room){--transport-reserve:0px}
+.room footer button{text-transform:none}
+.room-mix>div:last-child{flex-wrap:wrap}
+@media(max-height:510px) and (min-width:640px){.room-mix>div:last-child{flex-wrap:nowrap}}
+@media(max-width:379px){.room-tempo button{padding:0 4px}.room-beats{flex-wrap:wrap}.room-tempo{gap:3px}}

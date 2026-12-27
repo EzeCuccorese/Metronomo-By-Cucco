@@ -1,0 +1,136 @@
+import { circle } from '../state/routine';
+import { mergeArchive, parseArchive, type Archive } from '../state/backup';
+import { useRoutines } from './useRoutines';
+import { useSetlist } from './useSetlist';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getBasePattern } from '../rhythms/patternLibrary';
+import { readExercises } from '../state/exercise';
+import { STORAGE_PREFIX } from '../state/storage';
+import { useExercises } from './useExercises';
+import { useMixer } from './useMixer';
+import { usePomodoro } from './usePomodoro';
+
+const pattern = getBasePattern('zamba')!;
+const details = { title: 'Zamba en La', minutes: 15, comfortable: 72, notes: 'Dos más uno' };
+const restore = vi.fn();
+function useExample(playing: boolean) {
+    const clock = usePomodoro();
+    const mixer = useMixer(pattern, { onPanChange: vi.fn(), onMuteChange: vi.fn(), onVolumeChange: vi.fn() });
+    return useExercises({
+        pattern, bpm: 66, clock, mixer, restore, isPlaying: playing,
+        trainer: { active: false, startBpm: 60, targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' },
+        silence: { active: false, chance: 0.3 },
+        formas: { enabled: false, genre: 'Zamba', introBars: 8 },
+    });
+}
+
+describe('practice snapshots', () => {
+    afterEach(() => { localStorage.clear(); vi.useRealTimers(); vi.clearAllMocks(); });
+
+    it('isolates corrupt entries and restores rhythm, focus, harmony and notes across reloads', () => {
+        const progression = [{ id: 'a', degree: 'i', notes: ['A3'], durationUnits: 2, pulses: 2 }];
+        localStorage.setItem(STORAGE_PREFIX + 'harmony.sequence', JSON.stringify(progression));
+        const first = renderHook(() => useExample(false));
+        act(() => first.result.current.save(details));
+        const saved = first.result.current.items[0];
+        expect(readExercises([saved, { ...saved, minutes: 0 }, { ...saved, harmony: null }, { ...saved, channels: [] }])).toEqual([saved]);
+        expect(readExercises(null)).toBeUndefined();
+        first.unmount();
+        localStorage.removeItem(STORAGE_PREFIX + 'harmony.sequence');
+        const { result } = renderHook(() => useExample(false));
+        act(() => result.current.load(result.current.items[0]));
+        expect(result.current.clock.timeLeft).toBe(900);
+        expect(restore).toHaveBeenCalledWith(expect.objectContaining({ pattern, bpm: 66, ...details }));
+        expect(JSON.parse(localStorage.getItem(STORAGE_PREFIX + 'harmony.sequence')!)).toEqual(progression);
+        act(() => result.current.save({ ...details, notes: 'Subir tempo' }, saved));
+        expect(result.current.items).toHaveLength(1);
+        expect(result.current.active?.notes).toBe('Subir tempo');
+        act(() => result.current.remove(saved.id));
+        expect(result.current.items).toEqual([]);
+        expect(result.current.active).toBeUndefined();
+    });
+
+    it('counts simultaneous playback and focus once, including paused transport and page hide', () => {
+        vi.useFakeTimers();
+        const { result, rerender } = renderHook(useExample, { initialProps: false });
+        act(() => result.current.save(details));
+        act(() => result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(3000); });
+        rerender(true);
+        act(() => { vi.advanceTimersByTime(6000); });
+        act(() => { window.dispatchEvent(new Event('pagehide')); });
+        expect(result.current.active).toMatchObject({ elapsedMs: 9000, playingMs: 6000 });
+        act(() => result.current.finish());
+        expect(result.current.active).toBeUndefined();
+    });
+});
+
+describe('study continuity', () => {
+    afterEach(() => { localStorage.clear(); vi.useRealTimers(); });
+    const transport = { start: vi.fn(async () => {}), stop: vi.fn(), isPlaying: false };
+    function setup() {
+        const hook = renderHook(() => {
+            const library = useExample(false);
+            return { library, routine: useRoutines(library, transport, false), list: useSetlist(library, transport, vi.fn()) };
+        });
+        act(() => hook.result.current.library.save(details));
+        return hook.result;
+    }
+    it('checks points, extends, resumes and automatically advances to a silent break', () => {
+        vi.useFakeTimers();
+        const result = setup();
+        const item = result.current.library.items[0];
+        const plan = { id: 'week', title: 'Semanal', days: [6], blocks: [circle(item.id, 1)[1], { exercise: null, minutes: 1, shift: 0 }] };
+        act(() => result.current.routine.setPlans([plan]));
+        act(() => result.current.routine.enter(plan, 0));
+        expect(result.current.library.harmony.settings.rootKey).toBe('F');
+        act(() => result.current.routine.extend());
+        act(() => { vi.advanceTimersByTime(10); });
+        expect(result.current.routine.cursor?.remaining).toBe(360);
+        act(() => result.current.routine.pause());
+        act(() => result.current.routine.enter(plan, 0, 1));
+        act(() => { vi.advanceTimersByTime(1100); });
+        act(() => { vi.advanceTimersByTime(10); });
+        expect(result.current.library.clock.mode).toBe('break');
+        expect(result.current.routine.index).toBe(1);
+        act(() => result.current.routine.log(item.id, 'Listo', 'Volver'));
+        act(() => { vi.advanceTimersByTime(61000); });
+        act(() => { vi.advanceTimersByTime(10); });
+        expect(result.current.routine.message).toBe('Rutina completada');
+        act(() => result.current.library.remove(item.id));
+        act(() => result.current.routine.enter(plan, 0));
+        expect(result.current.routine.message).toMatch(/Falta/);
+    });
+
+    it('merges practice counters and keeps edited versions with linked plans and notes on both peers', () => {
+        const result = setup();
+        const exercise = result.current.library.items[0];
+        const id = exercise.id;
+        const data: Archive = { version: 1, exercises: [exercise], history: [{ id: 'l', exercise: id, notes: '', date: 12, bpm: 80, result: 'ok' }],
+            routines: [{ id: 'r', title: 'R', days: [6], blocks: circle(id, 1) }], cursor: { id: 'r', index: 1, remaining: 60 }, songs: [] };
+        expect(parseArchive(JSON.stringify(data))).toEqual(data);
+        expect(() => parseArchive('{}')).toThrow();
+        expect(() => parseArchive(JSON.stringify({ ...data, routines: [] }))).toThrow();
+        const phone = { ...data, exercises: [{ ...exercise, elapsedMs: 1000, playingMs: 900 }] };
+        expect(mergeArchive(data, phone).archive.exercises).toEqual(phone.exercises);
+        const tablet = { ...data, exercises: [{ ...exercise, notes: 'left' }] };
+        const merged = mergeArchive(tablet, phone);
+        expect(merged.conflicts).toBe(3);
+        expect(merged.archive.routines[1].blocks[0].exercise).toBe(id + '~2');
+        expect(merged.archive.history[1].exercise).toBe(id + '~2');
+        expect(mergeArchive(merged.archive, phone).archive).toEqual(merged.archive);
+        expect(mergeArchive(phone, merged.archive).archive.exercises).toHaveLength(2);
+    });
+
+    it('loads, loops and replaces a chart without changing the exercise', () => {
+        const result = setup();
+        const song = { id: 's', title: 'A', bpm: 90, shift: 0, rhythm: 'zamba' as const, chart: 'A | Am Dm | 2\nB | G7 C' };
+        act(() => result.current.list.save(song));
+        expect(result.current.list.active).toEqual(song);
+        act(() => result.current.list.save({ ...song, rhythm: 'bossa_nova', shift: 1 }, 1));
+        expect(result.current.library.harmony.settings.sequence).toHaveLength(2);
+        expect(result.current.library.items[0].harmony.sequence).toHaveLength(0);
+        expect(result.current.list.songs).toHaveLength(1);
+    });
+});

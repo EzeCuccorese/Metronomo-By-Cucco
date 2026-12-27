@@ -22,6 +22,7 @@ declare module '@tonaljs/note' {
     export function chroma(note: string): number;
     export function pitchClass(note: string): string;
     export function simplify(note: string): string;
+    export function fromMidi(midi: number): string;
     export function fromMidiSharps(midi: number): string;
 }
 
@@ -36,5 +37,6 @@ declare module '@tonaljs/scale' {
 }
 
 declare module '@tonaljs/chord' {
+    export function get(symbol: string): { empty: boolean; notes: string[] };
     export function detect(notes: readonly string[]): string[];
 }

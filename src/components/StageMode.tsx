@@ -1,3 +1,4 @@
+import { chordSymbol } from '../theory/harmony';
 import React from 'react';
 import { Box, Button, Dialog, IconButton, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
@@ -10,30 +11,31 @@ import { usePlayback } from '../state/PlaybackContext';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { exitFullscreen, useFullscreen } from '../hooks/useFullscreen';
 import { usePersistentState } from '../hooks/usePersistentState';
-import { isNumber, isPlainObject, isString } from '../state/storage';
+import { harmonyGrid, isHarmonySequence, type HarmonyStep } from '../theory/harmonicRhythm';
+import { getGroupCount } from '../rhythms/meter';
+import type { MixerApi } from '../hooks/useMixer';
 import { noteToMidi, spanishNoteName } from '../audio/piano/notes';
 import { BpmStepButton } from './TransportControls';
 
-interface ChordStep { degree: string; durationUnits: number; notes: string[] }
-const isChordSequence = (v: unknown): v is ChordStep[] =>
-  Array.isArray(v) && v.every(c => isPlainObject(c) && isString(c.degree) && isNumber(c.durationUnits) && Array.isArray(c.notes) && c.notes.every(isString));
+function label(step?: HarmonyStep) {
+  if (!step) return null;
+  const root = step.notes[0] ? noteToMidi(step.notes[0]) : null;
+  return root === null ? step.degree : `${step.degree} · ${spanishNoteName(root)}`;
+}
 
-/** The chord of the harmony that is sounding ("V · Sol"), read from the saved progression. */
-function chordLabelAt(sequence: ChordStep[], halfBarIndex: number): string | null {
-  if (halfBarIndex < 0) return null;
-  let acc = 0;
-  for (const step of sequence) {
-    acc += step.durationUnits;
-    if (halfBarIndex < acc) {
-      const root = step.notes[0] ? noteToMidi(step.notes[0]) : null;
-      return root === null ? step.degree : `${step.degree} · ${spanishNoteName(root)}`;
-    }
-  }
-  return null;
+function QuickMutes({ mixer }: { mixer: MixerApi }) {
+  return <Box sx={{ display: 'flex', gap: 0.5, overflowX: 'auto', mr: 'auto' }}>
+    {mixer.visibleChannels.map(ch => <Button key={ch.id} size="small" aria-pressed={ch.isMuted}
+      aria-label={`Silenciar ${ch.name}`} onClick={() => mixer.toggleMute(ch.id)}
+      sx={{ minHeight: 44, flexShrink: 0, textDecoration: ch.isMuted ? 'line-through' : 'none',
+        color: ch.isMuted ? 'text.secondary' : 'primary.main' }}>{ch.name}</Button>)}
+  </Box>;
 }
 
 interface StageModeProps {
+  controls?: React.ReactNode;
   open: boolean;
+  mixer?: MixerApi;
   onClose: () => void;
   pattern: RhythmPattern;
   bpm: number;
@@ -51,15 +53,18 @@ interface StageModeProps {
  * (ES) Modo escenario / atril: pulso y BPM gigantes. Pantalla completa solo donde existe.
  */
 /** The stage itself: only mounted while it is open, so the pulse subscriptions cost nothing the rest of the time. */
-const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ onClose, pattern, bpm, isPlaying, tempoLocked, onTogglePlay, onNudgeBpm }) => {
+const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClose, pattern, mixer, bpm, isPlaying, tempoLocked, onTogglePlay, onNudgeBpm }) => {
   const fullscreen = useFullscreen();
   const step = usePlayback(s => s.step);
   const reduceMotion = usePrefersReducedMotion();
-  const [sequence] = usePersistentState<ChordStep[]>('harmony.sequence', [], isChordSequence);
+  const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
   const chordIndex = usePlayback(s => s.chordIndex);
-  const chordLabel = isPlaying ? chordLabelAt(sequence, chordIndex) : null;
+  const active = harmonyGrid(sequence, pattern.timeSignature).indices[chordIndex];
+  const describe = (step?: HarmonyStep) => controls && step ? step.degree + ' · ' + chordSymbol(step.notes) : label(step);
+  const chordLabel = controls ? describe(sequence[active ?? 0]) : isPlaying && label(sequence[active]);
+  const upcoming = sequence.length > 1 ? describe(sequence[((active ?? 0) + 1) % sequence.length]) : null;
 
-  const beats = pattern.timeSignature[0];
+  const beats = getGroupCount(pattern.timeSignature);
   const stepsPerBeat = pattern.subdivision / beats;
   // Wraps, so a transient out-of-range step can never read "Pulso 5 de 4".
   const current = isPlaying && beats > 0 ? Math.floor(step / stepsPerBeat) % beats : -1;
@@ -75,7 +80,7 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ onClose, pattern
       <Box
         data-downbeat={downbeat}
         sx={{
-          height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
+          height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
           pt: 'calc(8px + env(safe-area-inset-top, 0px))', pb: 'calc(12px + env(safe-area-inset-bottom, 0px))',
           pl: 'calc(16px + env(safe-area-inset-left, 0px))', pr: 'calc(16px + env(safe-area-inset-right, 0px))',
           // The screen flashes softly on the downbeat; with reduced motion only the circles change.
@@ -84,6 +89,7 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ onClose, pattern
         }}
       >
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+          {mixer && <QuickMutes mixer={mixer} />}
           {fullscreen.supported && (
             <IconButton aria-label={fullscreen.active ? 'Salir de pantalla completa' : 'Pantalla completa'} onClick={() => { void (fullscreen.active ? fullscreen.exit() : fullscreen.enter()); }} sx={{ color: 'text.secondary', minWidth: 44, minHeight: 44 }}>
               {fullscreen.active ? <FullscreenExitIcon /> : <FullscreenIcon />}
@@ -94,7 +100,8 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ onClose, pattern
           </Button>
         </Box>
 
-        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'min(2.5vmin, 20px)', textAlign: 'center' }}>
+        {controls}
+        <Box sx={{ flex: 1, minHeight: controls ? 166 : 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: chordLabel ? '1vmin' : 'min(2.5vmin, 20px)', textAlign: 'center' }}>
           <Box role="img" aria-label={isPlaying ? `Pulso ${current + 1} de ${beats}` : `${beats} pulsos por compás`} data-testid="stage-beats" sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 'min(3vmin, 28px)' }}>
             {Array.from({ length: beats }, (_, i) => {
               const lit = i === current;
@@ -116,15 +123,16 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ onClose, pattern
             })}
           </Box>
 
-          <Typography data-testid="stage-bpm" aria-label={`${bpm} BPM`} sx={{ fontFamily: '"Share Tech Mono", monospace', fontWeight: 900, color: 'var(--skin-accent)', lineHeight: 1, fontSize: 'clamp(80px, 30vmin, 340px)' }}>
+          <Typography data-testid="stage-bpm" aria-label={`${bpm} BPM`} sx={{ fontFamily: '"Share Tech Mono", monospace', fontWeight: 900, color: 'var(--skin-accent)', lineHeight: 1, fontSize: chordLabel ? 'clamp(80px, 19vmin, 180px)' : 'clamp(80px, 30vmin, 340px)' }}>
             {bpm}
           </Typography>
-          <Typography sx={{ color: 'text.primary', fontWeight: 700, fontSize: 'clamp(18px, 4.5vmin, 44px)' }}>
+          <Typography sx={{ ...(controls && { '@media(max-height:480px)': { display: 'none' } }), color: 'text.primary', fontWeight: 700, fontSize: 'clamp(18px, 4.5vmin, 44px)' }}>
             {pattern.name}
           </Typography>
           {chordLabel && (
             <Typography data-testid="stage-chord" sx={{ color: 'var(--skin-accent-strong)', fontWeight: 800, fontSize: 'clamp(28px, 8vmin, 84px)', lineHeight: 1.1 }}>
               {chordLabel}
+              {upcoming && <Box component="span" sx={{ ml: 2, fontSize: '0.58em', color: 'text.secondary' }}>Sigue {upcoming}</Box>}
             </Typography>
           )}
         </Box>

@@ -1,0 +1,14 @@
+.desk-actions,.desk-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.desk-row{justify-content:space-between}
+.practice-dialog .MuiDialogContent-root{padding-top:12px!important}
+.practice-dialog article{padding:16px;border-radius:16px;background:var(--skin-recessed);border:1px solid var(--skin-border-strong);overflow-wrap:anywhere}
+.practice-dialog button,.practice-bar button{min-width:44px;min-height:44px;text-transform:none}
+.practice-dialog [aria-pressed=true]{background:var(--skin-accent);color:var(--skin-accent-text)}
+.practice-dialog select{min-height:48px;min-width:0;flex:1;padding:8px 12px;font:inherit;background:var(--skin-recessed);color:inherit;border:1px solid var(--skin-border-strong);border-radius:10px}
+.practice-dialog .MuiDialog-paper{background:var(--skin-elevated);border:1px solid var(--skin-border-strong);border-radius:20px}
+.practice-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+@media(max-width:600px){.practice-dialog .MuiDialog-paper{margin:10px;width:calc(100% - 20px)}.practice-dialog .MuiDialogContent-root{padding:12px}}
+.stand-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
+.stand-controls b{max-width:30vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.stand-controls button,.stand-controls select{min-width:44px;min-height:44px}
+.stand-controls select{font:inherit;border:1px solid var(--skin-border-strong);background:var(--skin-recessed);color:inherit;border-radius:10px;max-width:28vw}

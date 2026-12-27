@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
 import { usePersistentState } from './usePersistentState';
 import { MODES } from '../theory/harmony';
-import { isNumber, isPlainObject, isString } from '../state/storage';
+import { harmonyGrid, isHarmonySequence, type HarmonyGrid, type HarmonyStep } from '../theory/harmonicRhythm';
+import type { TimeSignature } from '../rhythms/meter';
+import { isNumber, isString } from '../state/storage';
 
 /**
  * Keeps the audio engine in step with settings that are edited in the Armonía card.
@@ -14,29 +16,18 @@ import { isNumber, isPlainObject, isString } from '../state/storage';
  */
 
 export interface HarmonyEngine {
-    setHarmonyProgression: (progression: string[][]) => void;
+    setHarmonyProgression: (progression: string[][], grid?: HarmonyGrid) => void;
     setHarmonyVolume: (volume: number) => void;
     setAccompanimentStyle: (style: AccompanimentStyle) => void;
 }
 
-interface ChordStep {
-    degree: string;
-    durationUnits: number;
-    notes: string[];
-}
-
-// Same shapes the Armonía card validates (it is the stricter one); here only what the engine needs.
-const isChordStep = (v: unknown): v is ChordStep =>
-    isPlainObject(v) && isString(v.degree) && isNumber(v.durationUnits) && v.durationUnits >= 1 &&
-    Array.isArray(v.notes) && v.notes.every(isString);
-const isSequence = (v: unknown): v is ChordStep[] => Array.isArray(v) && v.every(isChordStep);
 const isVolume = (v: unknown): v is number => isNumber(v) && v >= 0 && v <= 1;
 const isStyle = (v: unknown): v is AccompanimentStyle => isString(v);
 
 
 /** Pushes the chord progression, style and volume to the engine; returns a one-line summary for the folded card. */
-export function useHarmonySync({ setHarmonyProgression, setHarmonyVolume, setAccompanimentStyle }: HarmonyEngine): string {
-    const [sequence] = usePersistentState<ChordStep[]>('harmony.sequence', [], isSequence);
+export function useHarmonySync({ setHarmonyProgression, setHarmonyVolume, setAccompanimentStyle }: HarmonyEngine, meter?: TimeSignature): string {
+    const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
     const [style] = usePersistentState<AccompanimentStyle>('harmony.style', 'pad', isStyle);
     const [volume] = usePersistentState('harmony.volume', 0.3, isVolume);
     const [rootKey] = usePersistentState('harmony.key', 'C', isString);
@@ -45,13 +36,11 @@ export function useHarmonySync({ setHarmonyProgression, setHarmonyVolume, setAcc
     useEffect(() => { setAccompanimentStyle(style); }, [style, setAccompanimentStyle]);
     useEffect(() => { setHarmonyVolume(volume); }, [volume, setHarmonyVolume]);
     useEffect(() => {
-        // One entry per half bar: each chord repeats for as many half bars as it lasts.
-        const progression: string[][] = [];
-        sequence.forEach(step => {
-            for (let i = 0; i < step.durationUnits; i++) progression.push(step.notes);
-        });
-        setHarmonyProgression(progression);
-    }, [sequence, setHarmonyProgression]);
+        const grid = harmonyGrid(sequence, meter ?? [4, 4]);
+        const notes = grid.indices.map(i => sequence[i].notes);
+        if (meter) setHarmonyProgression(notes, grid);
+        else setHarmonyProgression(notes);
+    }, [sequence, setHarmonyProgression, meter]);
 
     const degrees = sequence.map(step => step.degree).join('–');
     return `${rootKey} ${MODES.find(m => m.id === mode)?.short ?? mode} · ${degrees || 'sin acordes'}`;

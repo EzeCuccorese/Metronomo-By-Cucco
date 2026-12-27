@@ -57,7 +57,7 @@ describe('StudyTools', () => {
         fireEvent.click(screen.getByLabelText('Iniciar temporizador'));
         act(() => { vi.advanceTimersByTime(300_000); });
         expect(screen.getByText('Descanso terminado. ¡A practicar!')).toBeInTheDocument();
-        expect(onStop).toHaveBeenCalledTimes(1);
+        expect(onStop).not.toHaveBeenCalled();
         expect(JSON.parse(localStorage.getItem(P + 'study.tasks')!)).toEqual(seed);
     });
 
@@ -92,7 +92,7 @@ describe('StudyTools', () => {
         expect(localStorage.getItem(P + 'study.activeTask')).toBe('"t1"');
 
         fireEvent.click(screen.getByLabelText('Ver subtareas'));
-        const box = screen.getByRole('checkbox');
+        const box = screen.getByRole('checkbox', { name: 'Mayores' });
         fireEvent.click(box);
         expect(box).toBeChecked();
         fireEvent.click(screen.getByLabelText('Ocultar subtareas'));

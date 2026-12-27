@@ -3,59 +3,23 @@ import { Box, Typography, Select, MenuItem, Stack, Slider, FormControl, FormCont
 import DeleteIcon from '@mui/icons-material/Delete';
 import ReplayIcon from '@mui/icons-material/Replay';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
-import { usePersistentState } from '../hooks/usePersistentState';
+import { useHarmonySettings, STYLES, OCTAVES, type ChordStep } from '../hooks/useHarmonySettings';
 import { usePlayback } from '../state/PlaybackContext';
-import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
-import { buildDiatonicChord, chordSymbol, isModeId, KEYS, MODES } from '../theory/harmony';
-import type { ModeId } from '../theory/harmony';
+import { buildDiatonicChord, chordSymbol, KEYS, MODES } from '../theory/harmony';
+
+import { getGroupCount, isCompoundMeter, type TimeSignature } from '../rhythms/meter';
+import { harmonyGrid, pulseCount } from '../theory/harmonicRhythm';
 
 interface HarmonyBuilderProps {
+    meter?: TimeSignature;
     isPlaying?: boolean;
 }
 
-const STYLES: { id: AccompanimentStyle; label: string }[] = [
-    { id: 'pad', label: 'Pad (Sostenido)' },
-    { id: 'quarters', label: 'Negras (Marcato)' },
-    { id: 'offbeats', label: 'Contratiempos (Reggae/Ska)' },
-    { id: 'arpeggio_8', label: 'Arpegio (8 corcheas)' },
-    { id: 'zamba_base', label: 'Base Zamba' },
-    { id: 'piano', label: 'Piano (bajo + acordes)' },
-    { id: 'piano_arpeggio', label: 'Piano (arpegio)' },
-];
-
-const OCTAVES = [3, 4, 5];
-
-// 1 unit = Half Bar (1/2 compás)
-interface ChordStep {
-    id: string;
-    degree: string;
-    durationUnits: number; // Number of half-bars. 1 = 1/2 bar, 2 = 1 bar.
-    notes: string[];
-}
-
-const isChordStep = (v: unknown): v is ChordStep =>
-    isPlainObject(v) && isString(v.id) && isString(v.degree) && isNumber(v.durationUnits) && v.durationUnits >= 1 &&
-    Array.isArray(v.notes) && v.notes.every(n => isString(n) && /^[A-G](#|##|b|bb)?[0-8]$/.test(n));
-
-const isSequence = (v: unknown): v is ChordStep[] => Array.isArray(v) && v.every(isChordStep);
-const isKey = (v: unknown): v is string => isString(v) && (KEYS as readonly string[]).includes(v);
-const isMode = isModeId;
-const isOctave = (v: unknown): v is number => isNumber(v) && OCTAVES.includes(v);
-const isVolume = (v: unknown): v is number => isNumber(v) && v >= 0 && v <= 1;
-const isStyle = (v: unknown): v is AccompanimentStyle => STYLES.some(s => s.id === v);
-
-export default function HarmonyBuilder({ isPlaying = false }: HarmonyBuilderProps) {
-    const [rootKey, setRootKey] = usePersistentState('harmony.key', 'C', isKey);
-    const [mode, setMode] = usePersistentState<ModeId>('harmony.mode', 'major', isMode);
-    const [octave, setOctave] = usePersistentState('harmony.octave', 4, isOctave);
-    const [volume, setVolume] = usePersistentState('harmony.volume', 0.3, isVolume);
-    const [style, setStyle] = usePersistentState<AccompanimentStyle>('harmony.style', 'pad', isStyle);
-    const [sevenths, setSevenths] = usePersistentState('harmony.sevenths', false, isBoolean);
+export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4] }: HarmonyBuilderProps) {
+    const { settings, setRootKey, setMode, setOctave, setVolume, setStyle, setSevenths, setSequence } = useHarmonySettings();
+    const { rootKey, mode, octave, volume, style, sevenths, sequence } = settings;
     const chordIndex = usePlayback(s => s.chordIndex);
-    const activeHalfBarIndex = isPlaying ? chordIndex : -1;
-
-    // Sequence
-    const [sequence, setSequence] = usePersistentState<ChordStep[]>('harmony.sequence', [], isSequence);
+    const activeSlot = isPlaying ? chordIndex : -1;
 
     // The progression, style and volume reach the audio engine through `useHarmonySync` (in App),
     // so the sound does not depend on this card being on screen.
@@ -88,18 +52,12 @@ export default function HarmonyBuilder({ isPlaying = false }: HarmonyBuilderProp
         setStyle(val);
     };
 
-    // Find which sequence step corresponds to activeHalfBarIndex
-    let activeSequenceIdx = -1;
-    if (activeHalfBarIndex !== undefined && activeHalfBarIndex >= 0) {
-        let accUnits = 0;
-        for (let i = 0; i < sequence.length; i++) {
-            accUnits += sequence[i].durationUnits;
-            if (activeHalfBarIndex < accUnits) {
-                activeSequenceIdx = i;
-                break;
-            }
-        }
-    }
+    const beats = getGroupCount(meter);
+    const activeSequenceIdx = harmonyGrid(sequence, meter).indices[activeSlot] ?? -1;
+    const pulses = sequence.reduce((sum, chord) => sum + pulseCount(chord, beats), 0);
+    const bars = Math.floor(pulses / beats);
+    const extra = pulses % beats;
+    const pulseName = isCompoundMeter(meter) ? 'negra con puntillo' : 'negra';
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
@@ -187,8 +145,12 @@ export default function HarmonyBuilder({ isPlaying = false }: HarmonyBuilderProp
                     mb: 1,
                     display: "block"
                 }}>
-                SECUENCIA (LOOP)
+                SECUENCIA (LOOP) · {meter.join('/')} · {beats} pulsos de {pulseName} por compás
             </Typography>
+            {pulses > 0 && <Typography variant="caption" component="p" sx={{ mb: 1 }}>
+                Vuelta · {bars > 0 && `${bars} ${bars === 1 ? 'compás' : 'compases'}`}
+                {extra > 0 && `${bars ? ' + ' : ''}${extra} ${extra === 1 ? 'pulso' : 'pulsos'}`}
+            </Typography>}
             <Stack spacing={1} sx={{ mb: 3 }}>
                 {sequence.map((step, idx) => (
                     <Box key={step.id} data-testid="harmony-step" data-active={idx === activeSequenceIdx} sx={{
@@ -228,15 +190,16 @@ export default function HarmonyBuilder({ isPlaying = false }: HarmonyBuilderProp
                         }}>
                             <Select
                                 size="small" variant="standard"
-                                value={step.durationUnits}
+                                value={step.pulses || step.durationUnits === 1 ? -pulseCount(step, beats) : step.durationUnits}
                                 onChange={(e) => {
                                     const units = Number(e.target.value);
-                                    setSequence(prev => prev.map(c => c.id === step.id ? { ...c, durationUnits: units } : c));
+                                    setSequence(prev => prev.map(c => c.id === step.id ? { ...c, durationUnits: units < 0 ? 2 : units, pulses: units < 0 ? -units : undefined } : c));
                                 }}
                                 slotProps={{ input: { 'aria-label': `Duración de ${step.degree}` } }}
                                 sx={{ width: 100 }}
                             >
-                                <MenuItem value={1}>1/2 Compás</MenuItem>
+                                {Array.from({ length: Math.max(beats - 1, step.pulses ?? 0) }, (_, index) =>
+                                    <MenuItem key={index} value={-(index + 1)}>{index + 1} {index ? 'pulsos' : 'pulso'}</MenuItem>)}
                                 <MenuItem value={2}>1 Compás</MenuItem>
                                 <MenuItem value={4}>2 Compases</MenuItem>
                                 <MenuItem value={8}>4 Compases</MenuItem>
