@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { test, expect, openApp, play, stop, setBpm, AUDIBLE } from './fixtures';
+import { test, expect, openApp, play, stop, setBpm, setMuted, selectPreset, AUDIBLE } from './fixtures';
 
 /**
  * Real service worker (this project is the only one that does not block them): offline use and the
@@ -49,6 +49,23 @@ async function openControlled(page: import('@playwright/test').Page) {
     await expect(page.getByTestId('play-toggle')).toBeVisible();
 }
 
+async function openStyleLibrary(page: import('@playwright/test').Page) {
+    await page.getByRole('button', { name: 'Biblioteca de Ritmos' }).click();
+    await expect(page.getByRole('heading', { name: 'Biblioteca de estilos', exact: true })).toBeVisible();
+}
+
+async function decodeStyleCovers(page: import('@playwright/test').Page) {
+    const images = page.locator('[data-testid^="genre-card-"] img');
+    await expect(images).toHaveCount(20);
+    const decoded = await images.evaluateAll(async elements => {
+        const covers = elements as HTMLImageElement[];
+        for (const cover of covers) cover.loading = 'eager';
+        await Promise.all(covers.map(cover => cover.decode()));
+        return covers.map(cover => ({ src: new URL(cover.src).pathname, width: cover.naturalWidth, height: cover.naturalHeight }));
+    });
+    expect(decoded.every(cover => cover.width > 0 && cover.height > 0)).toBe(true);
+}
+
 async function checkForUpdate(page: import('@playwright/test').Page) {
     newVersion = true;
     await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())?.update(); });
@@ -67,6 +84,26 @@ test.describe('offline', () => {
 
         await play(page);
         expect(await probe.listen(1.5), 'the precached samples sound offline').toBeGreaterThan(AUDIBLE);
+        await stop(page);
+    });
+
+    test('opens all style covers and plays a base offline with click muted', async ({ page, context, probe }) => {
+        await openControlled(page);
+        await selectPreset(page, 'Metronome (4/4)');
+        const selectedPreset = page.getByTestId('preset-select').locator('input');
+        await expect(selectedPreset).toHaveValue('metronome_4_4');
+
+        await context.setOffline(true);
+        await page.reload();
+        await expect(page.getByTestId('play-toggle')).toBeVisible();
+        await openStyleLibrary(page);
+        await decodeStyleCovers(page);
+
+        await page.getByTestId('genre-card-rock_basic').click();
+        await expect(selectedPreset).toHaveValue('rock_basic');
+        await setMuted(page, 'click', true);
+        await play(page);
+        expect(await probe.listen(1.5), 'the Rock base has audible digital output while click is muted').toBeGreaterThan(AUDIBLE);
         await stop(page);
     });
 });

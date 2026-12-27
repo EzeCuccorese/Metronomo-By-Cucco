@@ -1,18 +1,91 @@
-import React from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Box,
-  Typography,
-  Chip,
   Dialog,
-  DialogTitle,
   DialogContent,
+  DialogTitle,
   IconButton,
+  Typography,
   ButtonBase
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import { PRESET_PATTERNS } from '../rhythms/RhythmPatterns';
+import SearchIcon from '@mui/icons-material/Search';
+import ClearIcon from '@mui/icons-material/Clear';
+import { STYLE_CATALOG, filterStyles } from '../rhythms/styleCatalog';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { usePlayback } from '../state/PlaybackContext';
+import './GenreSelectorModal.css';
+
+interface StyleCardProps {
+  entry: (typeof STYLE_CATALOG)[number];
+  isSelected: boolean;
+  isQueued: boolean;
+  onSelect: () => void;
+}
+
+const getStyleStatus = (edition: 'saved' | 'restore' | undefined, isSelected: boolean, isQueued: boolean): string | null => {
+  if (edition === 'restore') return 'Restaurar original';
+  if (isQueued) return 'En cola';
+  if (isSelected) return 'Activo';
+  return null;
+};
+
+const StyleCardDetails: React.FC<{ entry: (typeof STYLE_CATALOG)[number] }> = ({ entry }) => {
+  const variants = entry.variantIds
+    .map(id => STYLE_CATALOG.find(style => style.pattern.id === id)?.pattern.name)
+    .filter((name): name is string => Boolean(name));
+
+  return (
+    <span className="genre-style-details">
+      <span className="genre-style-kind">
+        {entry.kind}{entry.edition === 'saved' ? ' · Mi edición' : ''}
+      </span>
+      <span className="genre-style-facts">
+        <span><strong>Agrupación</strong>{entry.grouping}</span>
+        <span><strong>Tempo sugerido</strong>{entry.pattern.recommendedTempo ?? '—'} BPM</span>
+      </span>
+      <span className="genre-style-instruments">
+        <strong>Instrumentos</strong>
+        <span>{entry.instruments.join(' · ') || 'No especificados'}</span>
+      </span>
+      {entry.arrangementAvailable && (
+        <span className="genre-style-arrangement">
+          Arreglo disponible. Esta opción carga solo la base.
+        </span>
+      )}
+      {variants.length > 0 && (
+        <span className="genre-style-variants">Variantes: {variants.join(' · ')}</span>
+      )}
+    </span>
+  );
+};
+
+const StyleCard: React.FC<StyleCardProps> = ({ entry, isSelected, isQueued, onSelect }) => {
+  const { pattern } = entry;
+  const status = getStyleStatus(entry.edition, isSelected, isQueued);
+
+  return (
+    <ButtonBase
+      focusRipple
+      className={`genre-style-card${isSelected ? ' is-selected' : ''}`}
+      aria-pressed={isSelected}
+      data-testid={`genre-card-${pattern.id}`}
+      onClick={onSelect}
+    >
+      <span className="genre-style-art">
+        <img src={pattern.coverImage || '/genres/genre_rock.webp'} alt="" loading="lazy" />
+        <span className="genre-style-art-shade" />
+        <span className="genre-style-family">{entry.family}</span>
+        {status && <span className="genre-style-status">{status}</span>}
+        <span className="genre-style-art-caption">
+          <span>{pattern.name}</span>
+          <span>{pattern.timeSignature[0]}/{pattern.timeSignature[1]}</span>
+        </span>
+      </span>
+      <StyleCardDetails entry={entry} />
+    </ButtonBase>
+  );
+};
 
 export interface GenreSelectorModalProps {
   open: boolean;
@@ -20,6 +93,7 @@ export interface GenreSelectorModalProps {
   selectedPatternId: string;
   isPlaying: boolean;
   onSelectPattern: (patternId: string) => void;
+  overrides?: Record<string, RhythmPattern>;
 }
 
 export const GenreSelectorModal: React.FC<GenreSelectorModalProps> = ({
@@ -27,169 +101,105 @@ export const GenreSelectorModal: React.FC<GenreSelectorModalProps> = ({
   onClose,
   selectedPatternId,
   isPlaying,
-  onSelectPattern
+  onSelectPattern,
+  overrides = {}
 }) => {
   const queuedPatternId = usePlayback(s => s.queuedPatternId);
+  const [query, setQuery] = useState('');
+  const [family, setFamily] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const families = useMemo(() => [...new Set(STYLE_CATALOG.map(style => style.family))], []);
+  const styles = filterStyles(query, family, overrides, selectedPatternId);
+
   return (
-    <Dialog 
-      open={open} 
+    <Dialog
+      open={open}
       onClose={onClose}
       maxWidth="md"
       fullWidth
       aria-labelledby="genre-library-title"
-      slotProps={{ paper: {
-        sx: {
-          bgcolor: 'var(--skin-surface)',
-          borderRadius: 4,
-          border: '1px solid rgba(148, 163, 184, 0.22)'
-        }
-      } }}
+      slotProps={{ paper: { className: 'genre-library-paper' } }}
     >
-      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
+      <DialogTitle className="genre-library-heading">
         <Box>
-          <Typography
-            id="genre-library-title"
-            variant="h6"
-            component="span"
-            sx={{
-              fontWeight: "bold",
-              color: "primary.main",
-              display: 'block'
-            }}>
-            BIBLIOTECA VISUAL DE RITMOS
-          </Typography>
-          <Typography variant="caption" sx={{
-            color: "text.secondary"
-          }}>
-            Selecciona un patrón rítmico folclórico o moderno
+          <Typography id="genre-library-title" variant="h6" component="h2" className="genre-library-title">
+            Biblioteca de estilos
           </Typography>
         </Box>
-        <IconButton onClick={onClose} aria-label="Cerrar biblioteca" sx={{ color: 'text.secondary' }}>
+        <IconButton onClick={onClose} aria-label="Cerrar biblioteca" className="genre-library-close">
           <CloseIcon />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers sx={{ borderColor: 'rgba(148,163,184,0.14)' }}>
-        <Box sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
-          gap: 2,
-          py: 1
-        }}>
-          {PRESET_PATTERNS.map((p: RhythmPattern) => {
-            const isSelected = selectedPatternId === p.id;
-            const isQueued = queuedPatternId === p.id;
-
-            return (
-              <ButtonBase
-                key={p.id}
-                focusRipple
-                aria-label={`${p.name} (${p.timeSignature[0]}/${p.timeSignature[1]})${isSelected ? ', activo' : ''}${isQueued ? ', en cola' : ''}`}
-                aria-pressed={isSelected}
-                data-testid={`genre-card-${p.id}`}
+      <DialogContent dividers className="genre-library-content">
+        <Box className="genre-library-tools">
+          <label className="genre-library-search">
+            <SearchIcon aria-hidden="true" />
+            <input
+              ref={searchRef}
+              type="search"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+              placeholder="Buscar estilo"
+              aria-label="Buscar estilos"
+              data-testid="genre-search"
+            />
+            {query && (
+              <IconButton
+                size="small"
+                aria-label="Borrar búsqueda"
                 onClick={() => {
-                  onSelectPattern(p.id);
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+                className="genre-library-clear"
+              >
+                <ClearIcon fontSize="small" />
+              </IconButton>
+            )}
+          </label>
+          <label className="genre-library-family-label">
+            <span>Familia</span>
+            <select
+              aria-label="Filtrar por familia"
+              value={family}
+              onChange={event => setFamily(event.target.value)}
+              data-testid="genre-family-filter"
+            >
+              <option value="">Todas</option>
+              {families.map(option => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+        </Box>
+
+        <Typography className="genre-library-count" aria-live="polite">
+          {styles.length} {styles.length === 1 ? 'estilo' : 'estilos'}
+        </Typography>
+
+        {styles.length === 0 ? (
+          <Box className="genre-library-empty" data-testid="genre-empty-state">
+            <SearchIcon aria-hidden="true" />
+            <Typography variant="h6">No encontramos estilos</Typography>
+            <Typography variant="body2">Prueba con otro nombre, alias o familia.</Typography>
+            <button type="button" onClick={() => { setQuery(''); setFamily(''); }}>
+              Limpiar filtros
+            </button>
+          </Box>
+        ) : (
+          <Box className="genre-library-grid">
+            {styles.map(entry => (
+              <StyleCard
+                key={entry.pattern.id}
+                entry={entry}
+                isSelected={selectedPatternId === entry.pattern.id}
+                isQueued={queuedPatternId === entry.pattern.id}
+                onSelect={() => {
+                  onSelectPattern(entry.pattern.id);
                   if (!isPlaying) onClose();
                 }}
-                sx={{
-                  display: 'block',
-                  width: '100%',
-                  textAlign: 'left',
-                  position: 'relative',
-                  height: 180,
-                  borderRadius: 3,
-                  overflow: 'hidden',
-                  cursor: 'pointer',
-                  border: isSelected ? '2px solid var(--skin-accent)' : '1px solid rgba(215,204,200,0.1)',
-                  boxShadow: isSelected ? '0 0 15px rgba(229,169,95,0.3)' : '0 4px 12px rgba(0,0,0,0.4)',
-                  transition: 'all 0.2s ease-in-out',
-                  '&:hover': {
-                    transform: 'translateY(-4px)',
-                    borderColor: 'primary.main',
-                    boxShadow: '0 8px 24px rgba(229,169,95,0.25)'
-                  }
-                }}
-              >
-                {/* Imagen de Portada de Fondo */}
-                <Box
-                  component="img"
-                  src={p.coverImage || '/genres/genre_rock.webp'}
-                  alt=""
-                  loading="lazy"
-                  sx={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    zIndex: 0
-                  }}
-                />
-                {/* Degradado oscuro */}
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    height: '100%',
-                    background: 'linear-gradient(to top, rgba(9,12,18,0.95) 20%, rgba(9,12,18,0.4) 70%, rgba(9,12,18,0.1) 100%)',
-                    zIndex: 1
-                  }}
-                />
-
-                {/* Contenido de la Tarjeta */}
-                <Box
-                  sx={{
-                    position: 'relative',
-                    zIndex: 2,
-                    p: 2,
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between'
-                  }}
-                >
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <Chip 
-                      label={p.timeSignature ? `${p.timeSignature[0]}/${p.timeSignature[1]}` : '4/4'} 
-                      size="small" 
-                      sx={{ bgcolor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', color: 'var(--skin-accent)', fontWeight: 'bold' }}
-                    />
-                    {isQueued && (
-                      <Chip label="EN COLA" size="small" color="secondary" sx={{ fontWeight: 'bold' }} />
-                    )}
-                    {isSelected && !isQueued && (
-                      <Chip label="ACTIVO" size="small" color="primary" sx={{ fontWeight: 'bold' }} />
-                    )}
-                  </Box>
-
-                  <Box>
-                    <Typography
-                      variant="subtitle1"
-                      sx={{
-                        fontWeight: "bold",
-                        textShadow: '0 2px 4px rgba(0,0,0,0.8)'
-                      }}>
-                      {p.name}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden'
-                      }}>
-                      {p.description || 'Patrón rítmico profesional'}
-                    </Typography>
-                  </Box>
-                </Box>
-              </ButtonBase>
-            );
-          })}
-        </Box>
+              />
+            ))}
+          </Box>
+        )}
       </DialogContent>
     </Dialog>
   );

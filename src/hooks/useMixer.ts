@@ -3,6 +3,7 @@ import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { getChannelForInstrument } from '../audio/instrumentChannels';
 import type { ChannelId } from '../audio/instrumentChannels';
 import { CUSTOM_PATTERN_ID, isMetronomePattern } from '../rhythms/patternLibrary';
+import { STYLE_CATALOG } from '../rhythms/styleCatalog';
 import { usePersistentState } from './usePersistentState';
 import { isBoolean, isPlainObject, isString, readStored } from '../state/storage';
 import { isMelody } from '../audio/piano/melody';
@@ -62,6 +63,9 @@ export const sanitizeMixerState = (v: unknown, style?: unknown): MixerState | un
 /** Rhythm presets bring their own groove, so the guide click starts muted there. */
 const shouldMuteClick = (pattern: RhythmPattern) =>
     !(isMetronomePattern(pattern) || pattern.id === CUSTOM_PATTERN_ID);
+
+const areLinkedStyleVariants = (fromId: string, toId: string): boolean =>
+    STYLE_CATALOG.find(entry => entry.pattern.id === fromId)?.variantIds.includes(toId) ?? false;
 
 export interface MixerEngine {
     onVolumeChange: (channel: string, volume: number) => void;
@@ -153,11 +157,16 @@ export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, 
     // Automatic click mute when the selected pattern changes (not on reload of the same pattern).
     useEffect(() => {
         if (mixer.clickRulePatternId === pattern.id) return;
+        const isLinkedVariant = mixer.clickRulePatternId !== null &&
+            areLinkedStyleVariants(mixer.clickRulePatternId, pattern.id);
         const muteClick = shouldMuteClick(pattern);
-        setMixer(prev => ({
-            clickRulePatternId: pattern.id,
-            channels: prev.channels.map(ch => ch.id === 'click' ? { ...ch, isMuted: muteClick } : ch),
-        }));
+        setMixer(prev => {
+            return {
+                clickRulePatternId: pattern.id,
+                channels: isLinkedVariant ? prev.channels : prev.channels.map(ch =>
+                    ch.id === 'click' ? { ...ch, isMuted: muteClick } : ch),
+            };
+        });
     }, [mixer.clickRulePatternId, pattern, setMixer]);
 
     const update = useCallback((id: ChannelId, patch: (ch: ChannelState) => Partial<ChannelState>) => {

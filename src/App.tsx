@@ -385,7 +385,7 @@ function App() {
         <PwaUpdater isPlaying={isPlaying} />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={paletteCommands} onSetBpm={setBpmFromPalette} tempoLocked={tempoLocked} />
         <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-        <GenreSelectorModal open={libraryOpen} onClose={() => setLibraryOpen(false)} selectedPatternId={currentPattern.id} isPlaying={isPlaying} onSelectPattern={loadPreset} />
+        <GenreSelectorModal open={libraryOpen} onClose={() => setLibraryOpen(false)} selectedPatternId={currentPattern.id} isPlaying={isPlaying} onSelectPattern={loadPreset} overrides={overrides} />
       </PlaybackContext.Provider>
       </LayoutContext.Provider>
     </ThemeProvider>
