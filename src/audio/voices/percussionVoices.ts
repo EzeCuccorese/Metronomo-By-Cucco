@@ -19,7 +19,8 @@ export function synthBomboParche(host: VoiceHost, time: number, velocity: number
     dynamicsFilter.connect(gain);
     host.connectVoiceToChannel(gain, 'bombo');
 
-    source.playbackRate.value = 1.0 + ((Math.random() - 0.5) * 0.02); // Tiny pitch jitter
+    const random = host.nextVariationRandom ? host.nextVariationRandom() : 0.5;
+    source.playbackRate.value = 1.0 + ((random - 0.5) * 0.02); // Tiny pitch jitter
     gain.gain.setValueAtTime(velocity, time);
 
     source.onended = () => {
@@ -47,7 +48,8 @@ export function synthBomboAro(host: VoiceHost, time: number, velocity: number): 
     host.connectVoiceToChannel(gain, 'bombo');
 
     gain.gain.setValueAtTime(velocity, time);
-    source.playbackRate.value = 1.0 + ((Math.random() - 0.5) * 0.04);
+    const random = host.nextVariationRandom ? host.nextVariationRandom() : 0.5;
+    source.playbackRate.value = 1.0 + ((random - 0.5) * 0.04);
 
     source.onended = () => {
         host.releaseFilter(dynamicsFilter);

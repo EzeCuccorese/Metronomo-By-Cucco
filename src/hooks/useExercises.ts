@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { readExercises, type Exercise, type PracticeSettings } from '../state/exercise';
+import { isDefaultPerformance, readExercises, type Exercise, type PracticeSettings } from '../state/exercise';
 import { usePersistentState } from './usePersistentState';
 import { useHarmonySettings } from './useHarmonySettings';
 import type { MixerApi } from './useMixer';
@@ -64,12 +64,20 @@ export function useExercises({ mixer, clock, restore, isPlaying, ...settings }: 
 
     function save(details: Details, existing?: Exercise) {
         const id = existing?.id ?? crypto.randomUUID();
-        const snapshot = {
-            ...settings, ...details, id, harmony: harmony.settings,
+        const { performance, ...baseSettings } = settings;
+        const hasCustomPerformance = performance !== undefined && !isDefaultPerformance(performance);
+        const snapshot: Omit<Exercise, 'elapsedMs' | 'playingMs'> = {
+            ...baseSettings, ...details, id, harmony: harmony.settings,
             channels: mixer.channels, solo: [...mixer.solo],
+            ...(hasCustomPerformance ? { performance } : {}),
         };
         setItems(list => existing
-            ? list.map(item => item.id === id ? { ...item, ...snapshot } : item)
+            ? list.map(item => {
+                if (item.id !== id) return item;
+                const next: Exercise = { ...item, ...snapshot };
+                if (!hasCustomPerformance) delete next.performance;
+                return next;
+            })
             : [...list, { ...snapshot, elapsedMs: 0, playingMs: 0 }]);
         remember(id);
         setSelected(id);

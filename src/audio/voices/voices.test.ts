@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { VoiceHost } from './types';
 import {
+    BOMBO_ARO_SEED, BOMBO_PARCHE_SEED, createSeededRandom, normalizeSeed,
     synthBomboAro, synthBomboParche, synthClave, synthClick, synthCrash, synthHiHat,
     synthHiHatFoot, synthKick, synthRide, synthShaker, synthSnare, synthSurdo, synthTom,
 } from './index';
@@ -108,5 +109,55 @@ describe('synth voices', () => {
         synthShaker(host, 0, 1);
         synthShaker(host, 0, 1);
         expect(spy.mock.results.map((r) => r.value)).toEqual([false, true]);
+    });
+
+    it('normalizes seeds into integers in 0..999999 and handles non-finite inputs', () => {
+        expect(normalizeSeed(0)).toBe(0);
+        expect(normalizeSeed(42)).toBe(42);
+        expect(normalizeSeed(999_999)).toBe(999_999);
+        expect(normalizeSeed(12.9)).toBe(12);
+        expect(normalizeSeed(-1)).toBe(999_999);
+        expect(normalizeSeed(1_000_005)).toBe(5);
+        expect(normalizeSeed(Number.NaN)).toBe(0);
+        expect(normalizeSeed(Number.POSITIVE_INFINITY)).toBe(0);
+        expect(normalizeSeed(Number.NEGATIVE_INFINITY)).toBe(0);
+        expect(BOMBO_PARCHE_SEED).not.toBe(BOMBO_ARO_SEED);
+    });
+
+    it('createSeededRandom produces deterministic values in [0, 1) that differ across seeds', () => {
+        const a1 = createSeededRandom(12345);
+        const a2 = createSeededRandom(12345);
+        const b = createSeededRandom(54321);
+
+        const seqA1 = Array.from({ length: 8 }, () => a1());
+        const seqA2 = Array.from({ length: 8 }, () => a2());
+        const seqB = Array.from({ length: 8 }, () => b());
+
+        expect(seqA1).toEqual(seqA2);
+        expect(seqA1).not.toEqual(seqB);
+        seqA1.forEach((v) => {
+            expect(v).toBeGreaterThanOrEqual(0);
+            expect(v).toBeLessThan(1);
+        });
+    });
+
+    it('percussionVoices use nextVariationRandom and default to neutral playbackRate when omitted', () => {
+        const { host, started } = makeHost(true);
+        synthBomboParche(host, 0, 1);
+        synthBomboAro(host, 0, 1);
+        expect((started[0] as { playbackRate: { value: number } }).playbackRate.value).toBe(1);
+        expect((started[1] as { playbackRate: { value: number } }).playbackRate.value).toBe(1);
+
+        const randomSpy = vi.spyOn(Math, 'random');
+        const seq = createSeededRandom(77);
+        const seededHost: VoiceHost = { ...host, nextVariationRandom: () => seq() };
+        synthBomboParche(seededHost, 0, 1);
+        synthBomboAro(seededHost, 0, 1);
+        expect(randomSpy).not.toHaveBeenCalled();
+
+        const expected = createSeededRandom(77);
+        expect((started[2] as { playbackRate: { value: number } }).playbackRate.value).toBeCloseTo(1 + (expected() - 0.5) * 0.02, 10);
+        expect((started[3] as { playbackRate: { value: number } }).playbackRate.value).toBeCloseTo(1 + (expected() - 0.5) * 0.04, 10);
+        randomSpy.mockRestore();
     });
 });

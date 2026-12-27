@@ -14,6 +14,13 @@ import { melodyNotesForStep } from './piano/melody';
 import type { Melody } from './piano/melody';
 import { MelodyRecorder } from './piano/MelodyRecorder';
 import { midiToNoteName } from './piano/notes';
+import {
+    DEFAULT_PERFORMANCE,
+    clampPerformanceSettings,
+    createPerformanceSeed,
+    randomAt,
+} from './performanceSettings';
+import type { PerformanceSettings } from './performanceSettings';
 import ClockWorker from './clock.worker?worker'; // Vite Worker Import
 
 export const FORM_GENRES = ['Chacarera Simple', 'Chacarera Doble', 'Zamba', 'Cueca Norteña', 'Gato Norteño'] as const;
@@ -175,6 +182,10 @@ class Scheduler {
     // Until the first note is out there is no phase to keep (the clock may jump while resuming).
     private gridAnchored = false;
     private humanizeSeconds: number = 0;
+    private performance: PerformanceSettings = { ...DEFAULT_PERFORMANCE };
+    private activePerformanceSeed: number = 0;
+    private barIndex: number = 0;
+    private currentBarStartTime: number = 0;
     private clockWorker: Worker | null = null;
     private rafId: number | null = null;
     private disposed = false;
@@ -479,7 +490,44 @@ class Scheduler {
 
     /** Random timing deviation applied to instruments (never to the guide click). */
     public setHumanize(milliseconds: number) {
-        this.humanizeSeconds = Math.max(0, milliseconds) / 1000;
+        const clamped = Number.isFinite(milliseconds) ? Math.min(30, Math.max(0, milliseconds)) : 0;
+        this.humanizeSeconds = clamped / 1000;
+        this.performance = { ...this.performance, humanizeMs: clamped };
+    }
+
+    /** Configures reproducible performance variation settings (click stays exact). */
+    public setPerformance(settings: PerformanceSettings) {
+        const clamped = clampPerformanceSettings(settings);
+        const previousSettingSeed = this.performance.seed;
+        const previousActiveSeed = this.activePerformanceSeed;
+        this.performance = clamped;
+        this.humanizeSeconds = clamped.humanizeMs / 1000;
+
+        if (clamped.seed !== null) {
+            this.activePerformanceSeed = clamped.seed;
+        } else if (previousSettingSeed !== null) {
+            this.activePerformanceSeed = createPerformanceSeed();
+        }
+
+        if (this.activePerformanceSeed !== previousActiveSeed) {
+            this.notifySynthesizerSeed(this.activePerformanceSeed);
+        }
+    }
+
+    private notifySynthesizerSeed(seed: number) {
+        this.synthesizer.setPerformanceSeed(seed);
+    }
+
+    private randomFor(lane: string, bar: number, index: number): number {
+        return randomAt(this.activePerformanceSeed, lane, bar, index);
+    }
+
+    private varyVelocity(baseVelocity: number, instrument: string, bar: number, index: number): number {
+        if (this.performance.variation <= 0 || baseVelocity <= 0) return baseVelocity;
+        const spread = (this.performance.variation / 100) * 0.25;
+        const rand = this.randomFor(`drum-velocity:${instrument}`, bar, index);
+        const scaled = baseVelocity * (1 + (rand - 0.5) * 2 * spread);
+        return Math.min(1.5, Math.max(0, scaled));
     }
 
     /**
@@ -590,6 +638,10 @@ class Scheduler {
             this.tempo = this.trainer.startBpm;
         }
         this.nextNoteTime = this.audioContext.currentTime + 0.05; // Slight buffer
+        this.currentBarStartTime = this.nextNoteTime;
+        this.barIndex = 0;
+        this.activePerformanceSeed = this.performance.seed ?? createPerformanceSeed();
+        this.notifySynthesizerSeed(this.activePerformanceSeed);
         this.gridAnchored = false;
 
         if (this.formasMode) {
@@ -659,7 +711,7 @@ class Scheduler {
 
     public playOneShot(instrument: string, modifier?: string) {
         const time = this.audioContext.currentTime;
-        this.synthesizer.play(instrument, time, 1.0, modifier); // Full velocity for preview
+        this.synthesizer.playPreview(instrument, time, 1.0, modifier); // Full velocity for preview
     }
 
     private cycleComplete() {
@@ -766,6 +818,9 @@ class Scheduler {
         const ts = this.currentPattern.timeSignature;
         const idx = this.currentStepIndex;
         const section = this.currentSection();
+        if (idx === 0) {
+            this.currentBarStartTime = Math.max(this.audioContext.currentTime, time);
+        }
 
         // --- HARMONY TRIGGER ---
         this.pendingVisualChordEvents = [];
@@ -817,6 +872,9 @@ class Scheduler {
                                 barBeatOffset,
                                 timeSignature: ts,
                                 pulsesPerBeat: isCompoundMeter(ts) ? 3 : 2,
+                                performance: this.performance,
+                                barIndex: this.barIndex,
+                                performanceSeed: this.activePerformanceSeed,
                             });
                             bassLine?.forEach(n => this.bassVoice.playNote(n.midi, n.duration, chordTime + n.offset, n.velocity));
                             notes.forEach(n => this.piano.play(n.midi, chordTime + n.offset, n.velocity, n.duration, 'harmony'));
@@ -854,19 +912,26 @@ class Scheduler {
         const now = this.audioContext.currentTime;
 
         const groove = this.grooveOffset(idx, stepDuration, activeSteps);
-        const jitter = this.humanizeSeconds > 0 ? (Math.random() - 0.5) * this.humanizeSeconds : 0;
-        // Never schedule in the past: late events would pile up and fire together.
-        const playTime = Math.max(now, time + groove + jitter);
+        const jitter = this.humanizeSeconds > 0
+            ? (this.randomFor('drum-timing', this.barIndex, idx) - 0.5) * this.humanizeSeconds
+            : 0;
+        // Keep every hit inside its own bar: never before the downbeat and strictly before the next bar line.
+        const barEndTime = time + (sub - idx) * stepDuration;
+        const upperMargin = Math.min(1e-4, stepDuration * 0.5);
+        const maxPlayTime = Math.max(this.currentBarStartTime, barEndTime - upperMargin);
+        const boundedTime = Math.min(maxPlayTime, Math.max(this.currentBarStartTime, time + groove + jitter));
+        const playTime = Math.max(now, boundedTime);
+        const barExpired = now >= barEndTime;
 
         activeSteps.forEach(step => {
-            if (section) {
-                if (section.audioId === 'Precuenta' && step.instrument !== 'click') return; // Count-in: click only
-                if ((section.audioId === 'Intro' || section.audioId === 'Interludio') && step.instrument === 'bombo_leguero' && step.modifier !== 'aro') {
-                    return; // Only the rim plays during intro/interludio
-                }
-            }
-            const stepTime = step.instrument === 'click' ? Math.max(now, time) : playTime;
-            this.synthesizer.play(step.instrument, stepTime, step.velocity, step.modifier);
+            if (this.isStepSuppressedBySection(step, section)) return;
+            const isClick = step.instrument === 'click';
+            if (!isClick && barExpired) return; // Discard overdue percussion once its bar has ended.
+            const stepTime = isClick ? Math.max(now, time) : playTime;
+            const velocity = isClick
+                ? step.velocity
+                : this.varyVelocity(step.velocity, step.instrument, this.barIndex, idx);
+            this.synthesizer.play(step.instrument, stepTime, velocity, step.modifier);
         });
 
         // Guide click on every pulse, exactly on the grid (no groove, no humanize).
@@ -874,6 +939,13 @@ class Scheduler {
         if (clickVelocity !== null && !activeSteps.some(s => s.instrument === 'click')) {
             this.synthesizer.play('click', Math.max(now, time), clickVelocity);
         }
+    }
+
+    private isStepSuppressedBySection(step: RhythmStep, section: FormSection | null): boolean {
+        if (!section) return false;
+        if (section.audioId === 'Precuenta') return step.instrument !== 'click'; // Count-in: click only
+        const isIntro = section.audioId === 'Intro' || section.audioId === 'Interludio';
+        return isIntro && step.instrument === 'bombo_leguero' && step.modifier !== 'aro';
     }
 
     /** Bar lines drive the recorder; every step plays the melody notes that fall inside it. */
@@ -980,6 +1052,7 @@ class Scheduler {
 
         // --- Bar line ---
         this.currentStepIndex = 0;
+        this.barIndex++;
         this.totalBarsPracticed++;
         if (this.melodyBarPlayed) this.melodyBar++;
 
@@ -1009,7 +1082,7 @@ class Scheduler {
             }
         }
 
-        this.isMutedBar = this.silenceModeActive && Math.random() < this.silenceChance;
+        this.isMutedBar = this.silenceModeActive && this.randomFor('practice-silence', this.barIndex, 0) < this.silenceChance;
 
         if (this.trainer.active) {
             this.advanceTrainer();

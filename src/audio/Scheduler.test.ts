@@ -10,6 +10,7 @@ vi.mock('./AudioContextManager', () => ({
 
 const drum = {
     play: vi.fn(),
+    playPreview: vi.fn(),
     silence: vi.fn(),
     dispose: vi.fn(),
     getChannelNode: vi.fn(() => ({})),
@@ -17,6 +18,7 @@ const drum = {
     setChannelPan: vi.fn(),
     setChannelMute: vi.fn(),
     getChannelLevel: vi.fn(() => 0),
+    setPerformanceSeed: vi.fn(),
 };
 vi.mock('./DrumSynthesizer', () => ({
     default: class { constructor() { return drum; } }
@@ -99,6 +101,8 @@ globalThis.cancelAnimationFrame = vi.fn();
 
 import Scheduler, { buildFormSections } from './Scheduler';
 import type { PlaybackEvent } from './Scheduler';
+import { DEFAULT_PERFORMANCE } from './performanceSettings';
+import * as pianoAccompaniment from './piano/pianoAccompaniment';
 
 const makePattern = (overrides: Partial<RhythmPattern> = {}): RhythmPattern => ({
     id: 'test',
@@ -164,16 +168,16 @@ describe('Scheduler', () => {
         });
 
         it('keeps the click on time even when humanize moves the instruments', () => {
-            vi.spyOn(Math, 'random').mockReturnValue(1);
-            scheduler.setHumanize(10);
-            scheduler.setPattern(makePattern({ subdivision: 4 }));
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 42, humanizeMs: 10 });
+            scheduler.setPattern(makePattern({ subdivision: 4, steps: [{ step: 2, instrument: 'kick', velocity: 1 }] }));
             scheduler.start();
-            run(scheduler, 0.6);
+            run(scheduler, 0.8);
 
             const kick = playsOf('kick')[0];
-            const click = playsOf('click')[0];
-            expect(kick.time - click.time).toBeCloseTo(0.005, 6);
-            vi.restoreAllMocks();
+            const click = playsOf('click')[1];
+            expect(click.time).toBeCloseTo(0.55, 6);
+            expect(Math.abs(kick.time - click.time)).toBeLessThanOrEqual(0.005 + 1e-9);
+            expect(kick.time).not.toBeCloseTo(click.time, 5);
         });
     });
 
@@ -442,9 +446,36 @@ describe('Scheduler', () => {
             expect(listener).toHaveBeenCalledWith(expect.objectContaining({ step: 0 }));
         });
 
-        it('previews a single instrument at full velocity', () => {
-            scheduler.playOneShot('bombo_leguero', 'aro');
-            expect(drum.play).toHaveBeenCalledWith('bombo_leguero', 0, 1, 'aro');
+        it('previews a single instrument at full velocity via playPreview without altering scheduled playback', () => {
+            const runSequence = (withPreview: boolean) => {
+                drum.play.mockClear();
+                drum.playPreview.mockClear();
+                ctx.currentTime = 0;
+                scheduler.resetPracticeStats();
+                scheduler.setPattern(makePattern({ subdivision: 4, steps: [{ step: 1, instrument: 'kick', velocity: 0.8 }] }));
+                scheduler.setTempo(120);
+                scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 5150, humanizeMs: 15, variation: 60 });
+                scheduler.start();
+                run(scheduler, 1.0);
+                if (withPreview) scheduler.playOneShot('bombo_leguero', 'aro');
+                run(scheduler, 3.0);
+                const stats = scheduler.getPracticeStats();
+                const playing = scheduler.getIsPlaying();
+                scheduler.stop();
+                return {
+                    stats,
+                    playing,
+                    hits: drum.play.mock.calls.map(c => ({ inst: c[0], time: c[1], vel: c[2] })),
+                };
+            };
+
+            const baseline = runSequence(false);
+            const withPreview = runSequence(true);
+
+            expect(drum.playPreview).toHaveBeenCalledWith('bombo_leguero', 1, 1, 'aro');
+            expect(withPreview.playing).toBe(true);
+            expect(withPreview.stats).toEqual(baseline.stats);
+            expect(withPreview.hits).toEqual(baseline.hits);
         });
 
         it('forwards mixer settings to the synthesizer', () => {
@@ -1266,6 +1297,403 @@ describe('Scheduler', () => {
             // 6 bars at 30 BPM (8 s/bar) triggers resistance hold cooldown
             run(scheduler, 50);
             expect(scheduler.getTempo()).toBeGreaterThanOrEqual(30);
+        });
+    });
+
+    describe('performance settings (reproducible variation)', () => {
+        const groovePattern = () => makePattern({
+            subdivision: 8,
+            steps: [
+                { step: 1, instrument: 'kick', velocity: 0.9 },
+                { step: 3, instrument: 'hihat', velocity: 0.6 },
+                { step: 5, instrument: 'snare', velocity: 0.8 },
+                { step: 7, instrument: 'hihat', velocity: 0.6 },
+            ],
+        });
+
+        it('passes a fixed seed to DrumSynthesizer on start and updates observable playback when changed', () => {
+            const captureBar = () => {
+                drum.play.mockClear();
+                run(scheduler, 2.0);
+                return drum.play.mock.calls
+                    .filter(c => c[0] !== 'click')
+                    .map(c => ({ inst: c[0] as string, vel: Number((c[2] as number).toFixed(6)) }));
+            };
+
+            scheduler.setPattern(groovePattern());
+            scheduler.setTempo(120);
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 1234, humanizeMs: 15, variation: 70 });
+            expect(drum.setPerformanceSeed).toHaveBeenCalledWith(1234);
+
+            drum.setPerformanceSeed.mockClear();
+            scheduler.start();
+            expect(drum.setPerformanceSeed).toHaveBeenCalledWith(1234);
+            const runWith1234 = captureBar();
+
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 5678, humanizeMs: 15, variation: 70 });
+            expect(drum.setPerformanceSeed).toHaveBeenCalledWith(5678);
+            const runWith5678 = captureBar();
+
+            expect(runWith1234.length).toBeGreaterThan(0);
+            expect(runWith5678).not.toEqual(runWith1234);
+        });
+
+        it('reproduces identical drum timings and velocities across restarts with the same seed', () => {
+            const settings = {
+                ...DEFAULT_PERFORMANCE,
+                seed: 4242,
+                humanizeMs: 18,
+                variation: 60,
+            };
+
+            const recordRun = () => {
+                drum.play.mockClear();
+                ctx.currentTime = 0;
+                scheduler.setPattern(groovePattern());
+                scheduler.setTempo(120);
+                scheduler.setPerformance(settings);
+                scheduler.start();
+                run(scheduler, 8.0);
+                scheduler.stop();
+                return drum.play.mock.calls.map(c => ({
+                    inst: c[0] as string,
+                    time: Number((c[1] as number).toFixed(9)),
+                    velocity: Number((c[2] as number).toFixed(9)),
+                }));
+            };
+
+            const first = recordRun();
+            const second = recordRun();
+            expect(first.length).toBeGreaterThan(16);
+            expect(second).toEqual(first);
+        });
+
+        it('produces different drum timings and velocities for different seeds', () => {
+            const recordRun = (seed: number) => {
+                drum.play.mockClear();
+                ctx.currentTime = 0;
+                scheduler.setPattern(groovePattern());
+                scheduler.setTempo(120);
+                scheduler.setPerformance({
+                    ...DEFAULT_PERFORMANCE,
+                    seed,
+                    humanizeMs: 20,
+                    variation: 70,
+                });
+                scheduler.start();
+                run(scheduler, 8.0);
+                scheduler.stop();
+                return drum.play.mock.calls
+                    .filter(c => c[0] !== 'click')
+                    .map(c => ({ time: Number((c[1] as number).toFixed(6)), velocity: Number((c[2] as number).toFixed(6)) }));
+            };
+
+            expect(recordRun(101)).not.toEqual(recordRun(202));
+        });
+
+        it('picks a fresh seed on start when seed is null', () => {
+            scheduler.setPattern(groovePattern());
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: null });
+            drum.setPerformanceSeed.mockClear();
+
+            const spy = vi.spyOn(Math, 'random').mockReturnValueOnce(0.1).mockReturnValueOnce(0.9);
+            try {
+                scheduler.start();
+                scheduler.stop();
+                scheduler.start();
+                scheduler.stop();
+            } finally {
+                spy.mockRestore();
+            }
+
+            expect(drum.setPerformanceSeed).toHaveBeenCalledTimes(2);
+            expect(drum.setPerformanceSeed.mock.calls[0][0]).not.toBe(drum.setPerformanceSeed.mock.calls[1][0]);
+        });
+
+        it('clamps out-of-range humanizeMs and variation via setPerformance and setHumanize', () => {
+            scheduler.setPattern(makePattern({ subdivision: 4 }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                seed: 7,
+                humanizeMs: 500,
+                variation: 300,
+            });
+            scheduler.start();
+            run(scheduler, 4.0);
+
+            const clicks = playsOf('click').filter(c => c.velocity === 1);
+            const kicks = playsOf('kick');
+            expect(kicks.length).toBe(clicks.length);
+            kicks.forEach((kick, i) => {
+                // Max clamped humanizeMs is 30 ms => +-15 ms around the downbeat click.
+                expect(Math.abs(kick.time - clicks[i].time)).toBeLessThanOrEqual(0.015 + 1e-9);
+                // Max clamped variation is 100 => +-25% around base velocity 1 (within 0..1.5).
+                expect(kick.velocity).toBeGreaterThanOrEqual(0.75 - 1e-9);
+                expect(kick.velocity).toBeLessThanOrEqual(1.25 + 1e-9);
+            });
+
+            drum.play.mockClear();
+            ctx.currentTime = 0;
+            scheduler.stop();
+            scheduler.setHumanize(120);
+            scheduler.setPattern(makePattern({ subdivision: 4, steps: [{ step: 2, instrument: 'kick', velocity: 1 }] }));
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 7, humanizeMs: 120 });
+            scheduler.start();
+            run(scheduler, 0.8);
+            const firstKick = playsOf('kick')[0];
+            const secondClick = playsOf('click')[1];
+            expect(Math.abs(firstKick.time - secondClick.time)).toBeLessThanOrEqual(0.015 + 1e-9);
+            expect(firstKick.time).not.toBeCloseTo(secondClick.time, 5);
+        });
+
+        it('never anticipates step 0 before the bar downbeat', () => {
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [{ step: 1, instrument: 'kick', velocity: 1 }],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 123, humanizeMs: 30 });
+            scheduler.start();
+            run(scheduler, 8.0);
+
+            const clicks = playsOf('click').filter(c => c.velocity === 1);
+            const kicks = playsOf('kick');
+            expect(kicks.length).toBe(clicks.length);
+            kicks.forEach((kick, i) => {
+                expect(kick.time).toBeGreaterThanOrEqual(clicks[i].time - 1e-9);
+            });
+        });
+
+        it('never pushes the last hit into the next bar or a silenced bar (96 steps, 300 BPM)', () => {
+            scheduler.setPattern(makePattern({
+                subdivision: 96,
+                steps: [
+                    { step: 1, instrument: 'snare', velocity: 0.8 },
+                    { step: 96, instrument: 'kick', velocity: 0.9 },
+                ],
+            }));
+            scheduler.setTempo(300);
+            scheduler.setSilenceMode(true, 0.5);
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 31, humanizeMs: 30 });
+            scheduler.start();
+            run(scheduler, 1.8); // bar 0: 0.05..0.85, bar 1: 0.85..1.65 (silenced for seed 31)
+
+            const bar0Kicks = playsOf('kick').filter(k => k.time < 0.9);
+            expect(bar0Kicks.length).toBe(1);
+            // Must stay strictly inside bar 0 (< 0.85 s).
+            expect(bar0Kicks[0].time).toBeLessThan(0.85);
+            expect(bar0Kicks[0].time).toBeGreaterThanOrEqual(0.05);
+        });
+
+        it('discards overdue percussion when a stall recovers past the bar end (0.855 s) without affecting recovery inside the bar or counters', () => {
+            const pattern = makePattern({
+                subdivision: 96,
+                steps: [
+                    { step: 1, instrument: 'snare', velocity: 0.5 },
+                    { step: 96, instrument: 'kick', velocity: 0.5 },
+                ],
+            });
+            const runWithRecoveryAt = (recoverAt: number) => {
+                drum.play.mockClear();
+                ctx.currentTime = 0;
+                const local = new Scheduler();
+                local.setPattern(pattern);
+                local.setTempo(300);
+                local.setSilenceMode(true, 0.5);
+                local.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 31, humanizeMs: 30 });
+                local.start();
+                run(local, 0.73, 0.005);
+                ctx.currentTime = recoverAt;
+                (local as unknown as { scheduler: () => void }).scheduler();
+                run(local, 1.6 - recoverAt, 0.005);
+                const stats = local.getPracticeStats();
+                local.stop();
+                local.dispose();
+                return {
+                    kicks: playsOf('kick'),
+                    snares: playsOf('snare'),
+                    clicks: playsOf('click'),
+                    stats,
+                };
+            };
+
+            const pastBarEnd = runWithRecoveryAt(0.855);
+            expect(pastBarEnd.kicks.filter(k => k.time < 0.9)).toHaveLength(0);
+            expect(pastBarEnd.snares.filter(s => s.time >= 0.85 && s.time < 1.6)).toHaveLength(0);
+            expect(pastBarEnd.stats.totalBars).toBeGreaterThanOrEqual(2);
+            expect(pastBarEnd.clicks[0].time).toBeCloseTo(0.05, 6);
+
+            const withinBar = runWithRecoveryAt(0.848);
+            const recoveredKick = withinBar.kicks.filter(k => k.time < 0.9);
+            expect(recoveredKick).toHaveLength(1);
+            expect(recoveredKick[0].time).toBeGreaterThanOrEqual(0.848 - 1e-9);
+            expect(recoveredKick[0].time).toBeLessThan(0.85);
+        });
+
+        it('preserves proportional variation within 0..1.5 velocity bounds at extreme dynamics', () => {
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [
+                    { step: 1, instrument: 'kick', velocity: 1.5 },
+                    { step: 2, instrument: 'snare', velocity: 0.01 },
+                ],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({ ...DEFAULT_PERFORMANCE, seed: 31, humanizeMs: 0, variation: 5 });
+            scheduler.start();
+            run(scheduler, 8.0);
+
+            const kicks = playsOf('kick');
+            const snares = playsOf('snare');
+            expect(kicks.length).toBeGreaterThanOrEqual(3);
+            expect(snares.length).toBeGreaterThanOrEqual(3);
+            // At variation = 5, spread is +-1.25%.
+            for (const kick of kicks) {
+                expect(kick.velocity).toBeGreaterThanOrEqual(1.5 * 0.9875 - 1e-9);
+                expect(kick.velocity).toBeLessThanOrEqual(1.5 + 1e-9);
+            }
+            for (const snare of snares) {
+                expect(snare.velocity).toBeGreaterThanOrEqual(0.01 * 0.9875 - 1e-9);
+                expect(snare.velocity).toBeLessThanOrEqual(0.01 * 1.0125 + 1e-9);
+            }
+        });
+
+        it('keeps automatic-seed silence bars independent of humanize and variation', () => {
+            const runAutoSeed = (humanizeMs: number, variation: number) => {
+                drum.play.mockClear();
+                ctx.currentTime = 0;
+                const local = new Scheduler();
+                local.setPattern(makePattern({
+                    subdivision: 4,
+                    steps: [{ step: 1, instrument: 'kick', velocity: 0.8 }],
+                }));
+                local.setTempo(120);
+                local.setSilenceMode(true, 0.5);
+                local.setPerformance({
+                    ...DEFAULT_PERFORMANCE,
+                    seed: null,
+                    humanizeMs,
+                    variation,
+                });
+                const spy = vi.spyOn(Math, 'random').mockReturnValue(0.652084);
+                try {
+                    local.start();
+                    run(local, 28.0); // 14 bars
+                } finally {
+                    spy.mockRestore();
+                    local.stop();
+                    local.dispose();
+                }
+                const activeBars = new Set<number>();
+                playsOf('click').forEach(c => {
+                    activeBars.add(Math.floor((c.time - 0.05 + 1e-6) / 2.0));
+                });
+                return Array.from(activeBars).sort((a, b) => a - b);
+            };
+
+            const baseline = runAutoSeed(0, 0);
+            const varied = runAutoSeed(30, 100);
+            expect(baseline.length).toBeGreaterThan(0);
+            expect(baseline.length).toBeLessThan(14);
+            expect(varied).toEqual(baseline);
+        });
+
+        it('keeps the guide click exact with zero drift across many bars and tempo changes', () => {
+            scheduler.setPattern(groovePattern());
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                seed: 999,
+                humanizeMs: 30,
+                density: 'full',
+                articulation: 'short',
+                variation: 100,
+            });
+            scheduler.start();
+
+            // 32 bars at 120 BPM (64 s), switch to 150 BPM, 32 more bars (51.2 s)
+            run(scheduler, 64.0);
+            const midClicks = playsOf('click').length;
+            expect(midClicks).toBeGreaterThanOrEqual(120);
+
+            scheduler.setTempo(150);
+            run(scheduler, 51.2);
+            const allClicks = playsOf('click');
+            expect(allClicks.length).toBeGreaterThanOrEqual(240);
+
+            // Check click velocity is never affected by variation
+            for (const c of allClicks) {
+                expect([1, 0.7]).toContain(c.velocity);
+            }
+            // Check every interval before the tempo change is strictly 0.5 s
+            for (let i = 1; i < midClicks - 1; i++) {
+                expect(allClicks[i].time - allClicks[i - 1].time).toBeCloseTo(0.5, 9);
+            }
+            // Check every interval well after the tempo change is strictly 0.4 s
+            for (let i = midClicks + 2; i < allClicks.length; i++) {
+                expect(allClicks[i].time - allClicks[i - 1].time).toBeCloseTo(0.4, 9);
+            }
+        });
+
+        it('keeps practice silence decisions independent of density and variation', () => {
+            const runSilencePattern = (density: 'light' | 'normal' | 'full', variation: number) => {
+                drum.play.mockClear();
+                ctx.currentTime = 0;
+                scheduler.setPattern(makePattern({ subdivision: 4, steps: [{ step: 1, instrument: 'kick', velocity: 0.8 }] }));
+                scheduler.setTempo(120);
+                scheduler.setSilenceMode(true, 0.5);
+                scheduler.setPerformance({
+                    ...DEFAULT_PERFORMANCE,
+                    seed: 777,
+                    humanizeMs: 0,
+                    density,
+                    articulation: 'normal',
+                    variation,
+                });
+                scheduler.start();
+                run(scheduler, 32.0); // 16 bars
+                scheduler.stop();
+                return playsOf('click').map(c => Math.floor((c.time - 0.05 + 1e-6) / 2.0));
+            };
+
+            const a = runSilencePattern('light', 0);
+            const b = runSilencePattern('full', 100);
+            expect(a.length).toBeGreaterThan(0);
+            expect(a.length).toBeLessThan(64);
+            expect(b).toEqual(a);
+        });
+
+        it('passes performance, barIndex and performanceSeed to buildPianoSegment', () => {
+            const spy = vi.spyOn(pianoAccompaniment, 'buildPianoSegment');
+            const settings = {
+                ...DEFAULT_PERFORMANCE,
+                seed: 31415,
+                density: 'light' as const,
+                articulation: 'short' as const,
+                variation: 40,
+            };
+            try {
+                scheduler.setHarmonyProgression([['C4', 'E4', 'G4']]);
+                scheduler.setAccompanimentStyle('piano');
+                scheduler.setPattern(makePattern({ subdivision: 4, steps: [] }));
+                scheduler.setTempo(120);
+                scheduler.setPerformance(settings);
+                scheduler.start();
+                run(scheduler, 4.1);
+
+                expect(spy).toHaveBeenCalled();
+                const firstCall = spy.mock.calls[0][1];
+                expect(firstCall.performance).toEqual(settings);
+                expect(firstCall.barIndex).toBe(0);
+                expect(firstCall.performanceSeed).toBe(31415);
+
+                const barIndices = spy.mock.calls.map(c => c[1].barIndex);
+                expect(barIndices).toContain(1);
+                expect(barIndices).toContain(2);
+            } finally {
+                spy.mockRestore();
+            }
         });
     });
 });

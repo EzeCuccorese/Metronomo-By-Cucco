@@ -1,0 +1,165 @@
+.performance-dialog .MuiDialog-paper {
+    max-height: calc(100dvh - 24px);
+}
+
+.performance-header {
+    padding-right: 16px;
+}
+
+.performance-header .MuiDialogTitle-root {
+    padding-right: 0;
+}
+
+.performance-dialog .MuiDialogContent-root {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 12px;
+}
+
+.performance-note {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--skin-recessed);
+    border: 1px solid var(--skin-border-strong);
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.performance-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+}
+
+.performance-control {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.performance-label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.performance-value {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--skin-accent);
+    white-space: nowrap;
+}
+
+.performance-toggle-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.performance-toggle-group .MuiToggleButton-root {
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 4px;
+    font-size: 0.875rem;
+    text-transform: none;
+    border-color: var(--skin-border-strong);
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+
+.performance-toggle-group .MuiToggleButton-root.Mui-selected {
+    background: var(--skin-accent);
+    color: var(--skin-accent-text);
+    border-color: var(--skin-accent);
+}
+
+.performance-toggle-group .MuiToggleButton-root.Mui-selected:hover {
+    background: var(--skin-accent);
+    color: var(--skin-accent-text);
+}
+
+.performance-seed-row {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.performance-seed-row .MuiTextField-root {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.performance-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.performance-actions button {
+    min-width: 44px;
+    min-height: 44px;
+    text-transform: none;
+}
+
+@media (max-width: 420px) {
+    .performance-seed-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .performance-seed-row .MuiTextField-root {
+        flex: none;
+        width: 100%;
+    }
+
+    .performance-seed-row button {
+        align-self: flex-start;
+    }
+}
+
+@media (max-width: 360px) {
+    .performance-dialog .MuiDialog-paper {
+        margin: 6px;
+        width: calc(100% - 12px);
+        max-height: calc(100dvh - 12px);
+    }
+
+    .performance-dialog .MuiDialogTitle-root {
+        padding: 12px;
+    }
+
+    .performance-dialog .MuiDialogContent-root {
+        padding: 10px 12px 12px;
+        gap: 12px;
+    }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+    .performance-dialog .MuiDialog-paper {
+        margin: 8px;
+        max-height: calc(100dvh - 16px);
+        max-width: 680px;
+    }
+
+    .performance-dialog .MuiDialogTitle-root {
+        padding: 10px 16px;
+    }
+
+    .performance-dialog .MuiDialogContent-root {
+        padding: 10px 16px 12px;
+        gap: 10px;
+    }
+
+    .performance-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 16px;
+    }
+}

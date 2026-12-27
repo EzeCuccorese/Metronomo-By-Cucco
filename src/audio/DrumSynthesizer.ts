@@ -7,6 +7,7 @@ import { loadSamples } from './sampleLibrary';
 import { createOutputProtection, createSaturatorCurve } from './outputProtection';
 import type { OutputProtection } from './outputProtection';
 import {
+    createSeededRandom, normalizeSeed, SHARED_NOISE_SEED,
     renderBomboAro, renderBomboParche,
     synthBomboAro, synthBomboParche, synthClave, synthClick, synthCrash, synthHiHat,
     synthHiHatFoot, synthKick, synthRide, synthShaker, synthSnare, synthSurdo, synthTom,
@@ -47,11 +48,19 @@ class DrumSynthesizer {
     private bomboBuffer: AudioBuffer | null = null;
     private aroBuffer: AudioBuffer | null = null;
 
-    // Shaker push/pull alternating state
+    // Shaker push/pull alternating state (scheduled vs. manual preview)
     private shakerState: boolean = false;
+    private previewShakerState: boolean = false;
 
-    // Context handed to the synthesized voices in ./voices
-    private readonly host: VoiceHost = this.createVoiceHost();
+    // Deterministic per-hit variation generator (isolated from Math.random / silent mode)
+    private performanceSeed: number = 0;
+    private variationRandom: () => number = createSeededRandom(0);
+    // Separate stream for manual previews so auditioning never perturbs scheduled hits.
+    private previewRandom: () => number = createSeededRandom(SHARED_NOISE_SEED);
+
+    // Contexts handed to the synthesized voices in ./voices
+    private readonly host: VoiceHost = this.createVoiceHost(false);
+    private readonly previewHost: VoiceHost = this.createVoiceHost(true);
 
     constructor() {
         this.context = AudioContextManager.getInstance().getContext();
@@ -273,15 +282,31 @@ class DrumSynthesizer {
     }
 
     /**
-     * Creates a white noise buffer for Snare and texture.
-     * (ES) Crea un buffer de ruido blanco para el Redoblante y texturas.
+     * Resets the performance PRNG and alternating shaker state so the same seed
+     * reproduces the exact sequence of percussion nuances without regenerating
+     * shared buffers or affecting the metronome click.
+     *
+     * (ES) Reinicia la semilla de interpretación para repetir matices de percusión
+     * y el estado del shaker sin regenerar buffers ni alterar el clic.
+     */
+    public setPerformanceSeed(seed: number): void {
+        this.performanceSeed = normalizeSeed(seed);
+        this.variationRandom = createSeededRandom(this.performanceSeed);
+        this.shakerState = false;
+    }
+
+    /**
+     * Creates a shared deterministic white noise buffer for Snare and texture.
+     * Uses a fixed internal seed so synthesis noise is reproducible regardless of load order.
+     * (ES) Crea un buffer de ruido blanco determinista para el Redoblante y texturas.
      */
     private createNoiseBuffer() {
         const bufferSize = this.context.sampleRate * 2; // 2 seconds
         const buffer = this.context.createBuffer(1, bufferSize, this.context.sampleRate);
         const data = buffer.getChannelData(0);
+        const nextRandom = createSeededRandom(SHARED_NOISE_SEED);
         for (let i = 0; i < bufferSize; i++) {
-            data[i] = Math.random() * 2 - 1;
+            data[i] = nextRandom() * 2 - 1;
         }
         this.noiseBuffer = buffer;
     }
@@ -295,7 +320,7 @@ class DrumSynthesizer {
     }
 
     /** Adapter handed to the synthesized voices (see ./voices). */
-    private createVoiceHost(): VoiceHost {
+    private createVoiceHost(isPreview: boolean): VoiceHost {
         // oxlint-disable-next-line typescript/no-this-alias -- the getters below need the engine instance
         const self = this;
         return {
@@ -310,45 +335,64 @@ class DrumSynthesizer {
             startVoice: (node, time) => self.startVoice(node, time),
             connectVoiceToChannel: (node, channel) => self.connectVoiceToChannel(node, channel),
             nextShakerPush: () => {
+                if (isPreview) {
+                    const isPush = self.previewShakerState;
+                    self.previewShakerState = !self.previewShakerState;
+                    return isPush;
+                }
                 const isPush = self.shakerState;
                 self.shakerState = !self.shakerState;
                 return isPush;
             },
+            nextVariationRandom: () => (isPreview ? self.previewRandom() : self.variationRandom()),
         };
     }
 
     public play(instrument: string, time: number, velocity: number, modifier?: string) {
-        switch (instrument) {
-            case 'bombo_leguero':
-                if (modifier === 'aro') this.playBomboLegueroAro(time, velocity);
-                else this.playBomboLegueroParche(time, velocity);
-                break;
-            case 'kick': this.playRockKick(time, velocity); break;
-            case 'snare':
-                // Default snares ON unless specified OFF
-                this.playRockSnare(time, velocity, modifier !== 'snares_off');
-                break;
-            case 'hihat':
-                this.playHiHat(time, velocity, modifier === 'open');
-                break;
-            case 'tom_high': this.playTom(time, velocity, 200); break;
-            case 'tom_low': this.playTom(time, velocity, 150); break;
-            case 'tom_floor': this.playTom(time, velocity, 100); break;
-            case 'crash': this.playCrash(time, velocity); break;
-            case 'ride': this.playRide(time, velocity); break;
-            case 'click': this.playClick(time, velocity); break;
-            case 'shaker': this.playShaker(time, velocity); break;
-            case 'clave': this.playClave(time, velocity); break;
-            case 'surdo': this.playSurdo(time, velocity); break;
-            case 'hihat_foot': this.playHiHatFoot(time, velocity); break;
-            case 'rim': this.playBomboLegueroAro(time, velocity); break; // Reuse
-            case 'caja': this.playCaja(time, velocity, modifier); break;
-            case 'cajon': this.playCajon(time, velocity, modifier); break;
-            case 'palmas': this.playPalmas(time, velocity); break;
-            case 'candombe_chico': this.playCandombeChico(time, velocity); break;
-            case 'candombe_repique': this.playCandombeRepique(time, velocity); break;
-            case 'candombe_piano': this.playCandombePiano(time, velocity); break;
-        }
+        this.playWithHost(instrument, time, velocity, modifier, this.host);
+    }
+
+    /**
+     * Plays an instrument for manual preview without consuming the scheduled
+     * performance PRNG or alternating shaker state. Preserves mixer routing,
+     * channel mutes, voice tracking, and silence().
+     *
+     * (ES) Dispara una vista previa manual sin consumir el azar ni el estado
+     * del shaker de la secuencia programada.
+     */
+    public playPreview(instrument: string, time: number, velocity: number, modifier?: string) {
+        this.playWithHost(instrument, time, velocity, modifier, this.previewHost);
+    }
+
+    private readonly instrumentPlayers = new Map<string, (time: number, velocity: number, modifier: string | undefined, host: VoiceHost) => void>([
+        ['bombo_leguero', (time, velocity, modifier, host) => {
+            if (modifier === 'aro') this.playBomboAroWithHost(time, velocity, host);
+            else this.playBomboParcheWithHost(time, velocity, host);
+        }],
+        ['kick', (time, velocity) => this.playRockKick(time, velocity)],
+        ['snare', (time, velocity, modifier) => this.playRockSnare(time, velocity, modifier !== 'snares_off')],
+        ['hihat', (time, velocity, modifier) => this.playHiHat(time, velocity, modifier === 'open')],
+        ['tom_high', (time, velocity) => this.playTom(time, velocity, 200)],
+        ['tom_low', (time, velocity) => this.playTom(time, velocity, 150)],
+        ['tom_floor', (time, velocity) => this.playTom(time, velocity, 100)],
+        ['crash', (time, velocity) => this.playCrash(time, velocity)],
+        ['ride', (time, velocity) => this.playRide(time, velocity)],
+        ['click', (time, velocity) => this.playClick(time, velocity)],
+        ['shaker', (time, velocity, _modifier, host) => this.playShakerWithHost(time, velocity, host)],
+        ['clave', (time, velocity) => this.playClave(time, velocity)],
+        ['surdo', (time, velocity) => this.playSurdo(time, velocity)],
+        ['hihat_foot', (time, velocity) => this.playHiHatFoot(time, velocity)],
+        ['rim', (time, velocity, _modifier, host) => this.playBomboAroWithHost(time, velocity, host)],
+        ['caja', (time, velocity, modifier) => this.playCaja(time, velocity, modifier)],
+        ['cajon', (time, velocity, modifier) => this.playCajon(time, velocity, modifier)],
+        ['palmas', (time, velocity) => this.playPalmas(time, velocity)],
+        ['candombe_chico', (time, velocity) => this.playCandombeChico(time, velocity)],
+        ['candombe_repique', (time, velocity) => this.playCandombeRepique(time, velocity)],
+        ['candombe_piano', (time, velocity) => this.playCandombePiano(time, velocity)],
+    ]);
+
+    private playWithHost(instrument: string, time: number, velocity: number, modifier: string | undefined, host: VoiceHost) {
+        this.instrumentPlayers.get(instrument)?.(time, velocity, modifier, host);
     }
 
     // Each public play* method tries the recorded sample first and falls back to the synthesized voice.
@@ -377,8 +421,12 @@ class DrumSynthesizer {
 
     /** Plays a Shaker & Guache. */
     public playShaker(time: number, velocity: number) {
+        this.playShakerWithHost(time, velocity, this.host);
+    }
+
+    private playShakerWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('shaker_real', INSTRUMENT_CHANNEL.shaker, time, velocity)) return;
-        synthShaker(this.host, time, velocity);
+        synthShaker(host, time, velocity);
     }
 
     public playCrash(time: number, velocity: number) {
@@ -416,13 +464,21 @@ class DrumSynthesizer {
 
     /** Plays the "Parche" (Head) sound of a Bombo Legüero. */
     public playBomboLegueroParche(time: number, velocity: number = 1.0) {
+        this.playBomboParcheWithHost(time, velocity, this.host);
+    }
+
+    private playBomboParcheWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('bombo_parche', INSTRUMENT_CHANNEL.bombo_leguero, time, velocity)) return;
-        synthBomboParche(this.host, time, velocity);
+        synthBomboParche(host, time, velocity);
     }
 
     public playBomboLegueroAro(time: number, velocity: number = 1.0) {
+        this.playBomboAroWithHost(time, velocity, this.host);
+    }
+
+    private playBomboAroWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('bombo_aro', INSTRUMENT_CHANNEL.rim, time, velocity)) return;
-        synthBomboAro(this.host, time, velocity);
+        synthBomboAro(host, time, velocity);
     }
 
     /** Plays a Clave sound. */

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import DrumSynthesizer from './DrumSynthesizer';
+import { renderBomboAro, renderBomboParche } from './voices';
 import { frames, render, createOfflineContext, restoreAudioContext } from '../test/browser/audioHarness';
 
 describe('DrumSynthesizer (real Web Audio, offline render)', () => {
@@ -222,6 +223,122 @@ describe('DrumSynthesizer (real Web Audio, offline render)', () => {
             console.log(`[silence() ${sampleRate}Hz] before=${beforePeak.toFixed(6)} after=${afterPeak.toFixed(6)}`);
             expect(beforePeak).toBeGreaterThan(0.1);
             expect(afterPeak).toBeLessThan(1e-3);
+        });
+    });
+
+    describe('reproducible performance (phase 6B)', () => {
+        function maxChannelDiff(a: Float32Array, b: Float32Array): number {
+            let max = 0;
+            const len = Math.min(a.length, b.length);
+            for (let i = 0; i < len; i++) {
+                const d = Math.abs(a[i] - b[i]);
+                if (d > max) max = d;
+            }
+            return max;
+        }
+
+        async function renderSeededSequence(seed: number, hits: Array<[instrument: string, time: number, velocity: number, modifier?: string]>) {
+            const ctx = createOfflineContext(1.2, 44100);
+            const synth = new DrumSynthesizer();
+            await synth.loadPromise;
+            // Force synthesis path so prerendered bombo buffers and noise voices are exercised directly.
+            (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+            const [bomboBuf, aroBuf] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+            (synth as unknown as { bomboBuffer: AudioBuffer }).bomboBuffer = bomboBuf;
+            (synth as unknown as { aroBuffer: AudioBuffer }).aroBuffer = aroBuf;
+
+            synth.setPerformanceSeed(seed);
+            hits.forEach(([instrument, time, velocity, modifier]) => synth.play(instrument, time, velocity, modifier));
+            const audio = await render(ctx);
+            synth.dispose();
+            return audio;
+        }
+
+        it('renders reproducible stereo channels for the same seed and differs across seeds on percussion', async () => {
+            const hits: Array<[string, number, number, string?]> = [
+                ['bombo_leguero', 0.05, 0.9, 'parche'],
+                ['bombo_leguero', 0.25, 0.85, 'aro'],
+                ['shaker', 0.45, 0.8],
+                ['shaker', 0.55, 0.7],
+                ['snare', 0.65, 0.8],
+                ['hihat', 0.80, 0.7, 'closed'],
+                ['clave', 0.95, 0.8],
+            ];
+
+            const a1 = await renderSeededSequence(2026, hits);
+            const a2 = await renderSeededSequence(2026, hits);
+            const b = await renderSeededSequence(7777, hits);
+
+            const sameDiffL = maxChannelDiff(a1.left, a2.left);
+            const sameDiffR = maxChannelDiff(a1.right, a2.right);
+            const otherDiffL = maxChannelDiff(a1.left, b.left);
+            const otherDiffR = maxChannelDiff(a1.right, b.right);
+            console.log(`[repro 6B] same=(L:${sameDiffL.toExponential(3)}, R:${sameDiffR.toExponential(3)}) diff=(L:${otherDiffL.toExponential(3)}, R:${otherDiffR.toExponential(3)})`);
+
+            // OfflineAudioContext oscillators/filters introduce tiny float32 rounding (~1e-6 to 1e-5).
+            expect(sameDiffL).toBeLessThan(1e-4);
+            expect(sameDiffR).toBeLessThan(1e-4);
+            expect(otherDiffL).toBeGreaterThan(1e-3);
+            expect(otherDiffR).toBeGreaterThan(1e-3);
+            expect(a1.maxPeak).toBeLessThanOrEqual(0.98);
+        });
+
+        it('keeps click rendering identical across different performance seeds', async () => {
+            const hits: Array<[string, number, number]> = [
+                ['click', 0.1, 1.0],
+                ['click', 0.4, 0.5],
+            ];
+
+            const c1 = await renderSeededSequence(11, hits);
+            const c2 = await renderSeededSequence(999_999, hits);
+
+            expect(maxChannelDiff(c1.left, c2.left)).toBe(0);
+            expect(maxChannelDiff(c1.right, c2.right)).toBe(0);
+        });
+
+        it('renders identical shared bombo buffers across calls', async () => {
+            const [p1, a1] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+            const [p2, a2] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+
+            const parcheDiff = maxChannelDiff(p1.getChannelData(0), p2.getChannelData(0));
+            const aroDiff = maxChannelDiff(a1.getChannelData(0), a2.getChannelData(0));
+            console.log(`[repro 6B bombo] parche=${parcheDiff.toExponential(3)} aro=${aroDiff.toExponential(3)}`);
+
+            expect(parcheDiff).toBeLessThan(1e-5);
+            expect(aroDiff).toBeLessThan(1e-5);
+        });
+
+        it('keeps the second scheduled bombo hit identical when playPreview is interleaved (P3 regression)', async () => {
+            async function renderWithPreview(interleavePreview: boolean) {
+                const ctx = createOfflineContext(2.4, 44100);
+                const synth = new DrumSynthesizer();
+                await synth.loadPromise;
+                (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+                const [bomboBuf, aroBuf] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+                (synth as unknown as { bomboBuffer: AudioBuffer }).bomboBuffer = bomboBuf;
+                (synth as unknown as { aroBuffer: AudioBuffer }).aroBuffer = aroBuf;
+
+                synth.setPerformanceSeed(6520);
+                synth.play('bombo_leguero', 0.05, 0.9, 'parche');
+                if (interleavePreview) {
+                    synth.playPreview('bombo_leguero', 0.15, 0.9, 'parche');
+                }
+                // Scheduled second hit starts at 1.3s, well after the preview tail ends (1.15s).
+                synth.play('bombo_leguero', 1.3, 0.9, 'parche');
+                const audio = await render(ctx);
+                synth.dispose();
+                return audio;
+            }
+
+            const baseline = await renderWithPreview(false);
+            const interleaved = await renderWithPreview(true);
+            const start = Math.floor(1.3 * 44100);
+            const diffL = maxChannelDiff(baseline.left.subarray(start), interleaved.left.subarray(start));
+            const diffR = maxChannelDiff(baseline.right.subarray(start), interleaved.right.subarray(start));
+            console.log(`[repro 6B P3 preview] diff=(L:${diffL.toExponential(3)}, R:${diffR.toExponential(3)})`);
+
+            expect(diffL).toBeLessThan(1e-4);
+            expect(diffR).toBeLessThan(1e-4);
         });
     });
 });

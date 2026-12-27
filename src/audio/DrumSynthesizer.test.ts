@@ -386,4 +386,109 @@ describe('DrumSynthesizer', () => {
         expect((synth as any).outputProtection.input.disconnect).toHaveBeenCalled();
         expect((synth as any).outputProtection.limiter.disconnect).toHaveBeenCalled();
     });
+
+    it('reproduces percussion playbackRate and shaker sequences for the same seed without regenerating buffers', () => {
+        const dummyBuffer = mockAudioContext.createBuffer(1, 100, 44100);
+        (synth as any).bomboBuffer = dummyBuffer;
+        (synth as any).aroBuffer = dummyBuffer;
+        const originalNoise = (synth as any).noiseBuffer;
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+
+        const captureRun = (seed: number) => {
+            synth.setPerformanceSeed(seed);
+            // Simulate silent-mode randomness happening between hits
+            Math.random();
+            createdBufferSources = [];
+            synth.playBomboLegueroParche(0.1, 0.9);
+            synth.playBomboLegueroAro(0.2, 0.9);
+            synth.playBomboLegueroParche(0.3, 0.9);
+            const rates = createdBufferSources.map((s) => s.playbackRate.value as number);
+            const pushes = [(synth as any).host.nextShakerPush(), (synth as any).host.nextShakerPush()];
+            return { rates, pushes };
+        };
+
+        const runA1 = captureRun(42);
+        const runB = captureRun(43);
+        const runA2 = captureRun(42);
+
+        expect(runA1).toEqual(runA2);
+        expect(runA1.rates).not.toEqual(runB.rates);
+        expect(runA1.pushes).toEqual([false, true]);
+        expect((synth as any).noiseBuffer).toBe(originalNoise);
+
+        randomSpy.mockRestore();
+    });
+
+    it('creates identical shared white-noise buffers across instances without using Math.random', async () => {
+        const randomSpy = vi.spyOn(Math, 'random');
+        const other = new DrumSynthesizer();
+        try {
+            const data1 = (synth as any).noiseBuffer.getChannelData(0) as Float32Array;
+            const data2 = (other as any).noiseBuffer.getChannelData(0) as Float32Array;
+            expect(data1.length).toBe(data2.length);
+            expect(data1.slice(0, 64)).toEqual(data2.slice(0, 64));
+            expect(randomSpy).not.toHaveBeenCalled();
+        } finally {
+            await other.loadPromise;
+            other.dispose();
+            randomSpy.mockRestore();
+        }
+    });
+
+    it('keeps click parameters identical regardless of performance seed', () => {
+        const captureClick = (seed: number) => {
+            synth.setPerformanceSeed(seed);
+            createdOscillators = [];
+            synth.playClick(0.25, 1.0);
+            synth.playClick(0.75, 0.5);
+            return createdOscillators.map((osc) => osc.frequency.setValueAtTime.mock.calls);
+        };
+
+        expect(captureClick(1)).toEqual(captureClick(999_999));
+    });
+
+    it('playPreview does not consume scheduled performance PRNG or shaker state (P3 regression)', () => {
+        const dummyBuffer = mockAudioContext.createBuffer(1, 100, 44100);
+        (synth as any).bomboBuffer = dummyBuffer;
+        (synth as any).aroBuffer = dummyBuffer;
+
+        synth.setPerformanceSeed(6520);
+        createdBufferSources = [];
+        synth.play('bombo_leguero', 0.1, 0.9, 'parche');
+        const baselineFirst = createdBufferSources[0].playbackRate.value;
+        synth.play('bombo_leguero', 0.5, 0.9, 'parche');
+        const baselineSecond = createdBufferSources[1].playbackRate.value;
+        const baselinePushes = [(synth as any).host.nextShakerPush(), (synth as any).host.nextShakerPush()];
+
+        synth.setPerformanceSeed(6520);
+        createdBufferSources = [];
+        synth.play('bombo_leguero', 0.1, 0.9, 'parche');
+        const withPreviewFirst = createdBufferSources[0].playbackRate.value;
+        // Interleave manual previews on bombo, rim, and shaker
+        synth.playPreview('bombo_leguero', 0.2, 0.9, 'parche');
+        synth.playPreview('bombo_leguero', 0.25, 0.9, 'aro');
+        synth.playPreview('rim', 0.3, 0.9);
+        synth.playPreview('shaker', 0.35, 0.8);
+        synth.play('bombo_leguero', 0.5, 0.9, 'parche');
+        const withPreviewSecond = createdBufferSources[createdBufferSources.length - 1].playbackRate.value;
+        const withPreviewPushes = [(synth as any).host.nextShakerPush(), (synth as any).host.nextShakerPush()];
+
+        expect(withPreviewFirst).toBe(baselineFirst);
+        expect(withPreviewSecond).toBe(baselineSecond);
+        expect(withPreviewPushes).toEqual(baselinePushes);
+    });
+
+    it('playPreview preserves channel mute and voice tracking for silence()', () => {
+        loadAllSamples();
+        synth.setChannelMute('bombo', true);
+        createdBufferSources = [];
+        synth.playPreview('bombo_leguero', 0.2, 1.0, 'parche');
+        expect(createdBufferSources).toHaveLength(0);
+
+        synth.setChannelMute('bombo', false);
+        synth.playPreview('bombo_leguero', 0.5, 1.0, 'parche');
+        expect(synth.activeVoiceCount).toBe(1);
+        synth.silence();
+        expect(synth.activeVoiceCount).toBe(0);
+    });
 });

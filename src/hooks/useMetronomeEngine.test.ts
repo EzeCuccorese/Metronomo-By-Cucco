@@ -30,6 +30,7 @@ class MockScheduler {
     configureTrainer = vi.fn();
     setSilenceMode = vi.fn();
     configureFormas = vi.fn();
+    setPerformance = vi.fn();
     playOneShot = vi.fn();
     setMelody = vi.fn();
     melodyCallback: ((m: unknown, late: boolean) => void) | null = null;
@@ -193,6 +194,7 @@ describe('useMetronomeEngine', () => {
                 result.current.setChannelVolume('kick', 0.4);
                 result.current.setChannelMute('click', true);
                 result.current.setHarmonyProgression([['C4']]);
+                result.current.setPerformance({ seed: 42, humanizeMs: 8, density: 'full', articulation: 'short', variation: 35 });
             });
             await act(async () => { await result.current.start(); });
             const b = pattern('b');
@@ -207,6 +209,7 @@ describe('useMetronomeEngine', () => {
             expect(rebuilt.setChannelVolume).toHaveBeenCalledWith('kick', 0.4);
             expect(rebuilt.setChannelMute).toHaveBeenCalledWith('click', true);
             expect(rebuilt.setHarmonyProgression).toHaveBeenCalledWith([['C4']]);
+            expect(rebuilt.setPerformance).toHaveBeenCalledWith({ seed: 42, humanizeMs: 8, density: 'full', articulation: 'short', variation: 35 });
             expect(rebuilt.setTempo).toHaveBeenCalledWith(120);
             expect(rebuilt.current?.id).toBe('a');
             expect(rebuilt.start).toHaveBeenCalledTimes(1);
@@ -356,6 +359,14 @@ describe('useMetronomeEngine', () => {
             expect(result.current.store.getSnapshot()).toMatchObject({ melodyState: 'recording', recordingBar: 1 });
             act(() => result.current.stop());
             expect(result.current.store.getSnapshot().melodyState).toBe('idle');
+        });
+
+        it('does not crash when a scheduler mock omits setPerformance', () => {
+            const { result, scheduler } = setup();
+            Reflect.deleteProperty(scheduler(), 'setPerformance');
+            expect(() => {
+                act(() => result.current.setPerformance({ seed: 7, humanizeMs: 5, density: 'light', articulation: 'long', variation: 20 }));
+            }).not.toThrow();
         });
 
         it('does not arm when the start was refused', async () => {

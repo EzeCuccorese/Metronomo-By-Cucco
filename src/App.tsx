@@ -7,6 +7,8 @@ import './App.css';
 import './adaptive.css';
 
 import type { TrainerConfig } from './audio/Scheduler';
+import { DEFAULT_PERFORMANCE, isPerformanceSettings } from './audio/performanceSettings';
+import { PerformanceDialog } from './components/PerformanceDialog';
 import { isBpm, isPatternId, isTrainer, isSilence, isFormas } from './state/exercise';
 import { Repertoire, StandControls } from './components/Repertoire';
 import { useSetlist } from './hooks/useSetlist';
@@ -91,6 +93,7 @@ function App() {
   const [trainer, setTrainer] = usePersistentState('trainer', DEFAULT_TRAINER, isTrainer);
   const [silence, setSilence] = usePersistentState('silence', DEFAULT_SILENCE, isSilence);
   const [formas, setFormas] = usePersistentState('formas', DEFAULT_FORMAS, isFormas);
+  const [performance, setPerformanceState] = usePersistentState('performance', DEFAULT_PERFORMANCE, isPerformanceSettings);
   const [activeTab, setActiveTab] = usePersistentState<WorkspaceTabId>(WORKSPACE_TAB_STORAGE_KEY, DEFAULT_WORKSPACE_TAB, isWorkspaceTab);
   const [studyPinned, setStudyPinned] = usePersistentState<boolean>('ui.studyPinned.v1', false, isBoolean);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -112,12 +115,13 @@ function App() {
     onBpmChange: setBpm,
     onPatternChange: useCallback((p: RhythmPattern) => setSelectedPatternId(p.id), [setSelectedPatternId]),
   });
-  const { isPlaying, toggle, queuePattern, configureTrainer, setSilenceMode, configureFormas } = engine;
+  const { isPlaying, toggle, queuePattern, configureTrainer, setSilenceMode, configureFormas, setPerformance: applyPerformance } = engine;
 
   useWakeLock(isPlaying);
   useEffect(() => { configureTrainer(trainer); }, [trainer, configureTrainer]);
   useEffect(() => { setSilenceMode(silence.active, silence.chance); }, [silence, setSilenceMode]);
   useEffect(() => { configureFormas(formas.enabled, formas.genre, formas.introBars); }, [formas, configureFormas]);
+  useEffect(() => { applyPerformance(performance); }, [performance, applyPerformance]);
   useEffect(() => {
     if (trainer.active && !isPlaying) setBpm(trainer.startBpm);
   }, [trainer.active, trainer.startBpm, isPlaying, setBpm]);
@@ -258,12 +262,13 @@ function App() {
   const canRestore = currentPattern.id !== CUSTOM_PATTERN_ID && !!overrides[currentPattern.id];
   const study = useStudySession(engine.finishCycle);
   const exercises = useExercises({
-    bpm, pattern: currentPattern, trainer, silence, formas, mixer, isPlaying, clock: study.pomodoro,
+    bpm, pattern: currentPattern, trainer, silence, formas, performance, mixer, isPlaying, clock: study.pomodoro,
     restore: saved => {
       engine.stop();
       setTrainer(saved.trainer);
       setSilence(saved.silence);
       setFormas(saved.formas);
+      setPerformanceState(saved.performance ?? DEFAULT_PERFORMANCE);
       setSelectedPatternId(saved.pattern.id);
       setOverrides(prev => {
         const next = { ...prev };
@@ -290,7 +295,7 @@ function App() {
     setSelectedPatternId(song.rhythm);
     setBpm(song.bpm);
   });
-  const desk = <><PracticeDesk routine={routine} library={exercises} /><Repertoire list={list} /><Backup list={list} library={exercises} routine={routine} playing={isPlaying} /></>;
+  const desk = <><PracticeDesk routine={routine} library={exercises} /><Repertoire list={list} /><PerformanceDialog value={performance} onChange={setPerformanceState} /><Backup list={list} library={exercises} routine={routine} playing={isPlaying} /></>;
   return (
     <ThemeProvider theme={skinState.theme}>
       <CssBaseline />

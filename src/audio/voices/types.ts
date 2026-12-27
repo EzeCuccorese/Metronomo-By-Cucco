@@ -25,4 +25,6 @@ export interface VoiceHost {
     connectVoiceToChannel(voiceNode: AudioNode, channel: ChannelId): void;
     /** Returns the current shaker direction and flips it for the next hit (push/pull alternation). */
     nextShakerPush(): boolean;
+    /** Deterministic value in [0, 1) for per-hit performance nuances (defaults to 0.5 when omitted). */
+    nextVariationRandom?(): number;
 }
