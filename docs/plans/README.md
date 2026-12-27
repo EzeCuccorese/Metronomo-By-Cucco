@@ -2,7 +2,7 @@
 
 ## Plan activo
 
-[Cucco · Estudio de práctica musical](practice-studio.plan.md) — Fases 0 a 5 implementadas en local. Quedan las pruebas con instrumentos y dispositivos físicos.
+[Cucco · Estudio de práctica musical](practice-studio.plan.md) — Fases 0 a 5 en el PR #102. Fase 6 en desarrollo. Las fases 7 a 12 tienen criterios de salida y quedan pendientes las pruebas físicas.
 
 ## Archivo histórico
 
