@@ -1,0 +1,149 @@
+# Cucco · Estudio de práctica musical
+
+**Plan activo · Fases 0 a 5 implementadas en local · 26 de diciembre de 2026**
+
+La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
+
+## Fase 0 — Diseño y validación de uso
+
+**Decisión de diseño.** Conservar las cuatro pestañas actuales y un solo reproductor. Dar prioridad a dos acciones desde el inicio, tocar libremente y retomar el último ejercicio. Usar el modo escenario como vista de atril. Antes de sumar secciones, probar si el músico encuentra lo que necesita mientras toca.
+
+### Qué comprobamos en la versión actual
+
+El 26/12/2026 se probó la compilación local de `7988b55`. Los directorios `src` y `e2e` coinciden con `origin/main` en `64bbc79`. Estas mediciones describen la interfaz existente, antes de implementar el diseño propuesto.
+
+Playwright ejecutó las pruebas de controles, audio, escenario, transporte, paneles, mezcla y contraste en los proyectos aplicables de Chromium y WebKit de escritorio y perfiles emulados de iPhone, iPad y Pixel. **140 pasaron, 14 se omitieron y ninguna falló.** La sonda de audio mide la señal interna de Web Audio con la salida silenciada.
+
+Para repetir la selección desde la raíz del proyecto:
+
+```sh
+E2E_PORT=4391 pnpm exec playwright test 'adaptive-(stage|transport|panels|mixer|contrast)\.spec|audio\.spec|controls\.spec' --workers=4 --reporter=line
+```
+
+Además, en Chromium con ajustes iniciales y consejos de bienvenida ocultos, se midió el borde superior de «Iniciar temporizador» en píxeles CSS desde el borde superior de la pantalla, antes de desplazar la vista.
+
+| Pantalla | Pestaña Práctica y Estudio | Acceso del reloj superior | Resultado |
+|---|---:|---:|---|
+| Celular vertical 390 × 844 | 1308 | 393 | El reloj permite iniciar sin desplazarse. Solo se ven completas dos pestañas al abrir. |
+| Celular horizontal 844 × 390 | 1183 | 391 | Incluso en el acceso rápido hay que desplazar el contenido para llegar al botón. |
+| Tablet vertical 820 × 1180 | 1182 | 397 | El inicio queda bajo el borde en la pestaña. El acceso rápido sí entra. |
+| Escritorio 1440 × 900 | 602 | 381 | Ambos accesos son visibles. |
+
+[Captura del inicio en celular](../screenshots/practice-studio/phone.png) · [Captura del reloj en horizontal](../screenshots/practice-studio/timer-landscape.png)
+
+**Recorrido adicional.** Abrir el reloj, iniciar foco, cerrar el panel, iniciar el metrónomo y pasar por Armonía y Piano, Mezclador, Ritmos y Práctica y Estudio. En los cuatro tamaños el reloj bajó de 25:00 a 24:58, el control siguió indicando «Detener» y la página no desbordó horizontalmente. En otra pasada, al entrar y salir del modo escenario se conservaron ambos estados. Esto comprueba continuidad de los controles. Una interrupción audible durante la navegación requiere una prueba específica.
+
+### Diseño del prototipo y destino en la aplicación
+
+| Superficie | Siempre visible | Al pedir más detalle |
+|---|---|---|
+| Inicio | Iniciar, BPM, ritmo y reloj con etiqueta «Estudio». Si hay historial, «Retomar» con nombre y tempo. | Biblioteca, vistas, apariencia y edición de patrones. |
+| Atril | Pulso, acorde actual destacado, próximo acorde más pequeño, BPM, detener y tiempo restante si hay sesión. | Silenciar clic, percusión o armonía. Editar vuelve al panel correspondiente sin reiniciar la reproducción. |
+| Estudio | Ejercicio activo, tiempo restante, iniciar o pausar y pasar al descanso. | Tareas, notas, objetivos e historial. |
+
+- **Celular vertical.** Mantener los controles de reproducción al alcance del pulgar. Hacer visibles los cuatro destinos con nombres cortos y conservar las etiquetas accesibles completas. Evitar una segunda barra fija inferior.
+- **Celular horizontal.** Poner tiempo y controles lado a lado. Mantener iniciar y pausar visibles aunque se desplace la lista de tareas.
+- **Tablet.** Usar el espacio para leer la progresión desde el atril. Los ajustes se abren al costado y se pueden cerrar sin perder el compás.
+- **Escritorio.** Conservar atajos y paneles configurables. Separar la edición del espacio de lectura. Mantener la conexión del piano y MIDI al cambiar de pestaña.
+- **Lenguaje visual.** Conservar los temas actuales durante el prototipo. Usar cifras estables, contraste de texto normal de al menos 4,5 a 1 y una sola acción principal destacada por vista. Diferenciar pulso, silencio y selección también por forma o texto.
+
+### Entrega de diseño
+
+[Abrir el prototipo con el servidor local](../prototype/index.html) · [Inicio móvil](../screenshots/practice-studio/home-390x844.png) · [Escritorio](../screenshots/practice-studio/home-1440x900.png) · [Atril](../screenshots/practice-studio/stage-390x844.png) · [Reloj horizontal](../screenshots/practice-studio/focus-landscape.png)
+
+**Cómo probarlo.** En el archivo autónomo Cucco-Fase-0.html, pulsá Iniciar. La demostración abre con zamba a 84 BPM. Para oír únicamente el pulso, elegí Solo clic. Cambiá el tempo, silenciá Percusión y pasá al atril. Editá los cuatro compases sin detener la base. Abrí Estudio, iniciá el foco y cerrá el panel. Al recargar, Retomar recupera la última configuración reproducida cuando el navegador permite almacenamiento local.
+
+**Dirección visual.** Fondo verde oscuro, números claros, verde menta para iniciar, ámbar para el acorde actual y detener. El subrayado y los textos mantienen la distinción sin depender del color. El atril destaca el acorde actual y reduce el siguiente. La vista horizontal ubica el reloj y los botones lado a lado.
+
+| Recorrido | Antes | Prototipo |
+|---|---|---|
+| Encontrar Estudio en 390 × 844 | Dos pestañas completas visibles | Cuatro accesos visibles |
+| Iniciar el reloj en 844 × 390 | El botón del panel empieza bajo la pantalla | Dos toques sin desplazar |
+| Volver a tocar después de recargar | Ajustes repartidos entre paneles | Retomar identifica ritmo y tempo |
+| Leer y corregir la progresión | El escenario muestra el acorde actual | Actual y siguiente, edición desde el atril |
+
+La prueba independiente y la revisión final cubrieron Chromium y WebKit con audio interno silenciado a la salida. Se verificaron la vuelta al primer acorde en el quinto compás, la edición en reproducción, el cambio de orientación, el cierre del atril, los controles del reloj y la recuperación tras recargar. El vencimiento de foco simulado deja el descanso pausado y la música activa. La parada musical al finalizar la vuelta corresponde a la fase 1.
+
+**Alcance.** El prototipo independiente usa síntesis simplificada, tres bases y siete acordes. Demuestra la interacción. La app mantiene sus temas, biblioteca, piano, MIDI y motor originales. La versión de diseño usa una paleta experimental y cuatro accesos directos. No implementa aún rutinas, sincronización ni cambios en la PWA.
+
+Para reproducir la prueba desde el repo, ejecutar `pnpm exec vite --host 127.0.0.1 --port 4393 --strictPort` y, en otra terminal, `node docs/prototype/check.mjs`. El archivo HTML autónomo incluye los estilos y módulos y se abre directamente sin servidor.
+
+### Validaciones de la fase 0
+
+- [x] Medir el estado inicial, recorrer pestañas y verificar los controles de reproducción y temporizador en navegador.
+- [x] Prototipar inicio, atril y estudio en reposo, reproducción y descanso. Comparar con las capturas actuales a los cuatro tamaños de la tabla y en tablet horizontal.
+- [x] Desde el inicio, activar el metrónomo en un toque y el Pomodoro en dos, sin desplazamiento. Poder pausar ambos por separado. Verificar áreas táctiles de al menos 44 × 44 px en acciones principales y ausencia de controles tapados.
+
+### Validación personal y equipos físicos pendientes
+
+- [ ] Probar con instrumento en celular y tablet físicos y en computadora. Sin explicar la navegación, pedir iniciar el clic, elegir zamba, cambiar el tempo, silenciar percusión, abrir el reloj y volver al atril. Registrar dispositivo, orientación, toques, errores y cualquier corte. Repetir con el prototipo.
+- [ ] Completar el [checklist de audio en iPhone](../checklists/ios-audio.md) en Safari y PWA. En Android verificar también bloqueo, reanudación, interrupciones y reapertura sin red. En escritorio comprobar teclado y, si se dispone de ellos, MIDI y pedal. Registrar por separado resultados con altavoz y Bluetooth.
+- [x] El músico aprobó la dirección visual inicial y pidió adaptar el ritmo armónico a la métrica.
+
+Las pruebas físicas y la evaluación de comodidad con instrumento siguen pendientes. La emulación no permite comprobar latencia acústica, lectura a distancia ni facilidad de uso con una mano ocupada.
+
+## Fase 1 — Guardar y retomar un ejercicio
+
+**Implementación local.** El desarrollo continúa en la aplicación React original. El HTML autónomo de la fase 0 se conserva como referencia de diseño. La [biblioteca de ritmos](../screenshots/practice-studio/library-phase-1.png), las imágenes de instrumentos, los editores, el mezclador, el piano, MIDI y los modos de práctica permanecen disponibles. La fase 3 extenderá la propuesta visual a estas herramientas.
+
+1. Abrí **Armonía y Piano**. Elegí grados y duraciones por pulsos o compases. Una zamba en 3/4 admite dos negras de un acorde y una del siguiente. En 6/8 se cuentan dos negras con puntillo y en 12/8, cuatro. Los compases completos se ajustan al cambiar la métrica. Los antiguos medios compases en 3/4 pasan a dos pulsos.
+2. Abrí el [reloj de estudio](../screenshots/practice-studio/study-phase-1.png) y elegí **Guardar ejercicio**. Indicá título, notas, BPM cómodo y minutos de foco. **Mis ejercicios → Cargar** detiene la reproducción y aplica el ejercicio con el reloj en pausa. **Actualizar** guarda los cambios de la configuración actual y conserva los tiempos acumulados. **Finalizar** deja de atribuir tiempo al ejercicio.
+3. El tiempo del ejercicio suma los intervalos de foco o reproducción sin contar dos veces las coincidencias. «Tocando» mide reproducción de la aplicación, sin escuchar el instrumento. Con la opción de cierre activada, el foco termina al cerrar la progresión, la forma completa o el compás del clic. El fin del descanso no corta la música.
+4. En **Vista → Modo escenario** se ven [el acorde actual, el próximo y los canales](../screenshots/practice-studio/stage-phase-1.png). Los ejercicios quedan en el almacenamiento local de este navegador y origen, separados de las tareas y del HTML de prueba.
+
+**Validación.** La compilación y las 723 pruebas de Vitest pasaron. Pasaron 32 pruebas de Playwright seleccionadas de ejercicios, escenario y audio. La prueba de recuperación alterna zamba y rock, borra la progresión activa, recarga y comprueba la restauración de la zamba. El cierre de vuelta se probó con reloj simulado. No se validó con un instrumento físico.
+
+### Alcance previsto
+
+Guardar ritmo y ediciones, tempo, compás, armonía, mezcla, modo de práctica, duración y notas. Conservar tonalidad y función armónica cuando se conozcan, junto con los acordes originales. Versionar los datos y mantener legibles las tareas anteriores. Incorporar al modo escenario el acorde siguiente y silencios rápidos.
+
+Al vencer el foco, ofrecer terminar la vuelta armónica o la forma en curso. Si solo hay clic, terminar el compás. Usar el reloj de audio para programar el cierre. Detener manualmente sigue siendo inmediato. El fin del descanso nunca debe cortar una reproducción retomada. Diferenciar minutos con reproducción activa, tiempo transcurrido y BPM cómodo informado por el músico.
+
+**Prueba de salida.** Guardar una zamba en La menor a 66 BPM, reabrirla tras recargar, subir a 72 y vencer el foco a mitad de una vuelta de cuatro compases. Completar esa vuelta sin atacar la siguiente. Volver mañana y recuperar el ejercicio, el tempo cómodo y los dos tiempos por separado.
+
+## Fase 2 — Organizar el estudio
+
+**Implementación local.** En Rutinas se eligen los días de la semana, la duración y el orden de los bloques. El ciclo de cuartas genera doce bloques desde el ejercicio guardado. El historial permite anotar dificultades, resultado y tempo. La rutina usa el reloj de estudio y guarda el bloque y los segundos pendientes. Se puede repetir, extender cinco minutos, saltar, pausar o finalizar.
+
+**Alcance previsto.** Encadenar ejercicios y descansos en rutinas semanales. Permitir repetir, saltar o extender un bloque, anotar dificultades y consultar evolución por ejercicio. Incorporar transposición por ciclo de cuartas.
+
+**Prueba de salida.** Completar calentamiento, técnica, descanso e improvisación con cambios automáticos de configuración. Interrumpir la rutina y reanudar en el bloque correcto sin duplicar tiempo ni perder notas.
+
+## Fase 3 — Aplicar y refinar el diseño multidispositivo
+
+**Implementación local.** Abrí `/#sala` desde «Sala de práctica». El reproductor, la biblioteca ilustrada, la mezcla y el reloj se comparten con el editor. Con un toque se reproduce o se abre una de las cuatro secciones. El acceso directo al editor original se conserva en `/`. La sala usa Esmeralda y los paneles respetan el tema guardado.
+
+**Alcance previsto.** Extender el diseño elegido en fase 0 a biblioteca, editores, mezclador e historial. Revisar legibilidad, foco de teclado, temas y orientación. Incorporar una pantalla de inicio independiente o nuevas secciones solo si mejoran las tareas medidas.
+
+**Prueba de salida.** Repetir el recorrido de fase 0 y comparar toques, desplazamientos y errores. Cambiar de orientación y de panel sin perder la reproducción, el ejercicio, los ajustes ni la conexión MIDI.
+
+## Fase 4 — Acompañamiento y repertorio
+
+**Implementación local.** En Repertorio se guarda una lista en orden de alta. Cada línea tiene el nombre de una sección, un acorde por compás y entre una y ocho vueltas. Por ejemplo, `A | Am Dm E7 Am | 2`. La zamba combina tres negras con dos negras con puntillo. La bossa nova usa anticipaciones en 4/4. El bajo usa el canal de sintetizador y se puede silenciar sin perder el piano. En el atril se cambia de tema o sección y se transporta por semitonos. El cambio reinicia el fragmento elegido.
+
+**Alcance previsto.** Empezar por un arreglo de folclore argentino y otro de un estilo contrastante. Validar fraseo, bajo, percusión y piano por separado antes de ampliar el catálogo. Incorporar cifrado, secciones, repeticiones, listas de temas y control de ensayo desde el atril.
+
+**Prueba de salida.** Preparar dos temas, transportar uno, repetir una sección, silenciar el instrumento propio y pasar al tema siguiente sin abrir el editor.
+
+## Fase 5 — Continuidad entre dispositivos y herramientas opcionales
+
+**Implementación local.** En Respaldo se exporta un archivo JSON y se combina en el otro dispositivo. Para sincronizar en ambos sentidos, se vuelve a exportar desde el segundo dispositivo y se importa en el primero. Es manual y no requiere cuenta. Incluye ejercicios con sus ajustes, rutinas, historial, repertorio y posición de la rutina. Quedan afuera las preferencias generales, tareas sueltas y grabaciones. Los conflictos de contenido generan versiones separadas con sus referencias. Si solo difieren los contadores se conserva el máximo de cada uno para evitar duplicar intervalos. Esto puede subestimar el total si se practicó por separado en dos dispositivos.
+
+**Herramientas opcionales.** La grabación de melodías de piano existente se conserva. Para evaluar audio con micrófono y afinador falta medir latencia, ruido y precisión en equipos reales. El entrenamiento auditivo y el modo docente quedan para validar con sesiones de uso y clases. No se agregaron permisos ni servicios remotos.
+
+**Alcance previsto.** Priorizar exportación, respaldo y sincronización opcional con resolución de conflictos. Mantener el uso local sin cuenta. Evaluar por separado grabación, afinador, entrenamiento auditivo y herramientas para clases según el uso real.
+
+**Prueba de salida.** Crear un ejercicio en la computadora, practicar sin conexión en el celular y recuperar la sesión en la tablet. Si dos equipos modificaron el ejercicio, conservar ambas versiones hasta resolver la diferencia.
+
+### Validación local de las fases 2 a 5 · 26 de diciembre de 2026
+
+| Fase | Comprobación | Resultado |
+|---|---|---|
+| 2 | Zamba, descanso y doce tonalidades por cuartas. Pausa, recarga, extensión y salto. | Reanudó el cuarto bloque en Fa. Se escucharon percusión y armonía durante el ejercicio. El nivel eficaz del descanso fue inferior a 0,00004 en escala unitaria. |
+| 3 | Sala en 320, 390, 820, 844 y 1440 píxeles de ancho. Rotación, reproducción, apertura de Armonía y vuelta a la sala. | El ancho del contenido de la sala coincidió con el disponible. En celulares pequeños hace falta desplazarse para las acciones secundarias. El transporte siguió activo. |
+| 4 | Dos temas de prueba. Subir un semitono, repetir B, silenciar piano y pasar al siguiente desde el atril. | El cifrado pasó de C a C♯. Se escucharon bajo, piano y percusión por separado en los dos estilos. Tras ajustar el balance, los picos de las mezclas mono fueron 0,905 y 0,901 en escala unitaria. |
+| 5 | Tres contextos independientes de Chromium. Exportación en escritorio, recarga y práctica sin red en celular, importación en tablet. | Recuperó Fa, bloque 4 de 14, con 54 segundos. Un cambio de tiempo conservó un solo ejercicio. Un archivo con notas modificadas conservó dos versiones. |
+
+La compilación de producción pasó. Vitest ejecutó 735 pruebas en 68 archivos y cubrió el 83,62 % de las líneas. Playwright registró 224 aprobadas, 48 omitidas y cero fallidas. Las omitidas no cuentan como verificadas. Se ejecutaron por separado de los controles estáticos.
+
+Las escuchas corresponden a capturas digitales del motor Web Audio a 44,1 kHz, exportadas a WAV mono a 24 kHz. La mezcla estéreo, la latencia acústica, la conexión MIDI física y el comportamiento al bloquear teléfonos reales quedan pendientes. La prueba MIDI de navegador usa un dispositivo simulado.

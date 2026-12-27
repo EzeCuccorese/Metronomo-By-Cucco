@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HarmonyGrid } from '../theory/harmonicRhythm';
 import Scheduler from '../audio/Scheduler';
 import AudioContextManager from '../audio/AudioContextManager';
 import type { FormGenre, PlaybackEvent, TrainerConfig } from '../audio/Scheduler';
@@ -33,6 +34,7 @@ interface ChannelSettings {
 interface EngineSettings {
     channels: Record<string, ChannelSettings>;
     harmony: string[][];
+    grid?: HarmonyGrid;
     harmonyVolume: number | null;
     accompaniment: AccompanimentStyle | null;
     trainer: TrainerConfig | null;
@@ -98,7 +100,8 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             if (ch.pan !== undefined) scheduler.setChannelPan(name, ch.pan);
             if (ch.muted !== undefined) scheduler.setChannelMute(name, ch.muted);
         });
-        scheduler.setHarmonyProgression(s.harmony);
+        if (s.grid === undefined) scheduler.setHarmonyProgression(s.harmony);
+        else scheduler.setHarmonyProgression(s.harmony, s.grid);
         if (s.harmonyVolume !== null) scheduler.setHarmonyVolume(s.harmonyVolume);
         if (s.accompaniment) scheduler.setAccompanimentStyle(s.accompaniment);
         if (s.trainer) scheduler.configureTrainer(s.trainer);
@@ -230,6 +233,11 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         }
     }, [store, setPlaying]);
 
+    const finishCycle = useCallback(() => {
+        if (isPlayingRef.current) schedulerRef.current?.finishCycle();
+        else stop();
+    }, [stop]);
+
     const toggle = useCallback(() => {
         if (startingRef.current && stopRequestedRef.current) {
             stopRequestedRef.current = false;
@@ -277,9 +285,10 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
     const getChannelLevel = useCallback((name: string): number =>
         schedulerRef.current?.getChannelLevel(name) ?? 0, []);
 
-    const setHarmonyProgression = useCallback((chords: string[][]) => {
+    const setHarmonyProgression = useCallback((chords: string[][], grid?: HarmonyGrid) => {
+        settingsRef.current.grid = grid;
         settingsRef.current.harmony = chords;
-        schedulerRef.current?.setHarmonyProgression(chords);
+        schedulerRef.current?.setHarmonyProgression(chords, grid);
         setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
     }, []);
 
@@ -369,7 +378,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         store,
         isPlaying,
         start,
-        stop,
+        stop, finishCycle,
         toggle,
         queuePattern,
         previewInstrument,

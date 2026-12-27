@@ -11,8 +11,10 @@ import {
 } from '../theme/skins';
 
 /** Persists and applies the active visual skin across MUI, CSS tokens, and document metadata. */
-export function useSkin() {
-  const [skin, setSkin] = usePersistentState<SkinId>(SKIN_STORAGE_KEY, DEFAULT_SKIN, isSkinId);
+export function useSkin(room = false) {
+  const [saved, setSkin] = usePersistentState<SkinId | null>(SKIN_STORAGE_KEY, null, isSkinId);
+  const fallback = window.location.hash === '#editor' ? 'esmeralda' : DEFAULT_SKIN;
+  const skin = room ? 'esmeralda' : saved ?? fallback;
 
   useEffect(() => {
     applySkinToDocument(skin);

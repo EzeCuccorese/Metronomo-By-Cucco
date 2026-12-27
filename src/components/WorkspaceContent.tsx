@@ -90,7 +90,7 @@ const ArmoniaTab: React.FC<WorkspaceContentProps> = (p) => (
     {p.activeTab === 'armonia' && p.shown('harmony') && (
       <Grid size={12}>
         <Panel id="harmony" title="Armonía" summary={p.harmonySummary}>
-          <HarmonyBuilder isPlaying={p.isPlaying} />
+          <HarmonyBuilder meter={p.currentPattern.timeSignature} isPlaying={p.isPlaying} />
         </Panel>
       </Grid>
     )}

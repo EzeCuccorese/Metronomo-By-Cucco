@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <link rel="icon" href="data:," />
+    <title>Cucco · Sala de práctica</title>
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header>
+      <strong class="brand"
+        ><svg viewBox="0 0 36 36" aria-hidden="true">
+          <path
+            d="M3 23V13m7 16V7m8 26V3m8 24V9m7 12v-6"
+            stroke="currentColor"
+            stroke-width="4"
+            stroke-linecap="round"
+          /></svg
+        >cucco</strong
+      >
+      <nav aria-label="Herramientas">
+        <button id="rhythm">Ritmo</button>
+        <button id="harmony">Armonía</button>
+        <button id="mix">Mezcla</button>
+        <button id="study">Estudio</button>
+      </nav>
+      <button id="clock" aria-label="Abrir temporizador">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="13" r="8" />
+          <path d="M9 2h6m-3 3V2m0 11V8m6-1 2-2" /></svg
+        ><span>25:00</span><small id="phase"></small>
+      </button>
+    </header>
+    <main>
+      <div class="intro">
+        <h1>Práctica libre</h1>
+        <strong id="stage-tempo"></strong>
+        <button id="stage">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></svg
+          >Atril
+        </button>
+        <div class="stage-actions">
+          <button id="stage-edit">Editar</button><button id="exit-stage">Salir del atril</button>
+        </div>
+      </div>
+      <div class="desk">
+        <section class="pulse" aria-label="Metrónomo">
+          <div class="dial">
+            <svg viewBox="0 0 320 204" aria-hidden="true" id="scale"></svg>
+            <div class="number"><span id="tempo">84</span><small>BPM</small></div>
+          </div>
+          <div id="beats" aria-label="Pulsos"></div>
+          <div class="adjust">
+            <button id="slower" aria-label="Bajar tempo">−</button> <button id="tap">Tap tempo</button
+            ><button id="faster" aria-label="Subir tempo">+</button>
+          </div>
+          <button id="play" aria-pressed="false">
+            <span class="symbol"></span><span id="action">Iniciar</span>
+          </button>
+        </section>
+        <div class="band">
+          <section class="groove">
+            <div class="row"><label for="style">Base rítmica</label><span id="meter"></span></div>
+            <select id="style">
+              <option value="zamba">Zamba</option>
+              <option value="bossa">Bossa nova</option>
+              <option value="rock">Rock</option>
+              <option value="click">Solo clic</option>
+            </select>
+          </section>
+          <section class="chart">
+            <div class="row">
+              <h2>Progresión</h2>
+              <button id="edit">Editar</button>
+            </div>
+            <div id="chords"></div>
+            <div class="reading">
+              <div><small>Ahora</small><strong id="now"></strong></div>
+              <div><small>Sigue</small><strong id="next"></strong></div>
+            </div>
+          </section>
+          <section class="channels">
+            <h2>Mezcla</h2>
+            <div class="mutes">
+              <button id="click" aria-pressed="false">Clic</button>
+              <button id="drums" aria-pressed="false">Percusión</button>
+              <button id="pad" aria-pressed="false">Armonía</button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer>
+        <button id="resume" hidden></button
+        ><span id="hint">Espacio · Iniciar o detener &nbsp; ↑ ↓ · Tempo</span>
+      </footer>
+      <p role="alert" id="error"></p>
+    </main>
+    <dialog id="timer" aria-labelledby="timer-title">
+      <div class="row">
+        <h2 id="timer-title">Estudio</h2>
+        <button class="close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modes"><button id="focus">Foco</button><button id="rest">Descanso</button></div>
+      <div class="timer-body">
+        <div class="adjust">
+          <button id="less" aria-label="Restar un minuto">−</button><output id="digits">25:00</output
+          ><button id="more" aria-label="Sumar un minuto">+</button>
+        </div>
+        <div class="timer-actions">
+          <button id="timer-toggle" aria-pressed="false">Iniciar temporizador</button
+          ><button id="reset">Reiniciar</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="editor" aria-labelledby="edit-title">
+      <div class="row">
+        <h2 id="edit-title">Armonía</h2>
+        <button class="close" aria-label="Cerrar">×</button>
+      </div>
+      <p>Elegí un acorde por compás.</p>
+      <form method="dialog">
+        <div id="fields"></div>
+        <button class="primary" value="save">Aplicar</button>
+      </form>
+    </dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

@@ -1,8 +1,9 @@
+import { ExerciseLibrary } from "./ExerciseLibrary";
 import { useState } from 'react';
 import {
     Box, Typography, Button, ButtonBase, Stack, Paper, IconButton,
     CircularProgress, Chip, List, ListItem, ListItemText,
-    TextField, Checkbox, Dialog, DialogTitle,
+    TextField, Checkbox, FormControlLabel, Dialog, DialogTitle,
     DialogContent, DialogActions,
     Collapse, Snackbar, Tooltip
 } from '@mui/material';
@@ -131,6 +132,11 @@ function StudyTools({ session, pinned, onTogglePin, bare = false }: StudyPanelPr
                 sx={{ 
                     textAlign: 'center', 
                     gridArea: 'timer',
+                    '@media (max-height: 500px) and (min-width: 600px)': {
+                        display: 'grid', gridTemplateColumns: '1fr 1fr', alignItems: 'center', p: 1, gap: 1,
+                        '& > *': { m: 0, justifySelf: 'center' },
+                        '& > div:nth-of-type(2)': { gridRow: '1 / 3', gridColumn: 1 },
+                    },
                     position: 'relative', 
                     p: 3, 
                     borderRadius: 3,
@@ -221,6 +227,10 @@ function StudyTools({ session, pinned, onTogglePin, bare = false }: StudyPanelPr
 
             {/* TASK LIST */}
             <Box sx={{ gridArea: 'list', overflowY: 'auto', minHeight: 0, maxHeight: { lg: 320 } }}>
+                <FormControlLabel sx={{ m: 0, '& .MuiTypography-root': { fontSize: 14 } }}
+                    control={<Checkbox checked={session.finishCycle} onChange={e => session.setFinishCycle(e.target.checked)} />}
+                    label="Al terminar el foco, parar al final de la vuelta" />
+                {session.exercises && <ExerciseLibrary library={session.exercises} />}
                 {tasks.length === 0 && (
                     <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', textAlign: 'center', mt: 4 }}>
                         Agrega tareas (ej: "Escalas") y asígnales 🍅

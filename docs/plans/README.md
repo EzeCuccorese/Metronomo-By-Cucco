@@ -1,4 +1,10 @@
-# Planes de trabajo (archivo histórico)
+# Planes de trabajo
+
+## Plan activo
+
+[Cucco · Estudio de práctica musical](practice-studio.plan.md) — Fases 0 a 5 implementadas en local. Quedan las pruebas con instrumentos y dispositivos físicos.
+
+## Archivo histórico
 
 Planes de trabajo que guiaron el desarrollo. Cada archivo lleva al inicio un bloque de estado verificado contra el código y el historial de git. Los planes se conservan tal como se escribieron; solo se agregó el encabezado de estado.
 

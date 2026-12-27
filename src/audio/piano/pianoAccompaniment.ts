@@ -7,7 +7,7 @@
 import { noteToMidi, voiceLead } from './notes';
 import type { ScheduledNote } from './melody';
 
-export const PIANO_STYLES = ['piano', 'piano_arpeggio'] as const;
+export const PIANO_STYLES = ['piano', 'piano_arpeggio', 'band_zamba', 'band_bossa'] as const;
 export type PianoStyle = typeof PIANO_STYLES[number];
 
 export const isPianoStyle = (style: string): style is PianoStyle =>
@@ -28,6 +28,7 @@ export interface PianoSegment {
 
 export interface PianoSegmentResult {
     notes: ScheduledNote[];
+    bassLine?: ScheduledNote[];
     /** Voicing used for the upper voices, to pass as `previous` next time. */
     voicing: number[];
 }
@@ -50,6 +51,7 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
     while (bass < 36) bass += 12;
 
     const beats = Math.max(1, Math.round(segment.beats));
+    if (style.startsWith('band_')) return band(style, bass, voicing, segment.duration);
     const beat = segment.duration / beats;
     const notes: ScheduledNote[] = [{ midi: bass, offset: 0, duration: segment.duration * 0.95, velocity: 0.72 }];
 
@@ -73,4 +75,18 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
         }
     }
     return { notes, voicing };
+}
+
+// Cross the three beats of the zamba with two dotted quarters. Anticipate the bossa offbeats.
+function band(style: PianoStyle, root: number, voicing: number[], duration: number): PianoSegmentResult {
+    const zamba = style === 'band_zamba';
+    const pulse = duration / (zamba ? 6 : 8);
+    const bassLine = (zamba ? [0, 2, 4] : [0, 3, 4, 7]).map((position, i) => ({
+        midi: i < 2 ? root : root + (root > 41 ? -5 : 7), offset: position * pulse,
+        duration: pulse * (!zamba && i % 2 ? 0.7 : 1.55), velocity: i ? 0.58 : 0.76,
+    }));
+    const notes = (zamba ? [0, 3, 5] : [0, 3, 5, 6]).flatMap(position => voicing.map(midi => ({
+        midi, offset: position * pulse, duration: pulse * (position < 5 ? 1.6 : 0.8), velocity: position ? 0.48 : 0.6,
+    })));
+    return { notes, voicing, bassLine };
 }

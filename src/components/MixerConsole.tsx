@@ -214,7 +214,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       {view === 'compact' ? (
         <div className="mixer-rows">
           {channels.map((ch) => {
-            const label = CHANNEL_LABELS[ch.id];
+            const label = ch.name === 'BAJO' ? 'Bajo' : CHANNEL_LABELS[ch.id];
             const channelImg = CHANNEL_IMAGES[ch.id];
             return (
               <div
@@ -265,7 +265,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
       <div className="mixer-channels-container">
         {channels.map((ch) => {
           const channelImg = CHANNEL_IMAGES[ch.id];
-          const label = CHANNEL_LABELS[ch.id];
+          const label = ch.name === 'BAJO' ? 'Bajo' : CHANNEL_LABELS[ch.id];
 
           // Generate 10 VU segments (Green, Yellow, Red), rendered top-down
           const segments = Array.from({ length: VU_SEGMENTS }).map((_, idx) => ({
