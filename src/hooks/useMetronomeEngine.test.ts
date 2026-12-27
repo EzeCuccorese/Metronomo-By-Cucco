@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import type { PlaybackEvent } from '../audio/Scheduler';
@@ -12,7 +13,9 @@ class MockScheduler {
     setPattern = vi.fn((p: RhythmPattern) => { if (this.playing && p.id !== this.current?.id) this.queued = p; else this.current = p; });
     current: RhythmPattern | null = null;
     playing = false;
-    setTempo = vi.fn();
+    setTempo = vi.fn((bpm: number) => { this.requestedTempo = bpm; });
+    requestedTempo = 120;
+    getRequestedTempo = vi.fn(() => this.requestedTempo);
     start = vi.fn(() => { this.playing = true; });
     stop = vi.fn(() => { this.playing = false; this.queued = null; });
     dispose = vi.fn();
@@ -79,6 +82,21 @@ describe('useMetronomeEngine', () => {
         return { ...hook, onBpmChange, onPatternChange, scheduler: () => instances.at(-1)! };
     };
 
+    const setupStateful = (initial = pattern('a'), initialBpm = 120) => {
+        const hook = renderHook(() => {
+            const [bpm, setBpm] = useState(initialBpm);
+            const [currentPattern, setCurrentPattern] = useState(initial);
+            const engine = useMetronomeEngine({
+                pattern: currentPattern,
+                bpm,
+                onBpmChange: setBpm,
+                onPatternChange: setCurrentPattern,
+            });
+            return { bpm, setBpm, currentPattern, engine };
+        });
+        return { ...hook, scheduler: () => instances.at(-1)! };
+    };
+
     it('replays settings made before the scheduler existed and disposes it on unmount', () => {
         const { result, unmount, scheduler } = setup();
         act(() => {
@@ -126,10 +144,49 @@ describe('useMetronomeEngine', () => {
     });
 
     it('reports tempo changes made by the engine', async () => {
-        const { result, scheduler, onBpmChange } = setup();
-        await act(async () => { await result.current.start(); });
+        const { result, scheduler } = setupStateful();
+        await act(async () => { await result.current.engine.start(); });
+        scheduler().requestedTempo = 125;
         act(() => scheduler().onUpdate!(event(pattern('a'), { bpm: 125 })));
-        expect(onBpmChange).toHaveBeenCalledWith(125);
+        expect(result.current.bpm).toBe(125);
+    });
+
+    it('keeps a deferred user tempo when obsolete playback events still report the previous BPM', () => {
+        const { result, scheduler } = setupStateful();
+        act(() => result.current.setBpm(180));
+        expect(result.current.bpm).toBe(180);
+        expect(scheduler().requestedTempo).toBe(180);
+
+        // Simulate a protected cut bar: Scheduler holds pendingTempo=180 while still emitting event.bpm=120.
+        act(() => scheduler().onUpdate!(event(pattern('a'), { bpm: 120 })));
+        expect(result.current.bpm).toBe(180);
+        expect(scheduler().requestedTempo).toBe(180);
+
+        // A second tempo change while still deferred keeps the latest requested value.
+        act(() => result.current.setBpm(200));
+        expect(result.current.bpm).toBe(200);
+        expect(scheduler().requestedTempo).toBe(200);
+        act(() => scheduler().onUpdate!(event(pattern('a'), { bpm: 120 })));
+        expect(result.current.bpm).toBe(200);
+        expect(scheduler().requestedTempo).toBe(200);
+
+        // Confirmation at the next bar line keeps the deferred BPM consistent.
+        act(() => scheduler().onUpdate!(event(pattern('a'), { bpm: 200 })));
+        expect(result.current.bpm).toBe(200);
+        expect(scheduler().requestedTempo).toBe(200);
+
+        // Once the engine changes tempo on its own (e.g. trainer or pattern switch), UI follows it.
+        scheduler().requestedTempo = 130;
+        act(() => scheduler().onUpdate!(event(pattern('a'), { bpm: 130 })));
+        expect(result.current.bpm).toBe(130);
+    });
+
+    it('falls back to event.bpm when a scheduler mock omits getRequestedTempo', async () => {
+        const { result, scheduler } = setupStateful();
+        await act(async () => { await result.current.engine.start(); });
+        Reflect.deleteProperty(scheduler(), 'getRequestedTempo');
+        act(() => scheduler().onUpdate!(event(pattern('a'), { bpm: 135 })));
+        expect(result.current.bpm).toBe(135);
     });
 
     it('applies a still-queued pattern when stopped before the bar line', async () => {

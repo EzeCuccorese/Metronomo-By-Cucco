@@ -472,6 +472,11 @@ class Scheduler {
         return this.tempo;
     }
 
+    /** Last tempo requested by the user, including a deferred change awaiting the next bar line. */
+    public getRequestedTempo(): number {
+        return this.pendingTempo ?? this.tempo;
+    }
+
     /** Resolves when the instrument samples are decoded (or failed and will use synthesis). */
     public whenReady(): Promise<void> {
         return this.synthesizer.loadPromise ?? Promise.resolve();
@@ -497,18 +502,31 @@ class Scheduler {
         const ratio = this.tempo / bpm;
         this.tempo = bpm;
 
-        // Keep pending visual events consistent with the new tempo.
-        this.visualQueue.forEach(event => {
-            event.bpm = bpm;
-        });
+        const now = this.audioContext.currentTime;
+        const anchoredToFutureBar = this.isPlaying && this.currentStepIndex > 0 && now < this.currentBarStartTime;
+
+        // Keep pending visual events consistent with the new tempo without mutating prior-bar events.
+        this.updateVisualQueueTempo(bpm, anchoredToFutureBar);
 
         if (this.isPlaying) {
-            // Rescale the wait for the next step so the change is felt immediately.
-            const now = this.audioContext.currentTime;
-            const timeToNext = this.nextNoteTime - now;
-            if (timeToNext > 0 && timeToNext < 1.0) {
-                this.nextNoteTime = now + (timeToNext * ratio);
+            this.rescaleNextNoteTime(ratio, now, anchoredToFutureBar);
+        }
+    }
+
+    private updateVisualQueueTempo(bpm: number, anchoredToFutureBar: boolean) {
+        this.visualQueue.forEach(event => {
+            if (!anchoredToFutureBar || event.time >= this.currentBarStartTime) {
+                event.bpm = bpm;
             }
+        });
+    }
+
+    private rescaleNextNoteTime(ratio: number, now: number, anchoredToFutureBar: boolean) {
+        // Anchor to the upcoming bar line when step zero is already queued so phase stays intact.
+        const anchor = anchoredToFutureBar ? this.currentBarStartTime : now;
+        const timeToNext = this.nextNoteTime - anchor;
+        if (timeToNext > 0 && (anchoredToFutureBar || timeToNext < 1.0)) {
+            this.nextNoteTime = anchor + (timeToNext * ratio);
         }
     }
 

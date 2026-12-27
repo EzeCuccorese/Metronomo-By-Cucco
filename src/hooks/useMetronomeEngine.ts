@@ -144,9 +144,10 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
                     setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
                 }
             }
-            if (event.bpm !== lastEngineBpmRef.current) {
-                lastEngineBpmRef.current = event.bpm;
-                if (event.bpm !== bpmRef.current) callbacksRef.current.onBpmChange(event.bpm);
+            const requestedBpm = (scheduler as Scheduler & { getRequestedTempo?: () => number }).getRequestedTempo?.() ?? event.bpm;
+            if (requestedBpm !== lastEngineBpmRef.current) {
+                lastEngineBpmRef.current = requestedBpm;
+                if (requestedBpm !== bpmRef.current) callbacksRef.current.onBpmChange(requestedBpm);
             }
         });
         scheduler.setOnStopped(() => {

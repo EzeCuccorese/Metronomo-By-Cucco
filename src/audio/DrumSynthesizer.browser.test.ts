@@ -436,5 +436,41 @@ describe('DrumSynthesizer (real Web Audio, offline render)', () => {
             console.log(`[cut 6B cancel-on-silence] restartedHit=${restartedHit.toFixed(4)}`);
             expect(restartedHit).toBeGreaterThan(0.1);
         });
+
+        it('plays the first attack after a cut at 130 BPM when step-accumulated time drifts slightly below cut.endTime', async () => {
+            const beatDuration = 60 / 130;
+            const barDuration = beatDuration * 4;
+            const stepDuration = barDuration / 16;
+            const barStart = 0.05 + 3 * barDuration;
+            const cutStart = barStart + 3 * beatDuration;
+            const cutEnd = barStart + barDuration;
+
+            let nextBarAttack = barStart;
+            for (let i = 0; i < 16; i++) nextBarAttack += stepDuration;
+
+            const renderCase = async (withCut: boolean, scheduleBeforeVoice: boolean) => {
+                const { ctx, synth } = await createCutSynth(cutEnd + 0.3, true);
+                synth.setChannelMute('click', true);
+                if (withCut && scheduleBeforeVoice) {
+                    synth.schedulePercussionCut(cutStart, cutEnd);
+                }
+                synth.play('kick', nextBarAttack, 1.0);
+                if (withCut && !scheduleBeforeVoice) {
+                    synth.schedulePercussionCut(cutStart, cutEnd);
+                }
+                const audio = await render(ctx);
+                synth.dispose();
+                return audio.peak(cutEnd, cutEnd + 0.2);
+            };
+
+            const baseline = await renderCase(false, false);
+            const cutBefore = await renderCase(true, true);
+            const cutAfter = await renderCase(true, false);
+
+            console.log(`[cut 6B 130bpm] drift=${(nextBarAttack - cutEnd).toExponential(3)} baseline=${baseline.toFixed(4)} cutBefore=${cutBefore.toFixed(4)} cutAfter=${cutAfter.toFixed(4)}`);
+            expect(baseline).toBeGreaterThan(0.1);
+            expect(cutBefore).toBeCloseTo(baseline, 2);
+            expect(cutAfter).toBeCloseTo(baseline, 2);
+        });
     });
 });

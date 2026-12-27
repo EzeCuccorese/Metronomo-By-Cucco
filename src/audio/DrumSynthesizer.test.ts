@@ -538,4 +538,33 @@ describe('DrumSynthesizer', () => {
         expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, mockAudioContext.currentTime);
         expect((synth as any).scheduledCuts).toHaveLength(0);
     });
+
+    it('does not gate the first attack of the next bar when float64 rounding puts it slightly before cut.endTime (130 BPM)', () => {
+        loadAllSamples();
+        const barDuration = (60 / 130) * 4;
+        const stepDuration = barDuration / 16;
+        const barStart = 0.05 + 3 * barDuration;
+        const cutStart = barStart + 3 * (60 / 130);
+        const cutEnd = barStart + barDuration;
+
+        // Accumulated 16 steps reproduce the exact Scheduler rounding drift at 130 BPM
+        let nextBarAttack = barStart;
+        for (let i = 0; i < 16; i++) nextBarAttack += stepDuration;
+
+        // Branch 1: voice scheduled BEFORE schedulePercussionCut
+        synth.play('kick', nextBarAttack, 1.0);
+        const beforeEntry = [...(synth as any).percussionVoices][0];
+        synth.schedulePercussionCut(cutStart, cutEnd);
+        expect(beforeEntry.gates[0].gain.setValueAtTime).not.toHaveBeenCalledWith(0, expect.any(Number));
+
+        // Branch 2: voice scheduled AFTER schedulePercussionCut
+        synth.play('kick', nextBarAttack, 1.0);
+        const afterEntry = [...(synth as any).percussionVoices][1];
+        expect(afterEntry.gates[0].gain.setValueAtTime).not.toHaveBeenCalledWith(0, expect.any(Number));
+
+        // A real in-cut voice (well before cutEnd - epsilon) IS still gated
+        synth.play('snare', cutEnd - 0.01, 1.0);
+        const inCutEntry = [...(synth as any).percussionVoices][2];
+        expect(inCutEntry.gates[0].gain.setValueAtTime).toHaveBeenCalledWith(0, cutEnd - 0.01);
+    });
 });

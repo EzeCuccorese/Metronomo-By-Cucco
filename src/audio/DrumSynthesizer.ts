@@ -15,9 +15,16 @@ import {
 import type { VoiceHost } from './voices';
 
 const PERCUSSION_CUT_FADE_SECONDS = 0.012;
+// Absorbs float64 rounding between bar-end and step-accumulated attack times (e.g. 7.1e-15s at
+// 130 BPM) while staying ~20x smaller than a single 48 kHz sample so in-cut tails never reopen.
+const CUT_END_EPSILON_SECONDS = 1e-6;
 const PERCUSSION_CHANNELS: ReadonlySet<ChannelId> = new Set([
     'bombo', 'clave', 'shaker', 'kick', 'snare', 'hihat',
 ]);
+
+function isBeforeCutEnd(time: number, endTime: number): boolean {
+    return time < endTime - CUT_END_EPSILON_SECONDS;
+}
 
 /**
  * Synthesizes drum sounds using oscillators and noise buffers.
@@ -228,7 +235,7 @@ class DrumSynthesizer {
         gain.setValueAtTime(1.0, endTime);
 
         this.percussionVoices.forEach(entry => {
-            if (entry.startTime >= endTime) return;
+            if (!isBeforeCutEnd(entry.startTime, endTime)) return;
             this.gateVoiceAt(entry.gates, Math.max(fadeEnd, entry.startTime));
         });
     }
@@ -297,7 +304,7 @@ class DrumSynthesizer {
         const now = this.context.currentTime;
         this.scheduledCuts = this.scheduledCuts.filter(cut => cut.endTime > now);
         this.scheduledCuts.forEach(cut => {
-            if (time < cut.endTime) {
+            if (isBeforeCutEnd(time, cut.endTime)) {
                 this.gateVoiceAt(gates, Math.max(cut.fadeEnd, time));
             }
         });

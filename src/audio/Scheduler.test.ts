@@ -2034,9 +2034,13 @@ describe('Scheduler', () => {
             scheduler.start();
             run(scheduler, 6.4); // bar 3 cut active
             scheduler.setTempo(240);
+            expect(scheduler.getTempo()).toBe(120);
+            expect(scheduler.getRequestedTempo()).toBe(240);
             scheduler.setTempo(180);
+            expect(scheduler.getRequestedTempo()).toBe(180);
             run(scheduler, 2.0);
             expect(scheduler.getTempo()).toBe(180);
+            expect(scheduler.getRequestedTempo()).toBe(180);
             scheduler.stop();
 
             // Reverting back to original BPM during a cut bar cancels the deferred change.
@@ -2047,6 +2051,7 @@ describe('Scheduler', () => {
             run(scheduler, 6.4);
             scheduler.setTempo(240);
             scheduler.setTempo(120);
+            expect(scheduler.getRequestedTempo()).toBe(120);
             run(scheduler, 2.2);
             expect(scheduler.getTempo()).toBe(120);
 
@@ -2056,8 +2061,62 @@ describe('Scheduler', () => {
             scheduler.start();
             run(scheduler, 6.4);
             scheduler.setTempo(200);
+            expect(scheduler.getRequestedTempo()).toBe(200);
             scheduler.stop();
             expect(scheduler.getTempo()).toBe(200);
+            expect(scheduler.getRequestedTempo()).toBe(200);
+        });
+
+        it('anchors tempo changes to the future bar line when next bar step 0 is already scheduled (2.05 then 2.30)', () => {
+            const runAnchored = (requests: number[], expectedBeat2: number) => {
+                drum.play.mockClear();
+                drum.schedulePercussionCut.mockClear();
+                ctx.currentTime = 0;
+                const events: PlaybackEvent[] = [];
+                const local = new Scheduler();
+                local.setOnPlaybackUpdate(e => events.push(e));
+                local.setPattern(makePattern({
+                    subdivision: 16,
+                    steps: Array.from({ length: 16 }, (_, i) => ({
+                        step: i + 1,
+                        instrument: 'kick',
+                        velocity: 0.8,
+                    })),
+                }));
+                local.setTempo(120);
+                local.setPerformance({
+                    ...DEFAULT_PERFORMANCE,
+                    cues: { intro: false, breakEvery: 4, ending: false },
+                });
+                local.start();
+                // Advance to 8.00 s: bar 3 cut (7.55..8.05 s) is still audible, while bar 4 step 0
+                // (8.05 s) has already been scheduled in the future lookahead.
+                run(local, 8.0);
+                expect(playsOf('click').some(c => Math.abs(c.time - 8.05) < 1e-6)).toBe(true);
+
+                requests.forEach(bpm => local.setTempo(bpm));
+                run(local, 1.5);
+                local.stop();
+                local.dispose();
+
+                const bar4Clicks = playsOf('click').filter(c => c.time >= 8.05 - 1e-6);
+                expect(bar4Clicks[0].time).toBeCloseTo(8.05, 6);
+                expect(bar4Clicks[1].time).toBeCloseTo(expectedBeat2, 6);
+
+                const bar3LastVisual = events.filter(e => e.totalBars === 3).at(-1);
+                const bar4FirstVisual = events.find(e => e.totalBars === 4);
+                expect(bar3LastVisual?.bpm).toBe(120);
+                expect(bar4FirstVisual?.bpm).toBe(requests[requests.length - 1]);
+            };
+
+            // Single acceleration: 8.05 + 0.25 = 8.30 s (not 8.275 s).
+            runAnchored([240], 8.3);
+            // Multiple changes before bar 4 sounds: 120 -> 240 -> 180 (8.05 + 60/180).
+            runAnchored([240, 180], 8.05 + 60 / 180);
+            // Reverting back to original BPM: 120 -> 240 -> 120 (8.05 + 0.50 = 8.55 s).
+            runAnchored([240, 120], 8.55);
+            // Deceleration: 120 -> 60 (8.05 + 1.00 = 9.05 s).
+            runAnchored([60], 9.05);
         });
 
         it('keeps immediate tempo changes on non-cut bars and lets deferred BPM override trainer at the bar line', () => {
