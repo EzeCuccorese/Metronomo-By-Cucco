@@ -247,6 +247,21 @@ class DrumSynthesizer {
     }
 
     /**
+     * Cancels scheduled drum/click voices starting at or after `fromTime`.
+     * Earlier sounding voices and preview voices before `fromTime` are untouched.
+     */
+    public cancelFrom(fromTime: number): void {
+        if (!Number.isFinite(fromTime)) return;
+        const now = this.context.currentTime;
+        this.voices.cancelFrom(fromTime, now);
+        for (const entry of Array.from(this.percussionVoices)) {
+            if (entry.startTime < fromTime - 1e-6) continue;
+            this.percussionVoices.delete(entry);
+            entry.gates.forEach(gate => this.releaseGain(gate));
+        }
+    }
+
+    /**
      * Cuts every scheduled or ringing voice with a short fade (no clicks), then restores the transport.
      * (ES) Corta todas las voces agendadas o sonando con un fade corto.
      */
@@ -293,7 +308,7 @@ class DrumSynthesizer {
 
     private startVoice(node: AudioScheduledSourceNode, time: number, isPercussion: boolean = true) {
         node.start(time);
-        this.voices.add(node);
+        this.voices.add(node, time);
         if (!isPercussion) return;
 
         const gates = this.pendingGateGains;
@@ -310,7 +325,7 @@ class DrumSynthesizer {
         });
 
         node.addEventListener('ended', () => {
-            this.percussionVoices.delete(entry);
+            if (!this.percussionVoices.delete(entry)) return;
             gates.forEach(gate => this.releaseGain(gate));
         }, { once: true });
     }

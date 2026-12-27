@@ -12,6 +12,7 @@ const drum = {
     play: vi.fn(),
     playPreview: vi.fn(),
     schedulePercussionCut: vi.fn(),
+    cancelFrom: vi.fn(),
     silence: vi.fn(),
     dispose: vi.fn(),
     getChannelNode: vi.fn(() => ({})),
@@ -2097,7 +2098,10 @@ describe('Scheduler', () => {
                 run(local, 8.0);
                 expect(playsOf('click').some(c => Math.abs(c.time - 8.05) < 1e-6)).toBe(true);
 
-                requests.forEach(bpm => local.setTempo(bpm));
+                requests.forEach(bpm => {
+                    drum.play.mockClear();
+                    local.setTempo(bpm);
+                });
                 run(local, 1.5);
                 local.stop();
                 local.dispose();
@@ -2155,6 +2159,7 @@ describe('Scheduler', () => {
                 poly.cancelFrom.mockClear();
 
                 requests.forEach(bpm => local.setTempo(bpm));
+                expect(drum.cancelFrom).toHaveBeenLastCalledWith(8.05);
                 expect(bass.cancelFrom).toHaveBeenCalledTimes(requests.length);
                 expect(bass.cancelFrom).toHaveBeenLastCalledWith(8.05);
                 expect(piano.cancelFrom).toHaveBeenLastCalledWith(8.05, ['harmony']);

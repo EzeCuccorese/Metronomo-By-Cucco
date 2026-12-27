@@ -31,6 +31,9 @@ vi.mock('./DrumSynthesizer', () => ({
             onDrumHit?.(instrument, time, velocity);
         }
         silence() {}
+        cancelFrom(fromTime: number) {
+            clicks = clicks.filter(c => c.time < fromTime - 1e-6);
+        }
         dispose() {}
         getChannelNode() { return {}; }
         setChannelVolume() {}
@@ -46,6 +49,9 @@ vi.mock('./PolyphonicSynth', () => ({
         playChord() {}
         playNote() {}
         silence() {}
+        cancelFrom(fromTime: number) {
+            clicks = clicks.filter(c => c.time < fromTime - 1e-6);
+        }
         dispose() {}
         connect() {}
         setVolume() {}
@@ -57,6 +63,9 @@ vi.mock('./BassVoice', () => ({
         playNote() {}
         setVolume() {}
         silence() {}
+        cancelFrom(fromTime: number) {
+            clicks = clicks.filter(c => c.time < fromTime - 1e-6);
+        }
         dispose() {}
     },
 }));
@@ -72,6 +81,9 @@ vi.mock('./piano/PianoSampler', () => ({
         noteOff() {}
         play() {}
         silence() {}
+        cancelFrom(fromTime: number) {
+            clicks = clicks.filter(c => c.time < fromTime - 1e-6);
+        }
         dispose() {}
     },
 }));
