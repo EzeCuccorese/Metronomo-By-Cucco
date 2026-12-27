@@ -2,7 +2,7 @@
 
 ## Plan activo
 
-[Cucco · Estudio de práctica musical](practice-studio.plan.md) — Fases 0 a 5 integradas en main. Fase 6A verificada en local. Siguiente etapa, interpretación reproducible. Las fases 7 a 12 tienen criterios de salida y quedan pendientes las pruebas físicas.
+[Cucco · Estudio de práctica musical](practice-studio.plan.md) — Fases 0 a 5 integradas en `main`. Fase 6A integrada en `main` (PR #104). Fase 6B en revisión (PR #105), con verificación local y pendientes de revisión independiente, CI, equipos reales, timbres y agrupaciones irregulares. Las fases 7 a 12 conservan sus criterios de salida.
 
 ## Archivo histórico
 

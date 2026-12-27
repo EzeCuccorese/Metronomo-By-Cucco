@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fase 6 en desarrollo · 27 de diciembre de 2026**
+**Plan activo · Fase 6A integrada (PR #104) · Fase 6B en revisión (PR #105) · 27 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -156,7 +156,7 @@ Se conservan la sala, las cuatro pestañas, las imágenes y el acceso directo al
 
 ## Fase 6 — Motor musical
 
-### 6A · Tiempo, sonido y compatibilidad
+### 6A · Tiempo, sonido y compatibilidad · Integrada en `main` (PR #104)
 
 - Calcular los ataques respecto del inicio del compás. Cada acorde conserva la posición y duración en pulsos. Recortar el patrón en los límites del acorde. Probar zamba en 3/4 con 2+1 y 1+2, bossa en 4/4 con 2+2, acordes de varios compases y cambios de métrica. En compases sin arreglo compatible ofrecer un acompañamiento neutro.
 - Dar al bajo una voz sintetizada y un canal propio con volumen, panorama, silencio, solo y medidor. Migrar mezclas, ejercicios y copias de nueve canales antes de validar o comparar versiones. Respetar los ajustes del antiguo canal que hacía de bajo y mantener el teclado independiente.
@@ -169,9 +169,16 @@ Las mezclas estéreo de zamba y bossa se escucharon desde capturas de la app a 4
 
 La compilación de producción y los controles estáticos pasaron. Vitest aprobó 820 pruebas. Playwright aprobó 228 y omitió 50 en macOS. La revisión independiente cerró los cinco fallos iniciales y detectó dos adicionales de sincronización. Las pruebas de regresión y la repetición de la sonda del motor comprobaron las últimas dos correcciones.
 
-### 6B · Interpretación y pruebas
+### 6B · Interpretación y pruebas · En revisión (PR #105)
 
 Introducir variaciones reproducibles con semilla, densidad y articulación, con controles opcionales. Separar el azar de la interpretación del que decide los silencios de estudio. El clic mantiene su instante exacto. Validar con repeticiones idénticas, cambios de tempo y pruebas largas sin deriva. Sumar cortes, entradas, finales y variaciones por vuelta. Para ampliar timbres de bajo, piano y guitarra se requieren muestras con procedencia y permisos verificables o síntesis propia. Medir el peso y la memoria antes de incluirlas en la caché sin conexión.
+
+**Resumen local de 6B · 27 de diciembre de 2026.** Se incorporaron ajustes opcionales de interpretación reproducible (semilla, humanización, densidad, articulación y variación) y fraseo (`intro`, cortes cada 4 u 8 compases y final), conservando el clic exacto y el comportamiento por defecto. En `PolyphonicSynth`, el recorte usa la duración original para los offsets y `effectiveDuration` para cortar colas sin comprimir los ataques en `quarters`, `offbeats`, `arpeggio_8`, `zamba_base` y `pad`.
+
+- **Decisiones de comportamiento.** El cambio de tempo se difiere al final del compás únicamente cuando ese compás tiene un corte o un final ya programado. Sin corte ni final, el tempo cambia de inmediato. Un pedido de cierre tardío, cuando el último compás ya está programado, completa el compás entero sin aplicar un final parcial.
+- **Verificación local.** Vitest aprobó **921 pruebas en 80 archivos** con **86,28 % de cobertura de líneas** y Playwright aprobó **228 pruebas** y omitió **50 en macOS**, además de compilación de producción, lint y controles de diseño en verde. Las pruebas del repositorio (`PolyphonicSynth.test.ts`, `bandGrid.test.ts`, `pianoAccompaniment.test.ts`, `performanceSettings.test.ts`, `arrangementCues.test.ts`, `Scheduler.test.ts` y `useExercises.test.ts`) cubren interpretación por compás, cortes y finales sin comprimir el ritmo, reloj simulado de 31 minutos, control de transición y compatibilidad de ejercicios con y sin `cues` por defecto.
+- **Comprobación en navegadores.** En Chromium y WebKit se verificó que los ataques de negras, contratiempos, arpegio, base de zamba y colchón sostienen su posición sobre el pulso antes de un corte y en un final, que un cierre temprano corta a la vez percusión, bajo y piano mientras uno tardío cierra el compás completo, y que los cambios a 60 y 240 BPM esperan al cierre solo cuando hay un corte o final programado. También se escuchó la captura de Patio con entrada y corte y se revisaron vista y accesibilidad (`axe`) en 320, 390, 844 y 1440 px.
+- **Pendientes.** Verificación final independiente, CI del PR #105, pruebas en equipos reales (altavoz, Bluetooth, bloqueo y MIDI físico), nuevos timbres verificables de bajo/piano/guitarra y agrupaciones irregulares.
 
 **Salida.** Comparar la misma progresión con distintas divisiones del compás. Deben coincidir los ataques rítmicos previstos. Escuchar pistas y mezcla estéreo y comprobar que un respaldo anterior se puede importar dos veces sin pérdidas ni duplicados.
 
