@@ -30,11 +30,35 @@ const poly = {
     connect: vi.fn(),
     setVolume: vi.fn(),
 };
-// Each Scheduler builds the harmony synth first, then the piano's fallback voice.
-const pianoFallback = { ...poly, playNote: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn() };
+// Each Scheduler builds: harmony synth, live/melody piano fallback, harmony piano fallback.
+const pianoFallback = { ...poly, playNote: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
+const harmonyFallback = { ...poly, playNote: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
 let polyInstances = 0;
 vi.mock('./PolyphonicSynth', () => ({
-    PolyphonicSynth: class { constructor() { return polyInstances++ % 2 === 0 ? poly : pianoFallback; } }
+    PolyphonicSynth: class {
+        constructor() {
+            const slot = polyInstances++ % 3;
+            if (slot === 0) return poly;
+            if (slot === 1) return pianoFallback;
+            return harmonyFallback;
+        }
+    }
+}));
+
+const bass = {
+    playNote: vi.fn(),
+    setVolume: vi.fn(),
+    silence: vi.fn(),
+    dispose: vi.fn(),
+};
+const bassCtor = vi.fn();
+vi.mock('./BassVoice', () => ({
+    BassVoice: class {
+        constructor(context: unknown, destination: unknown) {
+            bassCtor(context, destination);
+            return bass;
+        }
+    }
 }));
 
 let nextVoice = 1;
@@ -50,7 +74,7 @@ const piano = {
     silence: vi.fn(),
     dispose: vi.fn(),
 };
-let pianoFallbackVoice: ((midi: number, time: number, velocity: number, duration: number) => void) | null = null;
+let pianoFallbackVoice: ((midi: number, time: number, velocity: number, duration: number, bus?: string) => void) | null = null;
 vi.mock('./piano/PianoSampler', () => ({
     PianoSampler: class {
         constructor(_ctx: unknown, fallback: typeof pianoFallbackVoice) {
@@ -881,10 +905,338 @@ describe('Scheduler', () => {
             expect(pianoFallback.silence).toHaveBeenCalled();
         });
 
-        it('dispose() releases the piano too', () => {
+        it('dispose() stops playback, blocks restarts, and releases voices once', () => {
+            scheduler.start();
+            expect(scheduler.getIsPlaying()).toBe(true);
+
             scheduler.dispose();
-            expect(piano.dispose).toHaveBeenCalled();
-            expect(pianoFallback.dispose).toHaveBeenCalled();
+            expect(scheduler.getIsPlaying()).toBe(false);
+            scheduler.start();
+            expect(scheduler.getIsPlaying()).toBe(false);
+
+            // Second dispose is a no-op.
+            scheduler.dispose();
+            expect(piano.dispose).toHaveBeenCalledTimes(1);
+            expect(pianoFallback.dispose).toHaveBeenCalledTimes(1);
+            expect(harmonyFallback.dispose).toHaveBeenCalledTimes(1);
+            expect(bass.dispose).toHaveBeenCalledTimes(1);
+        });
+
+        it('connects band bassLine to BassVoice on the bass channel and forwards volume/stop', () => {
+            expect(drum.getChannelNode).toHaveBeenCalledWith('bass');
+            expect(bassCtor).toHaveBeenCalledWith(ctx, drum.getChannelNode.mock.results.at(-1)!.value);
+
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setHarmonyVolume(0.5);
+            expect(bass.setVolume).toHaveBeenCalledWith(Math.pow(0.5, 0.35));
+
+            scheduler.setPattern(makePattern({ timeSignature: [3, 4], subdivision: 12, steps: [] }));
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['C4', 'E4', 'G4'], ['G3', 'B3', 'D4']], { segments: 3, indices: [0, 0, 1] });
+            scheduler.setTempo(120); // 0.5 s per beat, 1.5 s per bar
+            scheduler.start();
+            run(scheduler, 1.45);
+
+            // Bass attacks stay locked to beats 0, 1, 2 across the 2+1 split.
+            const bassTimes = bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - T0) * 1000) / 1000);
+            expect(bassTimes).toEqual([0, 0.5, 1]);
+            // Beat 2 (G3 = 43) plays the fifth role (D2 = 38) instead of restarting on root.
+            expect(bass.playNote.mock.calls.map(c => c[0])).toEqual([36, 36, 38]);
+            expect(poly.playNote).not.toHaveBeenCalled();
+
+            const pianoTimes = Array.from(new Set(piano.play.mock.calls.map(c => Math.round(((c[1] as number) - T0) * 1000) / 1000)));
+            expect(pianoTimes).toEqual([0, 0.75, 1.25]);
+
+            scheduler.stop();
+            expect(bass.silence).toHaveBeenCalled();
+        });
+
+        it('keeps band_zamba 1+2 and band_bossa 2+2 aligned with the bar across chord changes and loop wrap', () => {
+            // 1 + 2 in 3/4 at 120 BPM (0.5 s/beat, 1.5 s/bar), across 2 bars (loop wrap)
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(makePattern({ timeSignature: [3, 4], subdivision: 12, steps: [] }));
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['G3', 'B3', 'D4'], ['G3', 'B3', 'D4']], { segments: 3, indices: [0, 1, 1] });
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 2.85);
+
+            expect(bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - T0) * 1000) / 1000))
+                .toEqual([0, 0.5, 1, 1.5, 2, 2.5]);
+            expect(Array.from(new Set(piano.play.mock.calls.map(c => Math.round(((c[1] as number) - T0) * 1000) / 1000))))
+                .toEqual([0, 0.75, 1.25, 1.5, 2.25, 2.75]);
+            scheduler.stop();
+
+            // 2 + 2 in 4/4 at 120 BPM (0.5 s/beat, 2.0 s/bar)
+            bass.playNote.mockClear();
+            piano.play.mockClear();
+            const bossaT0 = ctx.currentTime + 0.05;
+            scheduler.setAccompanimentStyle('band_bossa');
+            scheduler.setPattern(makePattern({ timeSignature: [4, 4], subdivision: 16, steps: [] }));
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['G3', 'B3', 'D4']]);
+            scheduler.start();
+            run(scheduler, 1.85);
+
+            expect(bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - bossaT0) * 1000) / 1000))
+                .toEqual([0, 0.75, 1, 1.75]);
+            expect(Array.from(new Set(piano.play.mock.calls.map(c => Math.round(((c[1] as number) - bossaT0) * 1000) / 1000))))
+                .toEqual([0, 0.75, 1.25, 1.5]);
+        });
+
+        it('falls back to neutral beat grid in Scheduler when band style meter mismatches, and passes real bar offsets across bar boundaries', () => {
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(makePattern({ timeSignature: [4, 4], subdivision: 16, steps: [] }));
+            // Chord 0 lasts 3 beats in bar 1; chord 1 lasts beat 4 of bar 1 + beats 1-2 of bar 2.
+            scheduler.setHarmonyProgression(
+                [['C4'], ['C4'], ['C4'], ['G3'], ['G3'], ['G3']],
+                { segments: 4, indices: [0, 0, 0, 1, 1, 1] },
+            );
+            scheduler.setTempo(120); // 0.5 s/beat
+            scheduler.start();
+            run(scheduler, 2.85);
+
+            // Neutral pattern plays every beat: 0, 0.5, 1, 1.5, 2, 2.5
+            expect(bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - T0) * 1000) / 1000))
+                .toEqual([0, 0.5, 1, 1.5, 2, 2.5]);
+        });
+
+        it('rebuilds the harmony grid synchronously on queued meter change without double-scheduling or resetting chord continuity', () => {
+            const zamba = makePattern({ id: 'zamba', timeSignature: [3, 4], subdivision: 12, steps: [] });
+            const bossa = makePattern({ id: 'bossa', timeSignature: [4, 4], subdivision: 16, steps: [], recommendedTempo: 120 });
+            const sequence = [
+                { degree: 'I', notes: ['C4', 'E4', 'G4'], durationUnits: 2 },
+                { degree: 'V', notes: ['G3', 'B3', 'D4'], durationUnits: 2 },
+            ];
+
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(zamba);
+            scheduler.setHarmonySequence(sequence);
+            scheduler.setTempo(120);
+            scheduler.start();
+
+            // Play bar 1 of zamba (1.5 s, chord I = C4).
+            run(scheduler, 0.7);
+            scheduler.setPattern(bossa); // queued for the next bar line (1.55 s)
+            run(scheduler, 1.8); // enters bar 2 (4/4) before any React effect could run
+
+            // No duplicate timestamps on bass: every attack has a unique time.
+            const bassTimes = bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - T0) * 1000) / 1000);
+            expect(new Set(bassTimes).size).toBe(bassTimes.length);
+
+            // Bar 2 starts at 1.5 s on chord V (G3 -> bass 43) under the new 4/4 grid (no jump back to I).
+            const bar2Bass = bass.playNote.mock.calls.filter(c => (c[2] as number) >= T0 + 1.49);
+            expect(bar2Bass.length).toBeGreaterThan(0);
+            expect(bar2Bass[0][0]).toBe(43);
+
+            // Calling setHarmonySequence later with the same sequence (as React would) is a no-op.
+            const callsBefore = bass.playNote.mock.calls.length;
+            scheduler.setHarmonySequence(sequence);
+            expect(bass.playNote.mock.calls.length).toBe(callsBefore);
+        });
+
+        it('schedules harmony boundaries at exact theoretical times on non-divisible subdivisions (3/4 with 8 steps)', () => {
+            const zamba8 = makePattern({ id: 'zamba8', timeSignature: [3, 4], subdivision: 8, steps: [] });
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(zamba8);
+            scheduler.setHarmonyProgression(
+                [['C4', 'E4', 'G4'], ['C4', 'E4', 'G4'], ['G3', 'B3', 'D4']],
+                { segments: 3, indices: [0, 0, 1] },
+            );
+            scheduler.setTempo(120); // 1.5 s per bar, 0.5 s per beat
+            scheduler.start();
+            run(scheduler, 1.35);
+
+            // Theoretical times from bar start: bass at 0, 0.5, 1.0 (NOT quantized to step 6 = 1.125).
+            const bassTimes = bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - T0) * 1000) / 1000);
+            expect(bassTimes).toEqual([0, 0.5, 1]);
+
+            const pianoTimes = Array.from(new Set(piano.play.mock.calls.map(c => Math.round(((c[1] as number) - T0) * 1000) / 1000)));
+            expect(pianoTimes).toEqual([0, 0.75, 1.25]);
+        });
+
+        it('publishes visual chordIndex at the real slot boundary for non-divisible subdivisions (3/4, 8 steps)', () => {
+            const events: PlaybackEvent[] = [];
+            scheduler.setOnPlaybackUpdate(e => events.push(e));
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(makePattern({ id: 'zamba8-vis', timeSignature: [3, 4], subdivision: 8, steps: [] }));
+            scheduler.setHarmonyProgression(
+                [['C4', 'E4', 'G4'], ['C4', 'E4', 'G4'], ['G3', 'B3', 'D4']],
+                { segments: 3, indices: [0, 0, 1] },
+            );
+            scheduler.setTempo(120); // bar = 1.5 s, beat = 0.5 s, T0 = 0.05
+            scheduler.start();
+
+            // Step 5 starts at 0.9875 s, but slot 2 starts at 1.05 s.
+            // At 1.00 s the visual chord must still be slot 1 (chordIndex = 1), NOT slot 2.
+            run(scheduler, 1.00);
+            expect(events.at(-1)?.chordIndex).toBe(1);
+
+            // Once the clock crosses 1.05 s, visual chordIndex advances to 2.
+            run(scheduler, 0.10);
+            expect(events.at(-1)?.chordIndex).toBe(2);
+        });
+
+        it('publishes every visual chordIndex when multiple harmony slots fall inside one step (4/4, 2 steps, 4 segments)', () => {
+            const events: PlaybackEvent[] = [];
+            scheduler.setOnPlaybackUpdate(e => events.push(e));
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setPattern(makePattern({ id: 'dense-vis', timeSignature: [4, 4], subdivision: 2, steps: [] }));
+            scheduler.setHarmonyProgression(
+                [['C4'], ['D4'], ['E4'], ['F4']],
+                { segments: 4, indices: [0, 1, 2, 3] },
+            );
+            scheduler.setTempo(120); // bar = 2.0 s, beat = 0.5 s, T0 = 0.05
+            scheduler.start();
+
+            run(scheduler, 0.25); // before slot 1 (0.55 s)
+            expect(events.at(-1)?.chordIndex).toBe(0);
+            run(scheduler, 0.40); // at 0.65 s (after slot 1)
+            expect(events.at(-1)?.chordIndex).toBe(1);
+            run(scheduler, 0.50); // at 1.15 s (after slot 2 at 1.05 s)
+            expect(events.at(-1)?.chordIndex).toBe(2);
+            run(scheduler, 0.50); // at 1.65 s (after slot 3 at 1.55 s)
+            expect(events.at(-1)?.chordIndex).toBe(3);
+        });
+
+        it('finishCycle waits for the last attack on non-divisible subdivisions (3/4, 8 steps)', () => {
+            const stopped = vi.fn();
+            scheduler.setOnStopped(stopped);
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(makePattern({ id: 'zamba8-finish', timeSignature: [3, 4], subdivision: 8, steps: [] }));
+            scheduler.setHarmonyProgression(
+                [['C4', 'E4', 'G4'], ['C4', 'E4', 'G4'], ['G3', 'B3', 'D4']],
+                { segments: 3, indices: [0, 0, 1] },
+            );
+            scheduler.setTempo(120); // bar = 1.5 s, T0 = 0.05, bar end = 1.55
+            scheduler.start();
+
+            run(scheduler, 0.5);
+            scheduler.finishCycle();
+
+            // At 1.35 s (after step 6 at 1.175 s and piano upbeat at 1.30 s), it must still be playing.
+            run(scheduler, 0.85);
+            expect(stopped).not.toHaveBeenCalled();
+            expect(scheduler.getIsPlaying()).toBe(true);
+            const pianoTimes = Array.from(new Set(piano.play.mock.calls.map(c => Math.round(((c[1] as number) - T0) * 1000) / 1000)));
+            expect(pianoTimes).toEqual([0, 0.75, 1.25]);
+
+            // At 1.60 s (past bar end 1.55 s), it stops cleanly without attacking bar 2.
+            run(scheduler, 0.25);
+            expect(stopped).toHaveBeenCalledWith('cycle_finished');
+            expect(scheduler.getIsPlaying()).toBe(false);
+            expect(bass.playNote).toHaveBeenCalledTimes(3);
+        });
+
+        it('finishCycle closes at 1.55 s even when a meter change is queued on the exact end of the progression', () => {
+            const stopped = vi.fn();
+            scheduler.setOnStopped(stopped);
+            const zamba8 = makePattern({ id: 'zamba8-close', timeSignature: [3, 4], subdivision: 8, steps: [] });
+            const bossa = makePattern({ id: 'bossa-queued', timeSignature: [4, 4], subdivision: 16, steps: [], recommendedTempo: 120 });
+            const sequence = [{ degree: 'I', notes: ['C4', 'E4', 'G4'], durationUnits: 2 }];
+
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(zamba8);
+            scheduler.setHarmonySequence(sequence);
+            scheduler.setTempo(120); // bar = 1.5 s, T0 = 0.05, cycle end = 1.55
+            scheduler.start();
+
+            run(scheduler, 0.5);
+            scheduler.finishCycle();
+            scheduler.setPattern(bossa);
+
+            // At 1.605 s (past 1.55 s), playback must already be stopped with zero bossa bar-2 attacks.
+            run(scheduler, 1.105);
+            expect(stopped).toHaveBeenCalledTimes(1);
+            expect(stopped).toHaveBeenCalledWith('cycle_finished');
+            expect(scheduler.getIsPlaying()).toBe(false);
+            const bassTimes = bass.playNote.mock.calls.map(c => Math.round(((c[2] as number) - T0) * 1000) / 1000);
+            expect(bassTimes).toEqual([0, 0.5, 1]);
+        });
+
+        it('keeps future harmony slots inside a missed long step while still skipping overdue slots', () => {
+            const events: PlaybackEvent[] = [];
+            scheduler.setOnPlaybackUpdate(e => events.push(e));
+            const zamba2 = makePattern({ id: 'zamba2-stall', timeSignature: [3, 4], subdivision: 2, steps: [] });
+            const sequence = [
+                { degree: 'I', notes: ['C4', 'E4', 'G4'], durationUnits: 2, pulses: 2 },
+                { degree: 'V', notes: ['G3', 'B3', 'D4'], durationUnits: 2, pulses: 1 },
+            ];
+
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setPattern(zamba2);
+            scheduler.setHarmonySequence(sequence);
+            scheduler.setTempo(120); // bar = 1.5 s, step = 0.75 s, T0 = 0.05, slot 2 at 1.05
+            scheduler.start();
+
+            // Schedule step 0 (0.05 s -> bass 0.05 and 0.55).
+            (scheduler as unknown as { scheduler: () => void }).scheduler();
+            // Resume at 0.90 s: step 1 (0.80 s) is missed, but slot 2 (1.05 s) is still 150 ms in the future.
+            ctx.currentTime = 0.90;
+            (scheduler as unknown as { scheduler: () => void }).scheduler();
+
+            const bassTimes = bass.playNote.mock.calls.map(c => Math.round((c[2] as number) * 1000) / 1000);
+            expect(bassTimes).toEqual([0.05, 0.55, 1.05]);
+
+            // Visual event for the future slot (1.05 s) is preserved and fires when the clock passes 1.05 s.
+            run(scheduler, 0.20);
+            expect(events.at(-1)?.chordIndex).toBe(2);
+
+            // Negative control: if the clock jumps past 1.05 s + lateTolerance (e.g. 1.15 s), slot 2 is skipped.
+            const s2 = new Scheduler();
+            bass.playNote.mockClear();
+            s2.setAccompanimentStyle('band_zamba');
+            s2.setPattern(zamba2);
+            s2.setHarmonySequence(sequence);
+            s2.setTempo(120);
+            ctx.currentTime = 0;
+            s2.start();
+            (s2 as unknown as { scheduler: () => void }).scheduler();
+            ctx.currentTime = 1.15;
+            (s2 as unknown as { scheduler: () => void }).scheduler();
+            const overdueTimes = bass.playNote.mock.calls.map(c => Math.round((c[2] as number) * 1000) / 1000);
+            expect(overdueTimes).toEqual([0.05, 0.55]);
+            s2.dispose();
+        });
+
+        it('cancels active and pending bass, harmony piano, and harmony fallback when leaving a band style without cutting live piano or melody', () => {
+            scheduler.setAccompanimentStyle('band_bossa');
+            scheduler.setHarmonyVolume(0.5);
+            scheduler.setPattern(makePattern({ timeSignature: [4, 4], subdivision: 16, steps: [] }));
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4']]);
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 0.2);
+            expect(scheduler.getIsPlaying()).toBe(true);
+            expect(bass.playNote).toHaveBeenCalled();
+
+            // Verify fallback routing isolates harmony from live/melody.
+            pianoFallbackVoice!(60, 0.5, 0.7, 0.4, 'harmony');
+            pianoFallbackVoice!(64, 0.5, 0.7, 0.4, 'live');
+            pianoFallbackVoice!(67, 0.5, 0.7, 0.4, 'melody');
+            expect(harmonyFallback.playNote).toHaveBeenCalledWith('C4', 0.4, 0.5, 0.7);
+            expect(harmonyFallback.setVolume).toHaveBeenCalledWith(Math.pow(0.5, 0.35));
+            expect(pianoFallback.playNote).toHaveBeenCalledWith('E4', 0.4, 0.5, 0.7);
+            expect(pianoFallback.playNote).toHaveBeenCalledWith('G4', 0.4, 0.5, 0.7);
+
+            bass.silence.mockClear();
+            piano.silence.mockClear();
+            harmonyFallback.silence.mockClear();
+            pianoFallback.silence.mockClear();
+            poly.playChord.mockClear();
+            bass.playNote.mockClear();
+
+            scheduler.setAccompanimentStyle('pad');
+
+            // Transport stays running while only accompaniment voices are canceled.
+            expect(scheduler.getIsPlaying()).toBe(true);
+            expect(bass.silence).toHaveBeenCalledTimes(1);
+            expect(piano.silence).toHaveBeenCalledTimes(1);
+            expect(piano.silence).toHaveBeenCalledWith(['harmony']);
+            expect(harmonyFallback.silence).toHaveBeenCalledTimes(1);
+            expect(pianoFallback.silence).not.toHaveBeenCalled();
+
+            // Subsequent segments play on polySynth (not bass or piano).
+            run(scheduler, 1.0);
+            expect(poly.playChord).toHaveBeenCalled();
+            expect(bass.playNote).not.toHaveBeenCalled();
         });
 
         it('falls back to the synth voice with note names', () => {

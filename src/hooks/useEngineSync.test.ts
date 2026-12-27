@@ -58,6 +58,24 @@ describe('useHarmonySync', () => {
         renderHook(() => useHarmonySync(e));
         expect(e.setHarmonyProgression).toHaveBeenLastCalledWith([]);
     });
+
+    it('prefers setHarmonySequence when provided by the engine so meter changes rebuild inside Scheduler', () => {
+        const stored = [step('I', 2, ['C4', 'E4', 'G4']), step('V', 2, ['G3', 'B3', 'D4'])];
+        put('harmony.sequence', stored);
+        const e = { ...engine(), setHarmonySequence: vi.fn() };
+        const { result, rerender } = renderHook(
+            ({ meter }: { meter: [number, number] }) => useHarmonySync(e, meter),
+            { initialProps: { meter: [3, 4] as [number, number] } },
+        );
+        expect(result.current).toBe('C mayor · I–V');
+        expect(e.setHarmonySequence).toHaveBeenLastCalledWith(stored);
+        expect(e.setHarmonyProgression).not.toHaveBeenCalled();
+
+        rerender({ meter: [4, 4] });
+        expect(result.current).toBe('C mayor · I–V');
+        expect(e.setHarmonySequence).toHaveBeenLastCalledWith(stored);
+        expect(e.setHarmonyProgression).not.toHaveBeenCalled();
+    });
 });
 
 describe('usePianoSession', () => {

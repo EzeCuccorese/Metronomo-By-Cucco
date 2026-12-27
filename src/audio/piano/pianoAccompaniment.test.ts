@@ -65,4 +65,94 @@ describe('piano accompaniment', () => {
     it('ignores invalid chords', () => {
         expect(buildPianoSegment('piano', { chord: ['X9'], previous: [60], duration: 1, beats: 2, pulsesPerBeat: 2 })).toEqual({ notes: [], voicing: [60] });
     });
+
+    describe('band styles on bar grid', () => {
+        const pianoOffsets = (res: ReturnType<typeof buildPianoSegment>) =>
+            Array.from(new Set(res.notes.map(n => n.offset)));
+        const bassOffsets = (res: ReturnType<typeof buildPianoSegment>) =>
+            (res.bassLine ?? []).map(n => n.offset);
+
+        it('zamba 3/4: whole bar matches 2+1 and 1+2 splits with clipped durations', () => {
+            const whole = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            expect(bassOffsets(whole)).toEqual([0, 1, 2]);
+            expect(pianoOffsets(whole)).toEqual([0, 1.5, 2.5]);
+            expect(whole.bassLine!.map(n => n.midi)).toEqual([36, 36, 43]);
+
+            // 2 + 1
+            const s2a = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 2, beats: 2, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            const s1b = buildPianoSegment('band_zamba', {
+                chord: G, previous: s2a.voicing, duration: 1, beats: 1, barBeats: 3, barBeatOffset: 2, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            expect([...bassOffsets(s2a), ...bassOffsets(s1b).map(t => 2 + t)]).toEqual([0, 1, 2]);
+            expect([...pianoOffsets(s2a), ...pianoOffsets(s1b).map(t => 2 + t)]).toEqual([0, 1.5, 2.5]);
+            // Piano attack at beat 1.5 is clipped at beat 2.
+            expect(Math.max(...s2a.notes.map(n => n.offset + n.duration))).toBeCloseTo(2, 9);
+            // Bass on beat 3 (offset 2) keeps its bar role (fifth of G = D2 = 38).
+            expect(s1b.bassLine!.map(n => n.midi)).toEqual([38]);
+
+            // 1 + 2
+            const s1a = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 1, beats: 1, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            const s2b = buildPianoSegment('band_zamba', {
+                chord: G, previous: s1a.voicing, duration: 2, beats: 2, barBeats: 3, barBeatOffset: 1, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            expect([...bassOffsets(s1a), ...bassOffsets(s2b).map(t => 1 + t)]).toEqual([0, 1, 2]);
+            expect([...pianoOffsets(s1a), ...pianoOffsets(s2b).map(t => 1 + t)]).toEqual([0, 1.5, 2.5]);
+            expect(s1a.bassLine!.map(n => n.midi)).toEqual([36]);
+            expect(s2b.bassLine!.map(n => n.midi)).toEqual([43, 38]);
+        });
+
+        it('bossa 4/4: whole bar matches 2+2 split with clipped durations', () => {
+            const whole = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+            });
+            expect(bassOffsets(whole)).toEqual([0, 1.5, 2, 3.5]);
+            expect(pianoOffsets(whole)).toEqual([0, 1.5, 2.5, 3]);
+
+            const first = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 2, beats: 2, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+            });
+            const second = buildPianoSegment('band_bossa', {
+                chord: G, previous: first.voicing, duration: 2, beats: 2, barBeats: 4, barBeatOffset: 2, timeSignature: [4, 4], pulsesPerBeat: 2,
+            });
+            expect([...bassOffsets(first), ...bassOffsets(second).map(t => 2 + t)]).toEqual([0, 1.5, 2, 3.5]);
+            expect([...pianoOffsets(first), ...pianoOffsets(second).map(t => 2 + t)]).toEqual([0, 1.5, 2.5, 3]);
+            expect(Math.max(...first.notes.map(n => n.offset + n.duration))).toBeCloseTo(2, 9);
+            // Fifth of G (43 > 41 -> 38).
+            expect(second.bassLine!.map(n => n.midi)).toEqual([38, 38]);
+        });
+
+        it('supports multi-bar chords without stretching the pattern', () => {
+            const zamba2 = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 6, beats: 6, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            expect(bassOffsets(zamba2)).toEqual([0, 1, 2, 3, 4, 5]);
+            expect(pianoOffsets(zamba2)).toEqual([0, 1.5, 2.5, 3, 4.5, 5.5]);
+
+            const bossa2 = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 8, beats: 8, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+            });
+            expect(bassOffsets(bossa2)).toEqual([0, 1.5, 2, 3.5, 4, 5.5, 6, 7.5]);
+            expect(pianoOffsets(bossa2)).toEqual([0, 1.5, 2.5, 3, 4, 5.5, 6.5, 7]);
+        });
+
+        it('uses a neutral per-beat pattern for incompatible meters', () => {
+            const zambaIn44 = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+            });
+            expect(bassOffsets(zambaIn44)).toEqual([0, 1, 2, 3]);
+            expect(pianoOffsets(zambaIn44)).toEqual([0, 1, 2, 3]);
+
+            const bossaIn34 = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            expect(bassOffsets(bossaIn34)).toEqual([0, 1, 2]);
+            expect(pianoOffsets(bossaIn34)).toEqual([0, 1, 2]);
+        });
+    });
 });

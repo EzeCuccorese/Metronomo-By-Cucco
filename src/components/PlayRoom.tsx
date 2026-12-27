@@ -62,10 +62,6 @@ function roomTitle({ title, library }: Props) {
     return title ?? library.active?.title ?? 'Práctica libre';
 }
 
-function channelName(channel: MixerApi['visibleChannels'][number]) {
-    return channel.name === 'BAJO' ? 'Bajo' : CHANNEL_LABELS[channel.id];
-}
-
 export function PlayRoom(p: Props) {
     const { library, pattern, mixer, playing, locked, edit } = p;
     const last = library.last;
@@ -107,7 +103,7 @@ export function PlayRoom(p: Props) {
                     <div className="desk-row"><b>Mezcla</b><button onClick={() => edit('mezcla')}>Ajustar</button></div>
                     <div>{mixer.visibleChannels.map(channel =>
                         <button key={channel.id} onClick={() => mixer.toggleMute(channel.id)} aria-pressed={channel.isMuted}
-                            aria-label={`Silenciar ${channelName(channel)}`}>{channelName(channel)}</button>)}</div>
+                            aria-label={`Silenciar ${CHANNEL_LABELS[channel.id]}`}>{CHANNEL_LABELS[channel.id]}</button>)}</div>
                 </section>
             </div>
         </div>

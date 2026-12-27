@@ -6,6 +6,8 @@
  */
 import { noteToMidi, voiceLead } from './notes';
 import type { ScheduledNote } from './melody';
+import type { TimeSignature } from '../../rhythms/meter';
+import { getBandBarPattern, sliceBarEvents } from './bandGrid';
 
 export const PIANO_STYLES = ['piano', 'piano_arpeggio', 'band_zamba', 'band_bossa'] as const;
 export type PianoStyle = typeof PIANO_STYLES[number];
@@ -24,6 +26,12 @@ export interface PianoSegment {
     beats: number;
     /** Pulses per beat: 2 in simple meters (eighths), 3 in compound meters (eighths of a dotted quarter). */
     pulsesPerBeat: number;
+    /** Real 0-based position of the segment start within the bar, in counted beats. */
+    barBeatOffset?: number;
+    /** Total counted beats per bar (3 in 3/4, 4 in 4/4, 2 in 6/8). */
+    barBeats?: number;
+    /** Active meter, used to fall back to a neutral pattern when incompatible with a band style. */
+    timeSignature?: TimeSignature;
 }
 
 export interface PianoSegmentResult {
@@ -50,8 +58,15 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
     while (bass >= 48) bass -= 12;
     while (bass < 36) bass += 12;
 
+    if (style === 'band_zamba' || style === 'band_bossa') {
+        const defaultBarBeats = style === 'band_zamba' ? 3 : 4;
+        const barBeats = segment.barBeats ?? defaultBarBeats;
+        const barBeatOffset = segment.barBeatOffset ?? 0;
+        const beats = segment.beats > 0 ? segment.beats : defaultBarBeats;
+        return band(style, bass, voicing, segment.duration, beats, barBeats, barBeatOffset, segment.timeSignature);
+    }
+
     const beats = Math.max(1, Math.round(segment.beats));
-    if (style.startsWith('band_')) return band(style, bass, voicing, segment.duration);
     const beat = segment.duration / beats;
     const notes: ScheduledNote[] = [{ midi: bass, offset: 0, duration: segment.duration * 0.95, velocity: 0.72 }];
 
@@ -77,16 +92,35 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
     return { notes, voicing };
 }
 
-// Cross the three beats of the zamba with two dotted quarters. Anticipate the bossa offbeats.
-function band(style: PianoStyle, root: number, voicing: number[], duration: number): PianoSegmentResult {
-    const zamba = style === 'band_zamba';
-    const pulse = duration / (zamba ? 6 : 8);
-    const bassLine = (zamba ? [0, 2, 4] : [0, 3, 4, 7]).map((position, i) => ({
-        midi: i < 2 ? root : root + (root > 41 ? -5 : 7), offset: position * pulse,
-        duration: pulse * (!zamba && i % 2 ? 0.7 : 1.55), velocity: i ? 0.58 : 0.76,
+// Slice the per-bar pattern onto the real [barBeatOffset, barBeatOffset + beats) window.
+function band(
+    style: 'band_zamba' | 'band_bossa',
+    root: number,
+    voicing: number[],
+    duration: number,
+    beats: number,
+    barBeats: number,
+    barBeatOffset: number,
+    timeSignature?: TimeSignature,
+): PianoSegmentResult {
+    const pattern = getBandBarPattern(style, barBeats, timeSignature);
+    const fifth = root + (root > 41 ? -5 : 7);
+
+    const bassLine = sliceBarEvents(pattern.bass, pattern.barBeats, barBeatOffset, beats, duration).map(item => ({
+        midi: item.event.degree === 'fifth' ? fifth : root,
+        offset: item.offset,
+        duration: item.duration,
+        velocity: item.velocity,
     }));
-    const notes = (zamba ? [0, 3, 5] : [0, 3, 5, 6]).flatMap(position => voicing.map(midi => ({
-        midi, offset: position * pulse, duration: pulse * (position < 5 ? 1.6 : 0.8), velocity: position ? 0.48 : 0.6,
-    })));
+
+    const notes = sliceBarEvents(pattern.piano, pattern.barBeats, barBeatOffset, beats, duration).flatMap(item =>
+        voicing.map(midi => ({
+            midi,
+            offset: item.offset,
+            duration: item.duration,
+            velocity: item.velocity,
+        }))
+    );
+
     return { notes, voicing, bassLine };
 }

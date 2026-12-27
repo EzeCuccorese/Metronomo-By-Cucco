@@ -24,14 +24,16 @@ export const PIANO_SAMPLE_BASE_URL = '/audio/piano/';
 
 /** Most simultaneous voices before the oldest one is stolen. */
 export const MAX_VOICES = 40;
-/** Release (damper) time constant when a key is let go. */
+/** Release (damper) time constant when a live or melody key is let go. */
 const RELEASE_TAU = 0.09;
+/** Tighter damper for scheduled accompaniment so notes clear before the next chord boundary. */
+const HARMONY_RELEASE_TAU = 0.0045;
 /** Fast fade used when a voice is stolen or the transport stops. */
 const STEAL_TAU = 0.012;
 const ATTACK = 0.004;
 
-/** Fallback voice used while samples are missing: (midi, time, velocity, duration seconds). */
-export type PianoFallback = (midi: number, time: number, velocity: number, duration: number) => void;
+/** Fallback voice used while samples are missing: (midi, time, velocity, duration seconds, bus). */
+export type PianoFallback = (midi: number, time: number, velocity: number, duration: number, bus: PianoBus) => void;
 
 /**
  * Picks the sample to play `midi` from and the playbackRate that transposes it.
@@ -198,7 +200,7 @@ export class PianoSampler {
         const picked = this.buffers ? pickSample(midi, this.sampleMidis) : null;
         if (!picked) {
             if (this.status === 'idle') void this.load();
-            this.fallback?.(midi, time, velocity, fallbackDuration);
+            this.fallback?.(midi, time, velocity, fallbackDuration, bus);
             return null;
         }
 
@@ -277,7 +279,12 @@ export class PianoSampler {
     /** Schedules a whole note (accompaniment and melody playback). */
     public play(midi: number, time: number, velocity: number, duration: number, bus: PianoBus) {
         const id = this.noteOn(midi, time, velocity, bus, duration);
-        if (id !== null) this.noteOff(id, time + Math.max(0.05, duration));
+        if (id === null) return;
+        const releaseAt = bus === 'harmony'
+            ? time + Math.max(ATTACK, duration)
+            : time + Math.max(0.05, duration);
+        const tau = bus === 'harmony' ? HARMONY_RELEASE_TAU : RELEASE_TAU;
+        this.noteOff(id, releaseAt, tau);
     }
 
     private stealOldest(time: number) {

@@ -10,6 +10,9 @@ const getFrequency = (noteStr: string): number => {
     return midi !== null ? midiToFrequency(midi) : 440;
 };
 
+/** Fade-out ramp applied at the end of a fallback piano note so short notes cut cleanly. */
+const FALLBACK_NOTE_RELEASE = 0.022;
+
 /** Synth styles are played here; piano styles are routed by the Scheduler to the PianoSampler. */
 export type AccompanimentStyle = 'pad' | 'quarters' | 'offbeats' | 'arpeggio_8' | 'zamba_base' | PianoStyle;
 
@@ -135,7 +138,8 @@ export class PolyphonicSynth {
      * Short notes get the pluck envelope, longer ones the sustained one.
      */
     public playNote(note: string, duration: number, time: number, velocity: number = 1.0) {
-        this.playVoice(note, { duration: Math.max(0.25, duration), time, type: duration < 0.35 ? 'pluck' : 'long', velocity });
+        const type = duration < 0.35 ? 'pluck' : 'long';
+        this.playVoice(note, { duration, time, type, velocity, releaseTail: type === 'pluck' ? FALLBACK_NOTE_RELEASE : undefined });
     }
 
     private createHarmonicOscillators(freq: number, target: AudioNode): OscillatorNode[] {
@@ -181,9 +185,9 @@ export class PolyphonicSynth {
         }
     }
 
-    private playVoice(note: string, opts: { duration: number; time: number; type?: 'long' | 'short' | 'pluck'; velocity?: number }) {
+    private playVoice(note: string, opts: { duration: number; time: number; type?: 'long' | 'short' | 'pluck'; velocity?: number; releaseTail?: number }) {
         const t = Math.max(opts.time, this.context.currentTime);
-        const safeDuration = Math.max(0.05, opts.duration);
+        const safeDuration = opts.releaseTail !== undefined ? Math.max(0.01, opts.duration) : Math.max(0.05, opts.duration);
         const type = opts.type ?? 'long';
         const vel = Math.max(0.05, Math.min(1, opts.velocity ?? 1.0));
         const freq = getFrequency(note);
@@ -195,7 +199,19 @@ export class PolyphonicSynth {
         const env = this.context.createGain();
         filter.connect(tremoloGain);
         tremoloGain.connect(env);
-        env.connect(this.output);
+
+        const tail = opts.releaseTail;
+        if (tail !== undefined) {
+            const gate = this.context.createGain();
+            const end = t + safeDuration;
+            gate.gain.setValueAtTime(1, t);
+            gate.gain.setValueAtTime(1, end);
+            gate.gain.linearRampToValueAtTime(0, end + tail);
+            env.connect(gate);
+            gate.connect(this.output);
+        } else {
+            env.connect(this.output);
+        }
 
         const harmonics = this.createHarmonicOscillators(freq, filter);
         const tine = this.context.createOscillator();
@@ -217,14 +233,15 @@ export class PolyphonicSynth {
 
         this.applyVoiceEnvelope(filter, env, { t, duration: safeDuration, type, vel });
 
+        const stopAt = tail !== undefined ? t + safeDuration + tail + 0.005 : t + safeDuration + 0.1;
         for (const osc of [...harmonics, lfo]) {
             osc.start(t);
             this.voices.add(osc);
-            osc.stop(t + safeDuration + 0.1);
+            osc.stop(stopAt);
         }
         tine.start(t);
         this.voices.add(tine);
-        tine.stop(t + 0.05);
+        tine.stop(Math.min(t + 0.05, stopAt));
     }
 
     public setVolume(vol: number) {

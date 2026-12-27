@@ -65,41 +65,75 @@ export interface Onset {
 
 export class RenderedAudio {
     readonly sampleRate: number;
-    /** Left + right mixed to mono (the engine pans nothing by default, so this equals either channel). */
-    readonly samples: Float32Array;
+    readonly length: number;
+    readonly numberOfChannels: number;
+    /** Individual channel buffers (never downmixed to mono, so anti-phase peaks are preserved). */
+    readonly channels: Float32Array[];
 
     constructor(buffer: AudioBuffer) {
         this.sampleRate = buffer.sampleRate;
-        const left = buffer.getChannelData(0);
-        const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
-        this.samples = new Float32Array(left.length);
-        for (let i = 0; i < left.length; i++) this.samples[i] = (left[i] + right[i]) / 2;
+        this.length = buffer.length;
+        this.numberOfChannels = buffer.numberOfChannels;
+        this.channels = [];
+        for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+            this.channels.push(new Float32Array(buffer.getChannelData(ch)));
+        }
     }
 
-    /** Peak absolute amplitude in [from, to) seconds. */
-    peak(from: number, to: number): number {
+    /** Left channel samples (channel 0). */
+    get left(): Float32Array {
+        return this.channels[0];
+    }
+
+    /** Right channel samples (channel 1, or channel 0 for mono buffers). */
+    get right(): Float32Array {
+        return this.channels[1] ?? this.channels[0];
+    }
+
+    /** Peak absolute amplitude for a single channel in [from, to) seconds. */
+    channelPeak(channel: number, from: number, to: number): number {
+        const data = this.channels[channel];
+        if (!data) return 0;
         const a = Math.max(0, Math.floor(from * this.sampleRate));
-        const b = Math.min(this.samples.length, Math.floor(to * this.sampleRate));
+        const b = Math.min(data.length, Math.floor(to * this.sampleRate));
         let max = 0;
-        for (let i = a; i < b; i++) max = Math.max(max, Math.abs(this.samples[i]));
+        for (let i = a; i < b; i++) {
+            const abs = Math.abs(data[i]);
+            if (abs > max) max = abs;
+        }
         return max;
     }
 
-    /** Peak over the whole render. */
+    /** Peak absolute amplitude across all individual channels in [from, to) seconds (no mono downmix). */
+    peak(from: number, to: number): number {
+        let max = 0;
+        for (let ch = 0; ch < this.channels.length; ch++) {
+            const chPeak = this.channelPeak(ch, from, to);
+            if (chPeak > max) max = chPeak;
+        }
+        return max;
+    }
+
+    /** Peak absolute amplitude over the whole render across all individual channels. */
     get maxPeak(): number {
-        return this.peak(0, this.samples.length / this.sampleRate);
+        return this.peak(0, this.length / this.sampleRate);
     }
 
     /**
-     * Finds sound onsets: the first sample above `threshold` after at least `quietSeconds` below it.
-     * (Two events closer than `quietSeconds` count as one onset.)
+     * Finds sound onsets: the first sample above `threshold` on any channel after at least
+     * `quietSeconds` below it. (Two events closer than `quietSeconds` count as one onset.)
      */
     onsets({ threshold = 0.002, quietSeconds = 0.06, windowSeconds = 0.05 } = {}): Onset[] {
         const quiet = Math.floor(quietSeconds * this.sampleRate);
         const found: Onset[] = [];
         let lastLoud = -Infinity;
-        for (let i = 0; i < this.samples.length; i++) {
-            if (Math.abs(this.samples[i]) < threshold) continue;
+        for (let i = 0; i < this.length; i++) {
+            let sampleMax = 0;
+            for (let ch = 0; ch < this.channels.length; ch++) {
+                const abs = Math.abs(this.channels[ch][i]);
+                if (abs > sampleMax) sampleMax = abs;
+            }
+            if (sampleMax < threshold) continue;
             if (i - lastLoud > quiet) {
                 const time = i / this.sampleRate;
                 found.push({ time, peak: this.peak(time, time + windowSeconds) });

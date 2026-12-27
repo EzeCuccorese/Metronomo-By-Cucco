@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fases 0 a 5 implementadas en local · 26 de diciembre de 2026**
+**Plan activo · Fase 6 en desarrollo · 27 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -147,3 +147,66 @@ Al vencer el foco, ofrecer terminar la vuelta armónica o la forma en curso. Si 
 La compilación de producción pasó. Vitest ejecutó 735 pruebas en 68 archivos y cubrió el 83,62 % de las líneas. Playwright registró 224 aprobadas, 48 omitidas y cero fallidas. Las omitidas no cuentan como verificadas. Se ejecutaron por separado de los controles estáticos.
 
 Las escuchas corresponden a capturas digitales del motor Web Audio a 44,1 kHz, exportadas a WAV mono a 24 kHz. La mezcla estéreo, la latencia acústica, la conexión MIDI física y el comportamiento al bloquear teléfonos reales quedan pendientes. La prueba MIDI de navegador usa un dispositivo simulado.
+
+## Segunda etapa · Decisiones de diseño
+
+Dos revisiones independientes y dos rondas de contraste sobre el commit `2e63236` señalaron tres riesgos inmediatos. La armonía puede desplazar el patrón rítmico al dividir un compás. Agregar un canal invalida los ejercicios de nueve canales. El clic y los instrumentos llegan por caminos distintos y su suma puede saturar. Los picos observados con señales sintéticas extremas justifican pruebas de estrés. No representan las mezclas normales de las tomas anteriores.
+
+Se conservan la sala, las cuatro pestañas, las imágenes y el acceso directo al metrónomo. Tocar, estudiar, preparar repertorio y consultar el progreso son tareas que se deben poder completar desde la sala. Se medirá el recorrido antes de modificar la navegación. En cada fase se revisarán las pantallas en ambas orientaciones, la señal de cada instrumento y la mezcla, las sesiones existentes, la compilación y las pruebas de regresión. Registrar por separado lo medido por software, lo escuchado en las tomas y lo pendiente con equipos físicos.
+
+## Fase 6 — Motor musical
+
+### 6A · Tiempo, sonido y compatibilidad
+
+- Calcular los ataques respecto del inicio del compás. Cada acorde conserva la posición y duración en pulsos. Recortar el patrón en los límites del acorde. Probar zamba en 3/4 con 2+1 y 1+2, bossa en 4/4 con 2+2, acordes de varios compases y cambios de métrica. En compases sin arreglo compatible ofrecer un acompañamiento neutro.
+- Dar al bajo una voz sintetizada y un canal propio con volumen, panorama, silencio, solo y medidor. Migrar mezclas, ejercicios y copias de nueve canales antes de validar o comparar versiones. Respetar los ajustes del antiguo canal que hacía de bajo y mantener el teclado independiente.
+- Proteger la suma de clic y banda tras la ecualización. Comparar sus ataques por canal a 44,1 y 48 kHz, donde el navegador lo admita. Objetivos de prueba digital de pico absoluto máximo de 0,98 y desfase de ataques inferior a 2 ms. Verificar también silencio, colas, ruido, bombeo y pérdida de transientes. Evitar compresión con anticipación en una sola ruta.
+- Inventariar origen, atribución, modificaciones y licencia de cada sonido. El piano tiene créditos. Falta confirmar la procedencia de las 19 muestras de percusión. Marcar lo desconocido y evitar atribuciones supuestas.
+
+**Verificación de 6A · 27 de diciembre de 2026.** En la prueba del motor a 120 BPM, la zamba 2+1 conservó los ataques del bajo en 0,05, 0,55 y 1,05 s. Al pedir el cierre de vuelta y encolar un cambio de métrica, terminó en 1,55 s sin iniciar el siguiente compás. Tras un atraso del reloj hasta 0,90 s, el ataque pendiente y el indicador coincidieron a 1,05 s. Las pruebas digitales de impulsos en Chromium y WebKit a 44,1 y 48 kHz midieron cero muestras de diferencia entre clic y banda y un pico de 0,979 por canal bajo estrés. La protección mide picos por muestra y no estima picos entre muestras.
+
+Las mezclas estéreo de zamba y bossa se escucharon desde capturas de la app a 44,1 kHz, con picos de 0,927 y 0,935. En Chromium se verificaron el panorama y el aislamiento del bajo. Un respaldo anterior de nueve canales se recuperó sin duplicar el ejercicio al invertir las claves del JSON. El [inventario de audio](../../public/audio/SOURCES.json) registra 17 muestras de piano acreditadas y 19 de percusión sin licencia confirmada. Se mantienen pendientes la latencia acústica y la evaluación en equipos físicos.
+
+La compilación de producción y los controles estáticos pasaron. Vitest aprobó 820 pruebas. Playwright aprobó 228 y omitió 50 en macOS. La revisión independiente cerró los cinco fallos iniciales y detectó dos adicionales de sincronización. Las pruebas de regresión y la repetición de la sonda del motor comprobaron las últimas dos correcciones.
+
+### 6B · Interpretación y pruebas
+
+Introducir variaciones reproducibles con semilla, densidad y articulación, con controles opcionales. Separar el azar de la interpretación del que decide los silencios de estudio. El clic mantiene su instante exacto. Validar con repeticiones idénticas, cambios de tempo y pruebas largas sin deriva. Sumar cortes, entradas, finales y variaciones por vuelta. Para ampliar timbres de bajo, piano y guitarra se requieren muestras con procedencia y permisos verificables o síntesis propia. Medir el peso y la memoria antes de incluirlas en la caché sin conexión.
+
+**Salida.** Comparar la misma progresión con distintas divisiones del compás. Deben coincidir los ataques rítmicos previstos. Escuchar pistas y mezcla estéreo y comprobar que un respaldo anterior se puede importar dos veces sin pérdidas ni duplicados.
+
+## Fase 7 — Biblioteca visual de estilos
+
+Distinguir una base de percusión de un arreglo con acompañamiento. Revisar primero los 20 patrones existentes y sus imágenes. Incorporar por tandas folclore argentino, jazz, música brasileña y latina, rock, pop, funk, blues, reggae, tango, milonga y candombe. Cada ficha indica métrica, agrupación, tempo sugerido, instrumentos y variantes. Definir explícitamente las agrupaciones irregulares, por ejemplo 2+2+3 y 3+2+2.
+
+**Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
+
+## Fase 8 — Laboratorio de armonía
+
+Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tensiones, sustituciones, intercambio modal y dominantes secundarios. Agregar ciclos de quintas y terceras, ejercicios aleatorios con restricciones, diapasón junto al piano y opción de ocultar el acorde siguiente.
+
+**Salida.** Transportar una progresión a doce tonalidades conservando función, bajo e intervalos. Comparar las notas de piano, diapasón y reproducción en métricas simples, compuestas e irregulares.
+
+## Fase 9 — Repertorio y ensayo
+
+Editar compases, secciones, casillas, repeticiones, introducciones y codas con una línea temporal común. Sumar bucles por rango, aumento de BPM y listas ordenables. Importar archivos MIDI y MusicXML del usuario con avisos para elementos incompatibles. Guardar adjuntos PDF en IndexedDB. Incorporar avance y retroceso por teclado o pedal MIDI y probar los pedales Bluetooth compatibles.
+
+**Salida.** Recorrer un tema con dos casillas y coda, ensayar cuatro compases con aumento de tempo y pasar al siguiente tema desde el atril sin perder el lugar ni la partitura.
+
+## Fase 10 — Seguimiento del estudio
+
+Registrar sesiones terminadas como eventos con identificador propio, ejercicio, tiempo, BPM y autoevaluación. Mantener el historial al editar ejercicios. Sumar objetivos semanales, evolución, repetición espaciada y sugerencias explicables. Distinguir tiempo de reproducción, tiempo de foco y desempeño medido.
+
+**Salida.** Completar una rutina con pausas, recargar y combinar dos dispositivos. Verificar duraciones y ausencia de duplicados. Cada recomendación debe indicar los registros que la motivan.
+
+## Fase 11 — Escucha y entrenamiento
+
+Empezar por ejercicios de intervalos, acordes, dictado y respuesta con material original y evaluación MIDI. Añadir afinador, grabación y medición de ataques por micrófono con permiso explícito y procesamiento local. La política de permisos actual bloquea el micrófono. Ajustarla únicamente para el propio origen cuando se implemente esa función. Ofrecer calibración, borrado y uso sin permiso.
+
+**Salida.** Probar señales conocidas, silencio, ruido, permisos denegados e interrupciones. Medir error de afinación y tiempo. Validar físicamente la respuesta antes de ofrecer una evaluación instrumental.
+
+## Fase 12 — Continuidad y distribución
+
+Mantener uso local y respaldo manual. Incorporar sincronización automática optativa con cola sin red, resolución de conflictos y recuperación ante cortes. Definir proveedor, costos, privacidad y borrado antes de activar servicios externos. Revisar instalación, favoritos, atril, actualizaciones, consumo de batería y latencia.
+
+**Salida.** Editar sin conexión en dos equipos, reconectar y resolver ambas copias sin perder sesiones. Ensayar una actualización durante la reproducción. Registrar resultados de accesibilidad, imágenes, audio estéreo y dispositivos físicos antes de distribuir.

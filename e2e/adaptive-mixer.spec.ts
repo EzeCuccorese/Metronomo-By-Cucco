@@ -10,12 +10,14 @@ test.describe('mixer', () => {
     test('shows only the channels in use, "Mostrar todos" reveals the rest', async ({ page }) => {
         const strips = page.locator('[data-testid^="mixer-channel-"]');
         const used = await strips.count();
-        expect(used).toBeLessThan(9);
+        expect(used).toBeLessThan(10);
         expect(used).toBeGreaterThanOrEqual(2);
         await page.getByRole('switch', { name: 'Mostrar todos' }).click();
-        await expect(strips).toHaveCount(9);
+        await expect(strips).toHaveCount(10);
+        await expect(page.getByTestId('mixer-channel-bass')).toHaveCount(1);
         await page.reload();
-        await expect(strips).toHaveCount(9);
+        await expect(strips).toHaveCount(10);
+        await expect(page.getByTestId('mixer-channel-bass')).toHaveCount(1);
     });
 
     test('phones get horizontal rows with big sliders, desktop keeps the console', async ({ page, isMobile }) => {

@@ -96,10 +96,43 @@ describe('MixerConsole', () => {
         expect(onVolumeChange).toHaveBeenLastCalledWith('kick', 0.5);
     });
 
-    it('has a PIANO strip', () => {
+    it('has independent BASS, SYNTH and PIANO strips', () => {
         const { onVolumeChange } = renderMixer();
+        const bassStrip = screen.getByTestId('mixer-channel-bass');
+        expect(bassStrip).toHaveTextContent('Bajo');
+        expect(bassStrip.querySelector('img')).toBeNull();
+        expect(bassStrip.querySelector('[role="img"][aria-label="Bajo"]')).toBeInTheDocument();
+        expect(screen.getByTestId('mixer-channel-synth')).toHaveTextContent('Teclado');
         expect(screen.getByTestId('mixer-channel-piano')).toHaveTextContent('Piano');
+        expect(onVolumeChange).toHaveBeenCalledWith('bass', 0.85);
         expect(onVolumeChange).toHaveBeenCalledWith('piano', 0.9);
+    });
+
+    it('keeps a mix saved before the BASS strip existed, inheriting synth only in band styles', () => {
+        const old = {
+            clickRulePatternId: METRONOME_PATTERN_ID,
+            channels: [
+                { id: 'bombo', name: 'BOMBO', volume: 0.4, pan: 0, isMuted: true },
+                { id: 'synth', name: 'TECLADO', volume: 0.25, pan: -0.4, isMuted: true },
+                { id: 'piano', name: 'PIANO', volume: 0.8, pan: 0.1, isMuted: false },
+            ],
+        };
+        localStorage.setItem('metronomo:v1:mixer', JSON.stringify(old));
+        localStorage.setItem('metronomo:v1:harmony.style', JSON.stringify('band_zamba'));
+        const band = renderMixer();
+        expect(band.onVolumeChange).toHaveBeenCalledWith('bass', 0.25);
+        expect(band.onPanChange).toHaveBeenCalledWith('bass', -0.4);
+        expect(band.onMuteChange).toHaveBeenCalledWith('bass', true);
+        expect(band.onVolumeChange).toHaveBeenCalledWith('synth', 0.25);
+        expect(screen.getByTestId('mute-bass')).toHaveAttribute('aria-pressed', 'true');
+        cleanup();
+
+        localStorage.setItem('metronomo:v1:harmony.style', JSON.stringify('pad'));
+        const nonBand = renderMixer();
+        expect(nonBand.onVolumeChange).toHaveBeenCalledWith('bass', 0.85);
+        expect(nonBand.onMuteChange).toHaveBeenCalledWith('bass', false);
+        expect(nonBand.onVolumeChange).toHaveBeenCalledWith('synth', 0.25);
+        expect(screen.getByTestId('mute-bass')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('keeps a mix saved before the PIANO strip existed, adding the new strip', () => {
@@ -155,6 +188,14 @@ describe('MixerConsole', () => {
         it('lights only TECLADO when only the pad strip has output', () => {
             setup({ synth: 0.9 });
             expect(litSegments('synth')).toBeGreaterThan(0);
+            expect(litSegments('bass')).toBe(0);
+            expect(litSegments('piano')).toBe(0);
+        });
+
+        it('lights only BAJO when only the bass strip has output', () => {
+            setup({ bass: 0.9 });
+            expect(litSegments('bass')).toBeGreaterThan(0);
+            expect(litSegments('synth')).toBe(0);
             expect(litSegments('piano')).toBe(0);
         });
 
@@ -195,11 +236,25 @@ describe('MixerConsole', () => {
             expect(localStorage.getItem('metronomo:v1:mixer.showAll')).toBe('true');
         });
 
-        it('adds the keyboard and piano strips once a harmony exists', () => {
+        it('adds the keyboard and piano strips once a harmony exists in non-band styles', () => {
+            localStorage.setItem('metronomo:v1:harmony.style', JSON.stringify('pad'));
             localStorage.setItem('metronomo:v1:harmony.sequence', JSON.stringify([{ degree: 'I', durationUnits: 2, notes: ['C4'] }]));
             render(<MixerHarness pattern={rock} all={false} onVolumeChange={vi.fn()} onPanChange={vi.fn()} onMuteChange={vi.fn()} />);
             expect(screen.getByTestId('mixer-channel-synth')).toBeInTheDocument();
             expect(screen.getByTestId('mixer-channel-piano')).toBeInTheDocument();
+            expect(screen.queryByTestId('mixer-channel-bass')).toBeNull();
+        });
+
+        it('shows bass and piano (without renaming synth) when a harmony exists in band styles', () => {
+            localStorage.setItem('metronomo:v1:harmony.style', JSON.stringify('band_zamba'));
+            localStorage.setItem('metronomo:v1:harmony.sequence', JSON.stringify([{ degree: 'I', durationUnits: 2, notes: ['C4'] }]));
+            render(<MixerHarness pattern={rock} all={false} onVolumeChange={vi.fn()} onPanChange={vi.fn()} onMuteChange={vi.fn()} />);
+            expect(screen.getByTestId('mixer-channel-bass')).toHaveTextContent('Bajo');
+            expect(screen.getByTestId('mixer-channel-piano')).toHaveTextContent('Piano');
+            expect(screen.queryByTestId('mixer-channel-synth')).toBeNull();
+            fireEvent.click(screen.getByRole('switch', { name: 'Mostrar todos' }));
+            expect(screen.getByTestId('mixer-channel-synth')).toHaveTextContent('Teclado');
+            expect(screen.getByTestId('mixer-channel-bass')).toHaveTextContent('Bajo');
         });
 
         it('adds the piano strip when a melody is recorded', () => {

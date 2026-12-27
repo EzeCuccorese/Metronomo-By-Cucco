@@ -13,7 +13,7 @@ import { exitFullscreen, useFullscreen } from '../hooks/useFullscreen';
 import { usePersistentState } from '../hooks/usePersistentState';
 import { harmonyGrid, isHarmonySequence, type HarmonyStep } from '../theory/harmonicRhythm';
 import { getGroupCount } from '../rhythms/meter';
-import type { MixerApi } from '../hooks/useMixer';
+import { CHANNEL_LABELS, type MixerApi } from '../hooks/useMixer';
 import { noteToMidi, spanishNoteName } from '../audio/piano/notes';
 import { BpmStepButton } from './TransportControls';
 
@@ -26,9 +26,9 @@ function label(step?: HarmonyStep) {
 function QuickMutes({ mixer }: { mixer: MixerApi }) {
   return <Box sx={{ display: 'flex', gap: 0.5, overflowX: 'auto', mr: 'auto' }}>
     {mixer.visibleChannels.map(ch => <Button key={ch.id} size="small" aria-pressed={ch.isMuted}
-      aria-label={`Silenciar ${ch.name}`} onClick={() => mixer.toggleMute(ch.id)}
+      aria-label={`Silenciar ${CHANNEL_LABELS[ch.id]}`} onClick={() => mixer.toggleMute(ch.id)}
       sx={{ minHeight: 44, flexShrink: 0, textDecoration: ch.isMuted ? 'line-through' : 'none',
-        color: ch.isMuted ? 'text.secondary' : 'primary.main' }}>{ch.name}</Button>)}
+        color: ch.isMuted ? 'text.secondary' : 'primary.main' }}>{CHANNEL_LABELS[ch.id]}</Button>)}
   </Box>;
 }
 

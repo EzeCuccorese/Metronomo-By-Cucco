@@ -189,6 +189,17 @@ describe('PolyphonicSynth', () => {
         expect(startTimesOf()).toEqual([1, 2]);
     });
 
+    it('schedules a short fade-out at the requested end of short fallback piano notes', () => {
+        const beforeGains = mockAudioContext.createGain.mock.results.length;
+        synth.playNote('C4', 0.08, 1.0, 0.8);
+        const createdGains = mockAudioContext.createGain.mock.results.slice(beforeGains).map(r => r.value as any);
+        const gate = createdGains.find(g =>
+            g.gain.linearRampToValueAtTime.mock.calls.some((c: number[]) => c[0] === 0 && Math.abs(c[1] - 1.102) < 1e-6),
+        );
+        expect(gate).toBeDefined();
+        expect(gate.gain.setValueAtTime).toHaveBeenCalledWith(1, 1.08);
+    });
+
     it('plays a piano style as a sustained chord if it ever reaches the synth', () => {
         expect(synth.playChord(['C4', 'E4', 'G4'], 2, 0, 'piano')).toEqual(['C4', 'E4', 'G4']);
         expect(startTimesOf()).toEqual([0]);

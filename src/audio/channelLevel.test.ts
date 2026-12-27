@@ -14,8 +14,8 @@ describe('channelLevel', () => {
         expect(meterFromPeak(2)).toBe(1);
     });
 
-    it('analyses the synth and piano strips, which are not pattern steps', () => {
-        expect(ANALYSED_CHANNELS).toEqual(['synth', 'piano']);
+    it('analyses the bass, synth and piano strips, which are not pattern steps', () => {
+        expect(ANALYSED_CHANNELS).toEqual(['bass', 'synth', 'piano']);
         ANALYSED_CHANNELS.forEach(c => expect(CHANNEL_IDS).toContain(c));
     });
 });

@@ -77,4 +77,22 @@ describe('PolyphonicSynth (real Web Audio, offline render)', () => {
 
         expect(loud.maxPeak).toBeGreaterThan(quiet.maxPeak * 2);
     });
+
+    it.each([0.04, 0.08, 0.15, 0.5])('clears isolated fallback piano note (duration %ss) below 0.005 per channel after +30 ms', async (duration) => {
+        const start = 0.2;
+        const ctx = createOfflineContext(1.2);
+        const synth = new PolyphonicSynth();
+        synth.playNote('C4', duration, start, 0.85);
+        const audio = await render(ctx);
+        synth.dispose();
+
+        const bodyPeak = audio.peak(start + 0.005, start + duration);
+        const tailL = audio.channelPeak(0, start + duration + 0.03, start + duration + 0.2);
+        const tailR = audio.channelPeak(1, start + duration + 0.03, start + duration + 0.2);
+        console.log(`[fallback piano dur=${duration}s] body=${bodyPeak.toFixed(4)} tailL=${tailL.toFixed(6)} tailR=${tailR.toFixed(6)}`);
+
+        expect(bodyPeak).toBeGreaterThan(0.01);
+        expect(tailL).toBeLessThan(0.005);
+        expect(tailR).toBeLessThan(0.005);
+    });
 });

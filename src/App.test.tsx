@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, within, waitForElementToBeRemoved } from '@testing-library/react';
 import type { PlaybackEvent } from './audio/Scheduler';
 import type { RhythmPattern } from './rhythms/RhythmPatterns';
+import type { HarmonyStep } from './theory/harmonicRhythm';
 
 // The real audio engine is covered by its own tests and by the Playwright suite;
 // here a scripted Scheduler lets us drive the whole UI deterministically.
@@ -35,6 +36,7 @@ class FakeScheduler {
     setChannelMute(...a: unknown[]) { this.record('setChannelMute', a); }
     getChannelLevel() { return 0; }
     setHarmonyProgression(...a: unknown[]) { this.record('setHarmonyProgression', a); }
+    setHarmonySequence(sequence: HarmonyStep[]) { this.record('setHarmonySequence', [sequence]); }
     setHarmonyVolume(...a: unknown[]) { this.record('setHarmonyVolume', a); }
     setAccompanimentStyle(...a: unknown[]) { this.record('setAccompanimentStyle', a); }
     configureTrainer(...a: unknown[]) { this.record('configureTrainer', a); }
@@ -262,7 +264,10 @@ describe('App (integration with a scripted engine)', () => {
         openTab('Armonía y Piano');
         fireEvent.click(screen.getByText('IV'));
         fireEvent.click(screen.getByText('V'));
-        expect(scheduler().calls.setHarmonyProgression.at(-1)![0]).toHaveLength(4);
+        const sequence = scheduler().calls.setHarmonySequence.at(-1)![0] as HarmonyStep[];
+        expect(sequence).toHaveLength(2);
+        expect(sequence.map(step => step.degree)).toEqual(['IV', 'V']);
+        expect(sequence.every(step => step.durationUnits === 2 && step.notes.length > 0)).toBe(true);
 
         await choose('Estilo', 'Base Zamba');
         expect(scheduler().calls.setAccompanimentStyle.at(-1)).toEqual(['zamba_base']);
@@ -332,7 +337,7 @@ describe('App (integration with a scripted engine)', () => {
             const calls = scheduler().calls;
             expect(calls.setChannelMute).toContainEqual(['bombo', true]);
             expect(calls.setChannelVolume).toContainEqual(['bombo', 0.4]);
-            expect(calls.setHarmonyProgression.at(-1)![0]).toHaveLength(2);
+            expect(calls.setHarmonySequence.at(-1)).toEqual([[chord]]);
             expect(calls.setAccompanimentStyle.at(-1)).toEqual(['zamba_base']);
             expect(calls.setMelody.at(-1)).toEqual([take]);
         });
@@ -343,8 +348,9 @@ describe('App (integration with a scripted engine)', () => {
             fireEvent.click(screen.getByText('IV'));
             openTab('Mezclador');
             fireEvent.click(screen.getByTestId('mute-kick'));
-            const progression = scheduler().calls.setHarmonyProgression.at(-1)![0];
-            expect(progression).toHaveLength(2);
+            const sequence = scheduler().calls.setHarmonySequence.at(-1)![0] as HarmonyStep[];
+            expect(sequence).toHaveLength(1);
+            expect(sequence[0].degree).toBe('IV');
 
             // Fold the mixer, hide the harmony card.
             fireEvent.click(screen.getByTestId('panel-toggle-mixer'));
@@ -352,7 +358,7 @@ describe('App (integration with a scripted engine)', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Opciones de Armonía' }));
             fireEvent.click(screen.getByRole('menuitem', { name: 'Ocultar panel' }));
             expect(screen.queryByTestId('harmony-step')).toBeNull();
-            expect(scheduler().calls.setHarmonyProgression.at(-1)![0]).toEqual(progression);
+            expect(scheduler().calls.setHarmonySequence.at(-1)![0]).toEqual(sequence);
             expect(scheduler().calls.setChannelMute.at(-1)).toEqual(['kick', true]);
 
             // Hide the mixer too, then change rhythm: the click rule still applies to the engine.
@@ -499,11 +505,13 @@ describe('App (integration with a scripted engine)', () => {
             render(<App />);
             openTab('Armonía y Piano');
             fireEvent.click(screen.getByText('IV'));
-            const progression = scheduler().calls.setHarmonyProgression.at(-1)![0];
+            const sequence = scheduler().calls.setHarmonySequence.at(-1)![0] as HarmonyStep[];
+            expect(sequence).toHaveLength(1);
+            expect(sequence[0].degree).toBe('IV');
             openView();
             fireEvent.click(screen.getByRole('menuitemradio', { name: 'Solo metrónomo' }));
             expect(screen.queryByTestId('harmony-step')).toBeNull();
-            expect(scheduler().calls.setHarmonyProgression.at(-1)![0]).toEqual(progression);
+            expect(scheduler().calls.setHarmonySequence.at(-1)![0]).toEqual(sequence);
         });
     });
 

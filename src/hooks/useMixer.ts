@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
-import { CHANNEL_IDS, getChannelForInstrument } from '../audio/instrumentChannels';
+import { getChannelForInstrument } from '../audio/instrumentChannels';
 import type { ChannelId } from '../audio/instrumentChannels';
 import { CUSTOM_PATTERN_ID, isMetronomePattern } from '../rhythms/patternLibrary';
 import { usePersistentState } from './usePersistentState';
-import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
+import { isBoolean, isPlainObject, isString, readStored } from '../state/storage';
 import { isMelody } from '../audio/piano/melody';
 import type { Melody } from '../audio/piano/melody';
+import {
+    bassFromSynth,
+    canonicalizeChannel,
+    DEFAULT_BASS_CHANNEL,
+    isBandStyle,
+    isChannelState,
+    type ChannelState,
+} from '../state/channelMigration';
 
-export interface ChannelState {
-    id: ChannelId;
-    name: string;
-    volume: number;
-    pan: number;
-    isMuted: boolean;
-}
+export { isChannelState, type ChannelState };
 
 interface MixerState {
     channels: ChannelState[];
@@ -30,27 +32,30 @@ const INITIAL_CHANNELS: ChannelState[] = [
     { id: 'snare', name: 'REDO', volume: 0.9, pan: -0.1, isMuted: false },
     { id: 'hihat', name: 'HI-HAT', volume: 0.85, pan: 0.2, isMuted: false },
     { id: 'click', name: 'CLICK', volume: 0.9, pan: 0.05, isMuted: false },
+    { ...DEFAULT_BASS_CHANNEL },
     { id: 'synth', name: 'TECLADO', volume: 0.7, pan: -0.3, isMuted: false },
     { id: 'piano', name: 'PIANO', volume: 0.9, pan: 0.1, isMuted: false },
 ];
 
 const INITIAL_MIXER: MixerState = { channels: INITIAL_CHANNELS, clickRulePatternId: null };
 
-export const isChannelState = (v: unknown): v is ChannelState =>
-    isPlainObject(v) && isString(v.id) && (CHANNEL_IDS as readonly string[]).includes(v.id) && isString(v.name) &&
-    isNumber(v.volume) && v.volume >= 0 && v.volume <= 1.5 && isNumber(v.pan) && v.pan >= -1 && v.pan <= 1 && isBoolean(v.isMuted);
-
 /**
  * Keeps every valid stored channel and adds the ones this version introduced
- * (e.g. PIANO), so an upgrade never resets the user's mix.
+ * (e.g. BASS, PIANO), so an upgrade never resets the user's mix.
+ * In band styles, a missing BASS channel inherits volume/pan/mute from the previous SYNTH strip.
  */
-export const sanitizeMixerState = (v: unknown): MixerState | undefined => {
+export const sanitizeMixerState = (v: unknown, style?: unknown): MixerState | undefined => {
     if (!isPlainObject(v) || !Array.isArray(v.channels)) return undefined;
     if (!(v.clickRulePatternId === null || isString(v.clickRulePatternId))) return undefined;
     const stored = new Map<string, ChannelState>();
-    v.channels.forEach(ch => { if (isChannelState(ch) && !stored.has(ch.id)) stored.set(ch.id, ch); });
+    v.channels.forEach(ch => {
+        if (isChannelState(ch) && !stored.has(ch.id)) stored.set(ch.id, canonicalizeChannel(ch));
+    });
     if (stored.size === 0) return undefined;
-    const channels = INITIAL_CHANNELS.map(def => stored.get(def.id) ?? def);
+    if (!stored.has('bass') && stored.has('synth') && isBandStyle(style)) {
+        stored.set('bass', bassFromSynth(stored.get('synth')!));
+    }
+    const channels = INITIAL_CHANNELS.map(def => stored.get(def.id) ?? { ...def });
     return { channels, clickRulePatternId: v.clickRulePatternId };
 };
 
@@ -73,6 +78,7 @@ export const CHANNEL_LABELS: Record<ChannelId, string> = {
     snare: 'Redoblante',
     hihat: 'Hi-hat',
     click: 'Click',
+    bass: 'Bajo',
     synth: 'Teclado',
     piano: 'Piano',
 };
@@ -116,7 +122,11 @@ const isStoredMelody = (v: unknown): v is Melody | null => v === null || isMelod
  * (ES) La mezcla vive en App: ocultar o plegar el mezclador no cambia el sonido.
  */
 export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, onMuteChange }: MixerEngine): MixerApi {
-    const [mixer, setMixer] = usePersistentState<MixerState>('mixer', INITIAL_MIXER, { sanitize: sanitizeMixerState });
+    const sanitize = useCallback(
+        (v: unknown) => sanitizeMixerState(v, readStored('harmony.style', 'pad', isString)),
+        [],
+    );
+    const [mixer, setMixer] = usePersistentState<MixerState>('mixer', INITIAL_MIXER, { sanitize });
     const [showAll, setShowAll] = usePersistentState('mixer.showAll', false, isBoolean);
     const [storedView, setView] = usePersistentState<MixerView | null>('mixer.view', null, (v): v is MixerView | null => v === null || isMixerView(v));
     const [solo, setSolo] = useState<ReadonlySet<ChannelId>>(() => new Set());
@@ -166,15 +176,17 @@ export function useMixer(pattern: RhythmPattern, { onVolumeChange, onPanChange, 
     const used = useMemo(() => {
         const ids = new Set<ChannelId>(['click']);
         pattern.steps.forEach(step => ids.add(getChannelForInstrument(step.instrument)));
-        if (sequence.length > 0) { ids.add('synth'); ids.add('piano'); }
+        if (sequence.length > 0) {
+            ids.add(isBandStyle(style) ? 'bass' : 'synth');
+            ids.add('piano');
+        }
         if (melody && melody.notes.length > 0) ids.add('piano');
         return ids;
-    }, [pattern, sequence.length, melody]);
+    }, [pattern, sequence.length, melody, style]);
     // A soloed channel stays on screen so its Solo can be switched off.
     const visibleChannels = useMemo(
-        () => (showAll ? channels : channels.filter(ch => used.has(ch.id) || solo.has(ch.id)))
-            .map(ch => ch.id === 'synth' && style.startsWith('band_') ? { ...ch, name: 'BAJO' } : ch),
-        [channels, showAll, used, solo, style],
+        () => (showAll ? channels : channels.filter(ch => used.has(ch.id) || solo.has(ch.id))),
+        [channels, showAll, used, solo],
     );
 
     const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches);

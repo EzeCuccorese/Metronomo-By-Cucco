@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { HarmonyGrid } from '../theory/harmonicRhythm';
+import { harmonyGrid, type HarmonyGrid, type HarmonyStep } from '../theory/harmonicRhythm';
 import Scheduler from '../audio/Scheduler';
 import AudioContextManager from '../audio/AudioContextManager';
 import type { FormGenre, PlaybackEvent, TrainerConfig } from '../audio/Scheduler';
@@ -34,6 +34,7 @@ interface ChannelSettings {
 interface EngineSettings {
     channels: Record<string, ChannelSettings>;
     harmony: string[][];
+    harmonySequence?: HarmonyStep[];
     grid?: HarmonyGrid;
     harmonyVolume: number | null;
     accompaniment: AccompanimentStyle | null;
@@ -100,7 +101,8 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             if (ch.pan !== undefined) scheduler.setChannelPan(name, ch.pan);
             if (ch.muted !== undefined) scheduler.setChannelMute(name, ch.muted);
         });
-        if (s.grid === undefined) scheduler.setHarmonyProgression(s.harmony);
+        if (s.harmonySequence) scheduler.setHarmonySequence(s.harmonySequence);
+        else if (s.grid === undefined) scheduler.setHarmonyProgression(s.harmony);
         else scheduler.setHarmonyProgression(s.harmony, s.grid);
         if (s.harmonyVolume !== null) scheduler.setHarmonyVolume(s.harmonyVolume);
         if (s.accompaniment) scheduler.setAccompanimentStyle(s.accompaniment);
@@ -133,6 +135,11 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             // Ignore stale pre-edit snapshots of the active rhythm unless this queued switch just landed.
             if (event.pattern.id !== patternRef.current.id || wasPending) {
                 callbacksRef.current.onPatternChange(event.pattern);
+                if (settingsRef.current.harmonySequence) {
+                    const grid = harmonyGrid(settingsRef.current.harmonySequence, event.pattern.timeSignature);
+                    const chords = grid.indices.map(i => settingsRef.current.harmonySequence![i].notes);
+                    setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
+                }
             }
             if (event.bpm !== lastEngineBpmRef.current) {
                 lastEngineBpmRef.current = event.bpm;
@@ -286,9 +293,20 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         schedulerRef.current?.getChannelLevel(name) ?? 0, []);
 
     const setHarmonyProgression = useCallback((chords: string[][], grid?: HarmonyGrid) => {
+        settingsRef.current.harmonySequence = undefined;
         settingsRef.current.grid = grid;
         settingsRef.current.harmony = chords;
         schedulerRef.current?.setHarmonyProgression(chords, grid);
+        setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
+    }, []);
+
+    const setHarmonySequence = useCallback((sequence: HarmonyStep[]) => {
+        settingsRef.current.harmonySequence = sequence;
+        settingsRef.current.grid = undefined;
+        schedulerRef.current?.setHarmonySequence(sequence);
+        const grid = harmonyGrid(sequence, patternRef.current.timeSignature);
+        const chords = grid.indices.map(i => sequence[i].notes);
+        settingsRef.current.harmony = chords;
         setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
     }, []);
 
@@ -387,6 +405,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         setChannelMute,
         getChannelLevel,
         setHarmonyProgression,
+        setHarmonySequence,
         setHarmonyVolume,
         setAccompanimentStyle,
         configureTrainer,

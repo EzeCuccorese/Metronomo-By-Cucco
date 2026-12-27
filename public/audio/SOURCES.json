@@ -1,0 +1,1409 @@
+{
+  "schemaVersion": 1,
+  "generatedFrom": "Local repository inspection (filesystem, OpusTags headers, public/audio/piano/LICENSE.txt, README.md, git history)",
+  "summary": {
+    "totalFiles": 36,
+    "pianoFiles": 17,
+    "percussionFiles": 19,
+    "documentedLicense": 17,
+    "unknownLicense": 19,
+    "percussionEmbeddedSourceOnly": 6,
+    "percussionUnknownOrigin": 13,
+    "synthesizedVoices": [
+      {
+        "name": "BassVoice",
+        "module": "src/audio/BassVoice.ts",
+        "origin": "original-web-audio-synthesis",
+        "license": "project-original",
+        "notes": "Synthesized in real time with Web Audio API; uses no external audio samples."
+      }
+    ]
+  },
+  "samples": [
+    {
+      "path": "piano/A2.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20418,
+      "sha256": "222f57511bff21843b12969e7c8fc83c2e1b2a1ad56383d61668b2bb70abc449",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/A3.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20473,
+      "sha256": "f835184f24f94c79c0003c2e6525a8c70de500f576620555ed5aab50bfeefbb8",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/A4.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 23648,
+      "sha256": "05fe76ce7cadfff800c87e9bb0c2ed9b525622f34ba43e1ef10ccaac84d6b7a0",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/A5.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20851,
+      "sha256": "dfc9bcb36922eeb96e99f03b558e41053f3b94b0b5df9efc20926a337975dd3f",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/C2.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20282,
+      "sha256": "5302286ae4cbcefd8a169a4f80dab2933f764df8f024d218a5b20f1dc753b2a8",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/C3.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20913,
+      "sha256": "3adf711b78576d8e0e4c505b5f06f6f9297331be72bacc8cbc3785daf8ee34eb",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/C4.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 21387,
+      "sha256": "c8c207e812668ba24aa18e0626d5f38553f2e0baac8ea43ab47ddc5c0bc264f5",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/C5.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 23231,
+      "sha256": "64fda66d5908472a4eb13a62dc3589a6cdf208f7e6622b295035c6f1aae296a7",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/C6.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 19431,
+      "sha256": "76ad3defa2e8e77b41a8a1a27be9ff563a5dab313da55e5ea1886be1a4c0df3a",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Ds2.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20171,
+      "sha256": "878a0a73c50fd0896e61737e65d2a02ee299593338943acc73d951b82bf1ac09",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Ds3.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20990,
+      "sha256": "fdfac45eaf5458edbc23ea6eecdd535671c3f471cff249624b1a91fb895340bd",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Ds4.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 22333,
+      "sha256": "b1c209d3bb5cb95617701836204cc15c518a9350157126eb62fbfaf5fe5f00f8",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Ds5.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 23362,
+      "sha256": "c818fb7420d56a970c4f719cfdb2896612ec73b8d801ef9d724c2304f0622497",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Fs2.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20462,
+      "sha256": "c8883da0e5cabc9eaf9628864bb8f8010bc52e2b24328c5cf6ccdf479602ced3",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Fs3.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 20492,
+      "sha256": "bcaa0ba683a655b203eee7fbf9b722e2cbdf626191df7b16ddb13859bf71ddaf",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Fs4.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 22564,
+      "sha256": "af04daf6fccfbf90f40614054c6121a01f6bcdc879236ba20c57cda35e9ba326",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "piano/Fs5.ogg",
+      "category": "piano",
+      "format": "ogg-opus",
+      "bytes": 22675,
+      "sha256": "7e049e7a92760756d351b2721317e40afb0cd57322fb15843675a9158d597c4a",
+      "origin": {
+        "status": "documented",
+        "source": "Salamander Grand Piano V3 (Yamaha C5)",
+        "author": "Alexander Holm",
+        "sourceUrl": "https://archive.org/details/SalamanderGrandPianoV3",
+        "distributionUrl": "https://tonejs.github.io/audio/salamander/"
+      },
+      "attribution": "Salamander Grand Piano V3 (Yamaha C5), recorded by Alexander Holm (CC-BY 3.0)",
+      "license": {
+        "spdx": "CC-BY-3.0",
+        "name": "Creative Commons Attribution 3.0 Unported",
+        "url": "https://creativecommons.org/licenses/by/3.0/",
+        "status": "documented"
+      },
+      "modifications": [
+        "Selected 17 notes: C, D#, F# and A from octaves 2 to 5, plus C6.",
+        "Trimmed to 2.8 s (leading silence removed, 0.8 s fade-out at end).",
+        "Re-encoded to Ogg Opus (56 kb/s, 48 kHz, stereo)."
+      ],
+      "evidence": [
+        "public/audio/piano/LICENSE.txt",
+        "README.md",
+        "git commit 7123871c4f9c885f18205992babd4728a1660dc1",
+        "git commit c28709b45d30bb840fc3a103b93ea475c1f53c43"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "bombo_aro.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 9013,
+      "sha256": "79d33204d8e1ad5b7b80aa5474fb9278eecfdbb4b7b967e9c49461cd9637c76b",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "bombo_parche.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 16759,
+      "sha256": "df6fdc91a89cfdcbbe4150ed4867508fe6f5c610c80b9c1a6748c1ee8c29077f",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "caja.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 12621,
+      "sha256": "eaa4e5fc9e374fcd698014178a13c129d2b0f1154982f17df3c4dff50c581155",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "cajon.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 17775,
+      "sha256": "277c11279d71f6919b0a7ce3d4716b324b96d556c8096804adfb7c83191c53ae",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "candombe_chico.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 16552,
+      "sha256": "08ca96311badb70c558208799d52a8309972c699b49530a48032f0c41dc46ae3",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "candombe_piano.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 17789,
+      "sha256": "a390aee902fe3f8dfaac9dbcb1ad854834d74d987bd28082db8a9db23f591943",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "candombe_repique.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 16458,
+      "sha256": "5ac3c651d316f11cab4d40803cfca5aa8a186b7330055e748e467ffa24fb3aa6",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "clave.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 9744,
+      "sha256": "6ccdc27f0286dba7cb871d441a33f85a7c41b9b78edaa7c829d1909469ea832c",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "hihat-open.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 20567,
+      "sha256": "a8e5501e6397994c23366cb37c74f2a9ce50fca5e585ddd12083b7a84f00ddaf",
+      "origin": {
+        "status": "embedded_metadata_only",
+        "source": "99 Drum Samples (embedded tag)",
+        "author": "99Sounds (embedded tag)",
+        "sourceUrl": "http://99sounds.org/drum-samples/",
+        "notes": "Embedded OpusTags preserve WAV LIST/INFO metadata present in git commit ef1f547. No separate license file or purchase/download record exists in the repository."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "License terms are not included in the file or repository; verify externally before asserting distribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "Embedded OpusTags in file header",
+        "Original WAV LIST/INFO chunk in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus",
+          "date=October 2014",
+          "genre=Sound Library",
+          "album=99 Drum Samples",
+          "artist=99Sounds",
+          "DESCRIPTION=http://99sounds.org/drum-samples/"
+        ]
+      }
+    },
+    {
+      "path": "hihat.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 4790,
+      "sha256": "07093621976ff45f2a08c1217485af46bfb2945cb8b2d6c05df185af8232ed00",
+      "origin": {
+        "status": "embedded_metadata_only",
+        "source": "99 Drum Samples (embedded tag)",
+        "author": "99Sounds (embedded tag)",
+        "sourceUrl": "http://99sounds.org/drum-samples/",
+        "notes": "Embedded OpusTags preserve WAV LIST/INFO metadata present in git commit ef1f547. No separate license file or purchase/download record exists in the repository."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "License terms are not included in the file or repository; verify externally before asserting distribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "Embedded OpusTags in file header",
+        "Original WAV LIST/INFO chunk in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus",
+          "date=October 2014",
+          "genre=Sound Library",
+          "album=99 Drum Samples",
+          "artist=99Sounds",
+          "DESCRIPTION=http://99sounds.org/drum-samples/"
+        ]
+      }
+    },
+    {
+      "path": "kick.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 3018,
+      "sha256": "21c4f8c65970bddbac59e2f0f4a45d60aa7f3f4913573a00d2c46a6f8f7e41f1",
+      "origin": {
+        "status": "embedded_metadata_only",
+        "source": "99 Drum Samples (embedded tag)",
+        "author": "99Sounds (embedded tag)",
+        "sourceUrl": "http://99sounds.org/drum-samples/",
+        "notes": "Embedded OpusTags preserve WAV LIST/INFO metadata present in git commit ef1f547. No separate license file or purchase/download record exists in the repository."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "License terms are not included in the file or repository; verify externally before asserting distribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "Embedded OpusTags in file header",
+        "Original WAV LIST/INFO chunk in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus",
+          "date=October 2014",
+          "genre=Sound Library",
+          "album=99 Drum Samples",
+          "artist=99Sounds",
+          "DESCRIPTION=http://99sounds.org/drum-samples/"
+        ]
+      }
+    },
+    {
+      "path": "palmas.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 11195,
+      "sha256": "49d4e6309cda71050e5fbbeabac46ec6320f6bcc0de0aa01feeceffc408fb35a",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "ride.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 37568,
+      "sha256": "f053bb628eda78de30e49ac07fadbf4bea1ec2da253afe2550caed279a8158c3",
+      "origin": {
+        "status": "embedded_metadata_only",
+        "source": "99 Drum Samples (embedded tag)",
+        "author": "99Sounds (embedded tag)",
+        "sourceUrl": "http://99sounds.org/drum-samples/",
+        "notes": "Embedded OpusTags preserve WAV LIST/INFO metadata present in git commit ef1f547. No separate license file or purchase/download record exists in the repository."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "License terms are not included in the file or repository; verify externally before asserting distribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "Embedded OpusTags in file header",
+        "Original WAV LIST/INFO chunk in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus",
+          "date=October 2014",
+          "genre=Sound Library",
+          "album=99 Drum Samples",
+          "artist=99Sounds",
+          "DESCRIPTION=http://99sounds.org/drum-samples/"
+        ]
+      }
+    },
+    {
+      "path": "shaker_real.ogg",
+      "category": "percussion",
+      "subcategory": "folk-percussion",
+      "format": "ogg-opus",
+      "bytes": 9408,
+      "sha256": "838c4f9798bd13d4cff3e7886c9f792a93fe145806f70304f7daad52b538e7e0",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original Ogg Vorbis in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original Ogg Vorbis imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Pre-trimmed offline to [peak - 20 ms, peak + trimSeconds + 0.3 s] and re-encoded to Ogg Opus (128 kb/s) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original Ogg Vorbis carried only libvorbis encoder tag)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "snare.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 3398,
+      "sha256": "39e36c75d31aa4f1cc334b346b118273b2a9aebf2e761e1ce870b1eaffe08c27",
+      "origin": {
+        "status": "embedded_metadata_only",
+        "source": "99 Drum Samples (embedded tag)",
+        "author": "99Sounds (embedded tag)",
+        "sourceUrl": "http://99sounds.org/drum-samples/",
+        "notes": "Embedded OpusTags preserve WAV LIST/INFO metadata present in git commit ef1f547. No separate license file or purchase/download record exists in the repository."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "License terms are not included in the file or repository; verify externally before asserting distribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "Embedded OpusTags in file header",
+        "Original WAV LIST/INFO chunk in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus",
+          "date=October 2014",
+          "genre=Sound Library",
+          "album=99 Drum Samples",
+          "artist=99Sounds",
+          "DESCRIPTION=http://99sounds.org/drum-samples/"
+        ]
+      }
+    },
+    {
+      "path": "surdo.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 13554,
+      "sha256": "f2103dcf77dbe93fa05ca8ec5e56a47189a1948fa6a071130ca36614117628da",
+      "origin": {
+        "status": "embedded_metadata_only",
+        "source": "99 Drum Samples (embedded tag)",
+        "author": "99Sounds (embedded tag)",
+        "sourceUrl": "http://99sounds.org/drum-samples/",
+        "notes": "Embedded OpusTags preserve WAV LIST/INFO metadata present in git commit ef1f547. No separate license file or purchase/download record exists in the repository."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "License terms are not included in the file or repository; verify externally before asserting distribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "Embedded OpusTags in file header",
+        "Original WAV LIST/INFO chunk in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus",
+          "date=October 2014",
+          "genre=Sound Library",
+          "album=99 Drum Samples",
+          "artist=99Sounds",
+          "DESCRIPTION=http://99sounds.org/drum-samples/"
+        ]
+      }
+    },
+    {
+      "path": "tom1.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 14204,
+      "sha256": "cd7a47416eb69ffaf8c0266f237c3b6d4aa5013b9a6f47ca888e955d710e8beb",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original WAV in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original WAV had no metadata chunks)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "tom2.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 13433,
+      "sha256": "792b5da299fdbd544598ce29f2f4fed63a249e0b83455c9c724268abf4f6471f",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original WAV in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original WAV had no metadata chunks)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    },
+    {
+      "path": "tom3.ogg",
+      "category": "percussion",
+      "subcategory": "drum-kit",
+      "format": "ogg-opus",
+      "bytes": 12728,
+      "sha256": "5c2b724d63bf253fe973e4361436a08e368dfb8b83b113e799165f251f4adad6",
+      "origin": {
+        "status": "unknown",
+        "source": null,
+        "author": null,
+        "sourceUrl": null,
+        "notes": "No origin or license metadata found in repository docs, git history, current Ogg OpusTags, or original WAV in commit ef1f547."
+      },
+      "attribution": null,
+      "license": {
+        "spdx": null,
+        "name": "unknown",
+        "url": null,
+        "status": "unknown",
+        "notes": "Unknown license; do not assume attribution or redistribution rights."
+      },
+      "modifications": [
+        "Original WAV imported in git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb.",
+        "Re-encoded from WAV to Ogg Opus (96 kb/s, 48 kHz) in git commit a1f893509cab7a2f39acfb9559ababe4e93312a3."
+      ],
+      "evidence": [
+        "git commit ef1f5470f07ab355e987ab408b6b226ca0fff1eb (original WAV had no metadata chunks)",
+        "git commit a1f893509cab7a2f39acfb9559ababe4e93312a3"
+      ],
+      "embeddedMetadata": {
+        "vendor": "Lavf60.3.100",
+        "tags": [
+          "encoder=Lavc60.3.100 libopus"
+        ]
+      }
+    }
+  ]
+}
