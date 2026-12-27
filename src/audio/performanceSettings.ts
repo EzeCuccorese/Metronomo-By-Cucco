@@ -6,6 +6,13 @@
  * (ES) Configuración compartida de interpretación reproducible y azar determinista.
  */
 
+import {
+    ARRANGEMENT_BREAK_INTERVALS,
+    DEFAULT_ARRANGEMENT_CUES,
+    isArrangementCues,
+} from './arrangementCues';
+import type { ArrangementCues } from './arrangementCues';
+
 export const PERFORMANCE_SEED_MIN = 0;
 export const PERFORMANCE_SEED_MAX = 999999;
 export const PERFORMANCE_HUMANIZE_MAX_MS = 30;
@@ -28,6 +35,8 @@ export interface PerformanceSettings {
     articulation: PerformanceArticulation;
     /** Subtle velocity and phrasing variation amount (0..100). */
     variation: number;
+    /** Optional intro, periodic breaks and final-bar ending cues. */
+    cues?: ArrangementCues;
 }
 
 export const DEFAULT_PERFORMANCE: PerformanceSettings = {
@@ -54,6 +63,28 @@ const isValidSeed = (value: unknown): value is number | null =>
 const isFiniteInRange = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
+export function isDefaultArrangementCues(cues: ArrangementCues): boolean {
+    return (
+        cues.intro === DEFAULT_ARRANGEMENT_CUES.intro &&
+        cues.breakEvery === DEFAULT_ARRANGEMENT_CUES.breakEvery &&
+        cues.ending === DEFAULT_ARRANGEMENT_CUES.ending
+    );
+}
+
+function clampCues(cues: ArrangementCues | undefined): ArrangementCues | undefined {
+    if (cues === undefined || cues === null || typeof cues !== 'object' || Array.isArray(cues)) {
+        return undefined;
+    }
+    const normalized: ArrangementCues = {
+        intro: typeof cues.intro === 'boolean' ? cues.intro : DEFAULT_ARRANGEMENT_CUES.intro,
+        breakEvery: typeof cues.breakEvery === 'number' && (ARRANGEMENT_BREAK_INTERVALS as readonly number[]).includes(cues.breakEvery)
+            ? cues.breakEvery
+            : DEFAULT_ARRANGEMENT_CUES.breakEvery,
+        ending: typeof cues.ending === 'boolean' ? cues.ending : DEFAULT_ARRANGEMENT_CUES.ending,
+    };
+    return isDefaultArrangementCues(normalized) ? undefined : normalized;
+}
+
 export function isPerformanceSettings(value: unknown): value is PerformanceSettings {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
     const candidate = value as Record<string, unknown>;
@@ -62,7 +93,8 @@ export function isPerformanceSettings(value: unknown): value is PerformanceSetti
         isFiniteInRange(candidate.humanizeMs, 0, PERFORMANCE_HUMANIZE_MAX_MS) &&
         isDensity(candidate.density) &&
         isArticulation(candidate.articulation) &&
-        isFiniteInRange(candidate.variation, 0, PERFORMANCE_VARIATION_MAX)
+        isFiniteInRange(candidate.variation, 0, PERFORMANCE_VARIATION_MAX) &&
+        (candidate.cues === undefined || isArrangementCues(candidate.cues))
     );
 }
 
@@ -79,6 +111,7 @@ export function clampPerformanceSettings(settings: PerformanceSettings): Perform
     const variation = Number.isFinite(settings.variation)
         ? Math.min(PERFORMANCE_VARIATION_MAX, Math.max(0, settings.variation))
         : 0;
+    const cues = clampCues(settings.cues);
 
     return {
         seed,
@@ -86,6 +119,7 @@ export function clampPerformanceSettings(settings: PerformanceSettings): Perform
         density: isDensity(settings.density) ? settings.density : DEFAULT_PERFORMANCE.density,
         articulation: isArticulation(settings.articulation) ? settings.articulation : DEFAULT_PERFORMANCE.articulation,
         variation,
+        ...(cues !== undefined ? { cues } : {}),
     };
 }
 

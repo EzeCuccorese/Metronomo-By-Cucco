@@ -204,4 +204,61 @@ describe('PolyphonicSynth', () => {
         expect(synth.playChord(['C4', 'E4', 'G4'], 2, 0, 'piano')).toEqual(['C4', 'E4', 'G4']);
         expect(startTimesOf()).toEqual([0]);
     });
+
+    describe('effectiveDuration (cuts and endings without rhythmic compression)', () => {
+        const stopTimesOf = () =>
+            mockAudioContext.createOscillator.mock.results
+                .flatMap(r => (r.value as any).stop.mock.calls.map((c: number[]) => c[0]));
+
+        it.each([
+            { name: 'quarters break', style: 'quarters' as const, notes: ['C4', 'E4', 'G4'], dur: 2.0, start: 6.05, beats: 4, eff: 1.5, expected: [6.05, 6.55, 7.05] },
+            { name: 'quarters ending', style: 'quarters' as const, notes: ['C4', 'E4', 'G4'], dur: 2.0, start: 6.05, beats: 4, eff: 0.5, expected: [6.05] },
+            { name: 'offbeats break', style: 'offbeats' as const, notes: ['C4', 'E4', 'G4'], dur: 2.0, start: 6.05, beats: 4, eff: 1.5, expected: [6.3, 6.8, 7.3] },
+            { name: 'offbeats ending', style: 'offbeats' as const, notes: ['C4', 'E4', 'G4'], dur: 2.0, start: 6.05, beats: 4, eff: 0.5, expected: [6.3] },
+            { name: 'arpeggio_8 break', style: 'arpeggio_8' as const, notes: ['C4', 'E4', 'G4', 'B4'], dur: 2.0, start: 0, beats: 4, eff: 1.5, expected: [0, 0.25, 0.5, 0.75, 1, 1.25] },
+            { name: 'arpeggio_8 ending', style: 'arpeggio_8' as const, notes: ['C4', 'E4', 'G4', 'B4'], dur: 2.0, start: 0, beats: 4, eff: 0.5, expected: [0, 0.25] },
+            { name: 'zamba_base break', style: 'zamba_base' as const, notes: ['C4', 'E4', 'G4'], dur: 1.5, start: 0, beats: 3, eff: 1.0, expected: [0, 0.5] },
+            { name: 'zamba_base ending', style: 'zamba_base' as const, notes: ['C4', 'E4', 'G4'], dur: 1.5, start: 0, beats: 3, eff: 0.5, expected: [0] },
+        ])('keeps $name attacks locked to the original grid', ({ style, notes, dur, start, beats, eff, expected }) => {
+            synth.playChord(notes, dur, start, style, [], beats, eff);
+            expect(startTimesOf()).toEqual(expected);
+        });
+
+        it('smoothly fades out and stops voices crossing effectiveDuration (pad and rhythmic)', () => {
+            const beforeGains = mockAudioContext.createGain.mock.results.length;
+            synth.playChord(['C4', 'E4', 'G4'], 2.0, 1.0, 'quarters', [], 4, 1.1);
+            const createdGains = mockAudioContext.createGain.mock.results.slice(beforeGains).map(r => r.value as any);
+            const gate = createdGains.find(g =>
+                g.gain.linearRampToValueAtTime.mock.calls.some((c: number[]) => c[0] === 0 && Math.abs(c[1] - 2.1) < 1e-6),
+            );
+            expect(gate).toBeDefined();
+            expect(Math.max(...stopTimesOf())).toBeCloseTo(2.105, 6);
+
+            vi.clearAllMocks();
+            synth = new PolyphonicSynth();
+            const padBefore = mockAudioContext.createGain.mock.results.length;
+            synth.playChord(['C4', 'E4', 'G4'], 2.0, 1.0, 'pad', [], 4, 0.5);
+            const padGains = mockAudioContext.createGain.mock.results.slice(padBefore).map(r => r.value as any);
+            const padGate = padGains.find(g =>
+                g.gain.linearRampToValueAtTime.mock.calls.some((c: number[]) => c[0] === 0 && Math.abs(c[1] - 1.5) < 1e-6),
+            );
+            expect(padGate).toBeDefined();
+            expect(Math.max(...stopTimesOf())).toBeCloseTo(1.505, 6);
+        });
+
+        it('leaves default unclipped behavior unchanged and plays nothing when effectiveDuration is 0', () => {
+            const res = synth.playChord(['C4', 'E4', 'G4'], 2.0, 0, 'quarters', [], 4, 0);
+            expect(res).toEqual(['C4', 'E4', 'G4']);
+            expect(mockAudioContext.createOscillator).not.toHaveBeenCalled();
+
+            synth.playChord(['C4', 'E4', 'G4'], 2.0, 0, 'quarters', [], 4);
+            const withoutArg = startTimesOf();
+
+            vi.clearAllMocks();
+            synth = new PolyphonicSynth();
+            synth.playChord(['C4', 'E4', 'G4'], 2.0, 0, 'quarters', [], 4, 2.0);
+            expect(startTimesOf()).toEqual(withoutArg);
+            expect(withoutArg).toEqual([0, 0.5, 1, 1.5]);
+        });
+    });
 });

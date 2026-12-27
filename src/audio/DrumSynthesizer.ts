@@ -14,6 +14,11 @@ import {
 } from './voices';
 import type { VoiceHost } from './voices';
 
+const PERCUSSION_CUT_FADE_SECONDS = 0.012;
+const PERCUSSION_CHANNELS: ReadonlySet<ChannelId> = new Set([
+    'bombo', 'clave', 'shaker', 'kick', 'snare', 'hihat',
+]);
+
 /**
  * Synthesizes drum sounds using oscillators and noise buffers.
  * Contains logic for Rock drums and Argentine Folklore "Bombo Legüero".
@@ -30,8 +35,13 @@ class DrumSynthesizer {
     private outputProtection: OutputProtection;
     // Transport gains sit between the mixer strips and the outputs so stop() can fade everything at once.
     private drumTransport: GainNode;
+    // Dedicated cut bus for percussion channels only (leaves click, bass, synth and piano untouched).
+    private percussionCutBus: GainNode;
     private clickTransport: GainNode;
     private voices = new VoiceTracker();
+    private percussionVoices = new Set<{ node: AudioScheduledSourceNode; startTime: number; gates: GainNode[] }>();
+    private pendingGateGains: GainNode[] = [];
+    private scheduledCuts: Array<{ startTime: number; endTime: number; fadeEnd: number }> = [];
     private audioBuffers: Map<string, AudioBuffer> = new Map();
     public loadPromise: Promise<void> | null = null;
 
@@ -97,6 +107,10 @@ class DrumSynthesizer {
         this.drumTransport = this.context.createGain();
         this.drumTransport.connect(this.masterGain);
 
+        this.percussionCutBus = this.context.createGain();
+        this.percussionCutBus.gain.value = 1.0;
+        this.percussionCutBus.connect(this.drumTransport);
+
         // The guide click bypasses saturation/EQ: it must stay a clean, precise transient.
         this.clickTransport = this.context.createGain();
         this.clickTransport.gain.value = 0.85;
@@ -110,9 +124,15 @@ class DrumSynthesizer {
             const pannerNode = this.context.createStereoPanner();
             pannerNode.pan.value = 0.0;
 
-            // Route: gainNode -> pannerNode -> transport
+            // Route: gainNode -> pannerNode -> transport (percussion goes through percussionCutBus)
             gainNode.connect(pannerNode);
-            pannerNode.connect(name === 'click' ? this.clickTransport : this.drumTransport);
+            if (name === 'click') {
+                pannerNode.connect(this.clickTransport);
+            } else if (PERCUSSION_CHANNELS.has(name)) {
+                pannerNode.connect(this.percussionCutBus);
+            } else {
+                pannerNode.connect(this.drumTransport);
+            }
 
             // Level tap (post gain/pan, no output): the mixer meters read it.
             const analyser = this.context.createAnalyser();
@@ -178,6 +198,48 @@ class DrumSynthesizer {
     }
 
     /**
+     * Fades percussion tails to silence over [startTime, endTime) (absolute AudioContext seconds),
+     * gates overlapping scheduled percussion voices (including voices scheduled after this call)
+     * so they do not reopen on the next bar, and restores the cut bus cleanly at endTime.
+     * When lookahead allows, the short fade completes right at startTime. Leaves click, melodic
+     * channels, mutes, mixer volumes and natural source stop times untouched.
+     *
+     * (ES) Silencia colas de percusión durante un corte (terminando la rampa en startTime si hay
+     * anticipación) y bloquea cada voz afectada para que no reabra en el siguiente compás.
+     */
+    public schedulePercussionCut(startTime: number, endTime: number): void {
+        if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) {
+            return;
+        }
+        const now = this.context.currentTime;
+        this.scheduledCuts = this.scheduledCuts.filter(cut => cut.endTime > now);
+
+        const duration = endTime - startTime;
+        const fade = Math.min(PERCUSSION_CUT_FADE_SECONDS, duration * 0.25);
+        const fadeStart = Math.max(now, startTime - fade);
+        const fadeEnd = fadeStart < startTime ? startTime : Math.min(endTime, fadeStart + fade);
+
+        const cut = { startTime, endTime, fadeEnd };
+        this.scheduledCuts.push(cut);
+
+        const gain = this.percussionCutBus.gain;
+        gain.setValueAtTime(1.0, fadeStart);
+        gain.linearRampToValueAtTime(0, fadeEnd);
+        gain.setValueAtTime(1.0, endTime);
+
+        this.percussionVoices.forEach(entry => {
+            if (entry.startTime >= endTime) return;
+            this.gateVoiceAt(entry.gates, Math.max(fadeEnd, entry.startTime));
+        });
+    }
+
+    private gateVoiceAt(gates: GainNode[], stopAt: number): void {
+        gates.forEach(gate => {
+            gate.gain.setValueAtTime(0, stopAt);
+        });
+    }
+
+    /**
      * Cuts every scheduled or ringing voice with a short fade (no clicks), then restores the transport.
      * (ES) Corta todas las voces agendadas o sonando con un fade corto.
      */
@@ -190,6 +252,11 @@ class DrumSynthesizer {
             t.gain.linearRampToValueAtTime(0, now + fadeSeconds);
             t.gain.setValueAtTime(level, now + fadeSeconds + 0.005);
         });
+        this.percussionCutBus.gain.cancelScheduledValues(now);
+        this.percussionCutBus.gain.setValueAtTime(1.0, now);
+        this.scheduledCuts = [];
+        this.percussionVoices.clear();
+        this.pendingGateGains = [];
         this.voices.stopAll(now + fadeSeconds);
     }
 
@@ -199,11 +266,16 @@ class DrumSynthesizer {
 
     public dispose() {
         this.voices.stopAll(this.context.currentTime);
+        this.scheduledCuts = [];
+        this.percussionVoices.clear();
+        this.pendingGateGains.forEach(gate => this.releaseGain(gate));
+        this.pendingGateGains = [];
         Object.values(this.channels).forEach(ch => {
             ch.gain.disconnect();
             ch.panner.disconnect();
             ch.analyser.disconnect();
         });
+        this.percussionCutBus.disconnect();
         this.drumTransport.disconnect();
         this.clickTransport.disconnect();
         this.masterGain.disconnect();
@@ -212,13 +284,39 @@ class DrumSynthesizer {
         this.outputProtection.dispose();
     }
 
-    private startVoice(node: AudioScheduledSourceNode, time: number) {
+    private startVoice(node: AudioScheduledSourceNode, time: number, isPercussion: boolean = true) {
         node.start(time);
         this.voices.add(node);
+        if (!isPercussion) return;
+
+        const gates = this.pendingGateGains;
+        this.pendingGateGains = [];
+        const entry = { node, startTime: time, gates };
+        this.percussionVoices.add(entry);
+
+        const now = this.context.currentTime;
+        this.scheduledCuts = this.scheduledCuts.filter(cut => cut.endTime > now);
+        this.scheduledCuts.forEach(cut => {
+            if (time < cut.endTime) {
+                this.gateVoiceAt(gates, Math.max(cut.fadeEnd, time));
+            }
+        });
+
+        node.addEventListener('ended', () => {
+            this.percussionVoices.delete(entry);
+            gates.forEach(gate => this.releaseGain(gate));
+        }, { once: true });
     }
 
     private connectVoiceToChannel(voiceNode: AudioNode, channelName: ChannelId) {
         const chanNode = this.getChannelNode(channelName);
+        if (PERCUSSION_CHANNELS.has(channelName)) {
+            const gate = this.getGain();
+            voiceNode.connect(gate);
+            gate.connect(chanNode);
+            this.pendingGateGains.push(gate);
+            return;
+        }
         voiceNode.connect(chanNode);
     }
 
@@ -272,12 +370,12 @@ class DrumSynthesizer {
         gainNode.gain.setValueAtTime(gainVal, time);
 
         source.connect(gainNode);
-        gainNode.connect(channel.gain);
+        this.connectVoiceToChannel(gainNode, channelName);
         source.onended = () => {
             this.releaseGain(gainNode);
         };
 
-        this.startVoice(source, time);
+        this.startVoice(source, time, channelName !== 'click');
         return true;
     }
 
@@ -489,7 +587,19 @@ class DrumSynthesizer {
 
     /** Plays a standard Metronome Click. */
     public playClick(time: number, velocity: number = 1.0) {
-        synthClick(this.host, time, velocity);
+        synthClick({
+            context: this.context,
+            noiseBuffer: this.noiseBuffer,
+            bomboBuffer: this.bomboBuffer,
+            aroBuffer: this.aroBuffer,
+            getGain: () => this.getGain(),
+            getFilter: () => this.getFilter(),
+            releaseGain: (node) => this.releaseGain(node),
+            releaseFilter: (node) => this.releaseFilter(node),
+            startVoice: (node, t) => this.startVoice(node, t, false),
+            connectVoiceToChannel: (node, channel) => this.connectVoiceToChannel(node, channel),
+            nextShakerPush: () => this.shakerState,
+        }, time, velocity);
     }
 
     public playCaja(time: number, velocity: number = 1.0, modifier?: string) {

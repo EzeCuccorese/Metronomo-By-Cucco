@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitForElementToBeRemoved } from '@testing-library/react';
 import { useState } from 'react';
 import { DEFAULT_PERFORMANCE, type PerformanceSettings } from '../../audio/performanceSettings';
+import type { ArrangementCues } from '../../audio/arrangementCues';
 import { PerformanceDialog } from '../PerformanceDialog';
+
+type PerformanceWithCues = PerformanceSettings & { cues?: ArrangementCues };
 
 function Harness({ initial = DEFAULT_PERFORMANCE, onChange }: { initial?: PerformanceSettings; onChange?: (next: PerformanceSettings) => void }) {
     const [value, setValue] = useState<PerformanceSettings>(initial);
@@ -138,5 +141,65 @@ describe('PerformanceDialog', () => {
             expect(humanize).toHaveAttribute('aria-valuetext', expected);
             expect(onChange).toHaveBeenLastCalledWith({ ...DEFAULT_PERFORMANCE, humanizeMs: windowMs });
         }
+    });
+
+    it('keeps Fraseo collapsed initially, updates cues, clarifies folk forms, and clears cues on reset', async () => {
+        const onChange = vi.fn();
+        render(<Harness onChange={onChange} />);
+        fireEvent.click(screen.getByTestId('performance-trigger'));
+        await screen.findByRole('dialog', { name: 'Interpretación' });
+
+        const toggle = screen.getByTestId('performance-cues-toggle');
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByTestId('performance-cues-panel')).toBeNull();
+
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByTestId('performance-cues-note')).toHaveTextContent(/formas folclóricas/i);
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Entrada de un compás solo percusión' }));
+        expect(onChange).toHaveBeenLastCalledWith({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 0, ending: false },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cada 4 compases' }));
+        expect(onChange).toHaveBeenLastCalledWith({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 4, ending: false },
+        });
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Final solo primer pulso del último compás' }));
+        expect(onChange).toHaveBeenLastCalledWith({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 4, ending: true },
+        });
+
+        const reset = screen.getByTestId('performance-reset');
+        expect(reset).toBeEnabled();
+        fireEvent.click(reset);
+        const resetArg = onChange.mock.calls.at(-1)![0] as PerformanceWithCues;
+        expect(resetArg).toEqual(DEFAULT_PERFORMANCE);
+        expect(resetArg.cues).toBeUndefined();
+        expect(reset).toBeDisabled();
+    });
+
+    it('treats missing cues as defaults and omits cues when toggled back to default values', async () => {
+        const onChange = vi.fn();
+        render(<Harness onChange={onChange} />);
+        fireEvent.click(screen.getByTestId('performance-trigger'));
+        await screen.findByRole('dialog', { name: 'Interpretación' });
+
+        fireEvent.click(screen.getByTestId('performance-cues-toggle'));
+        fireEvent.click(screen.getByRole('button', { name: 'Cada 8 compases' }));
+        expect(onChange).toHaveBeenLastCalledWith({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: false, breakEvery: 8, ending: false },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'No, sin cortes' }));
+        const reverted = onChange.mock.calls.at(-1)![0] as PerformanceWithCues;
+        expect(reverted.cues).toBeUndefined();
+        expect(screen.getByTestId('performance-reset')).toBeDisabled();
     });
 });

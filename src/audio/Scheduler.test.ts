@@ -11,6 +11,7 @@ vi.mock('./AudioContextManager', () => ({
 const drum = {
     play: vi.fn(),
     playPreview: vi.fn(),
+    schedulePercussionCut: vi.fn(),
     silence: vi.fn(),
     dispose: vi.fn(),
     getChannelNode: vi.fn(() => ({})),
@@ -1694,6 +1695,399 @@ describe('Scheduler', () => {
             } finally {
                 spy.mockRestore();
             }
+        });
+    });
+
+    describe('arrangement cues integration', () => {
+        it('plays intro bar with percussion and click only while advancing harmony to bar 1', () => {
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['F4', 'A4', 'C5'], ['G4', 'B4', 'D5'], ['C4', 'E4', 'G4']]);
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setPattern(makePattern({ subdivision: 4, steps: [{ step: 1, instrument: 'kick', velocity: 0.8 }] }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: true, breakEvery: 0, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 3.1); // bar 0: 0.05..2.05 (intro), bar 1 starts at 2.05
+
+            // Bar 0 has percussion + click, zero chords.
+            expect(playsOf('kick').filter(k => k.time < 2.0)).toHaveLength(1);
+            expect(playsOf('click').filter(c => c.time < 2.0)).toHaveLength(4);
+            expect(poly.playChord.mock.calls.filter(c => (c[2] as number) < 2.0)).toHaveLength(0);
+
+            // Bar 1 plays the 3rd chord (index 2, since bar 0 had 2 half-bar segments).
+            const bar1Chords = poly.playChord.mock.calls.filter(c => (c[2] as number) >= 2.0);
+            expect(bar1Chords.length).toBeGreaterThanOrEqual(1);
+            expect(bar1Chords[0][0]).toEqual(['G4', 'B4', 'D5']);
+        });
+
+        it('mutes percussion and pre-scheduled bass/piano attacks on break beat 4 in 4/4 while keeping click and user melody', () => {
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4']]);
+            scheduler.setAccompanimentStyle('piano');
+            scheduler.setMelody({
+                bars: 1,
+                subdivision: 4,
+                notes: [{ step: 3, midi: 76, velocity: 0.8, length: 1 }],
+            });
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [
+                    { step: 1, instrument: 'kick', velocity: 0.8 },
+                    { step: 2, instrument: 'snare', velocity: 0.7 },
+                    { step: 3, instrument: 'kick', velocity: 0.8 },
+                    { step: 4, instrument: 'snare', velocity: 0.7 },
+                ],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 8.1); // bars 0..3; bar 3 runs 6.05..8.05, break beat 4 = 7.55..8.05
+
+            // Click stays exact on all 4 beats of bar 3.
+            const bar3Clicks = playsOf('click').filter(c => c.time >= 6.0 && c.time < 8.0);
+            expect(bar3Clicks).toHaveLength(4);
+
+            // Drums are muted on beat 4 (7.55 s) of bar 3.
+            expect(playsOf('snare').filter(s => s.time >= 7.5 && s.time < 8.0)).toHaveLength(0);
+            expect(playsOf('kick').filter(k => k.time >= 6.0 && k.time < 7.5)).toHaveLength(2);
+
+            // Harmony piano has no new attack at or after 7.55 s in bar 3.
+            const bar3BreakPiano = piano.play.mock.calls.filter(
+                c => c[4] === 'harmony' && (c[1] as number) >= 7.5 && (c[1] as number) < 8.0,
+            );
+            expect(bar3BreakPiano).toHaveLength(0);
+
+            // User melody on beat 4 is never muted.
+            const bar3Melody = piano.play.mock.calls.filter(
+                c => c[4] === 'melody' && (c[1] as number) >= 7.5 && (c[1] as number) < 8.0,
+            );
+            expect(bar3Melody.length).toBeGreaterThanOrEqual(1);
+        });
+
+        it('mutes the second dotted-quarter group on break bars in compound 6/8', () => {
+            scheduler.setPattern(makePattern({
+                timeSignature: [6, 8],
+                subdivision: 6,
+                steps: [
+                    { step: 1, instrument: 'bombo_leguero', velocity: 0.9 },
+                    { step: 2, instrument: 'hihat', velocity: 0.5 },
+                    { step: 3, instrument: 'hihat', velocity: 0.5 },
+                    { step: 4, instrument: 'bombo_leguero', velocity: 0.8 },
+                    { step: 5, instrument: 'hihat', velocity: 0.5 },
+                    { step: 6, instrument: 'hihat', velocity: 0.5 },
+                ],
+            }));
+            scheduler.setTempo(120); // 6/8 bar = 1.5 s (group 1: 0..0.75, group 2: 0.75..1.5)
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 6.1); // bar 3 runs 4.55..6.05; break starts at 5.30
+
+            expect(playsOf('click').filter(c => c.time >= 4.5 && c.time < 6.0)).toHaveLength(6);
+            expect(playsOf('bombo_leguero').filter(b => b.time >= 4.5 && b.time < 5.29)).toHaveLength(1);
+            expect(playsOf('bombo_leguero').filter(b => b.time >= 5.29 && b.time < 6.0)).toHaveLength(0);
+            expect(playsOf('hihat').filter(h => h.time >= 5.29 && h.time < 6.0)).toHaveLength(0);
+        });
+
+        it('plays only the first musical group on the final bar when ending is enabled and finishCycle is called', () => {
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['D4', 'F4', 'A4'], ['E4', 'G4', 'B4'], ['F4', 'A4', 'C5']]);
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [
+                    { step: 1, instrument: 'kick', velocity: 0.9 },
+                    { step: 2, instrument: 'snare', velocity: 0.7 },
+                    { step: 3, instrument: 'kick', velocity: 0.8 },
+                    { step: 4, instrument: 'snare', velocity: 0.7 },
+                ],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 0, ending: true },
+            });
+            scheduler.start();
+            run(scheduler, 0.2); // inside bar 0
+            scheduler.finishCycle();
+            run(scheduler, 4.2); // bar 0 plays normally (0.05..2.05), bar 1 is final (2.05..4.05)
+
+            // Bar 0 plays all drum hits normally.
+            expect(playsOf('kick').filter(k => k.time < 2.0)).toHaveLength(2);
+            expect(playsOf('snare').filter(s => s.time < 2.0)).toHaveLength(2);
+
+            // Bar 1 is the final bar: beat 1 plays, beats 2..4 are muted for drums and click stays exact.
+            expect(playsOf('kick').filter(k => k.time >= 2.0 && k.time < 4.0)).toHaveLength(1);
+            expect(playsOf('snare').filter(s => s.time >= 2.0 && s.time < 4.0)).toHaveLength(0);
+            expect(playsOf('click').filter(c => c.time >= 2.0 && c.time < 4.0)).toHaveLength(4);
+            // The chord at bar 1 downbeat (2.05 s) keeps original duration (1.0 s) and passes clipped 7th arg (0.5 s).
+            const bar1Chords = poly.playChord.mock.calls.filter(c => (c[2] as number) >= 2.0);
+            expect(bar1Chords).toHaveLength(1);
+            expect(bar1Chords[0][1]).toBeCloseTo(1.0, 6);
+            expect(bar1Chords[0][6]).toBeCloseTo(0.5, 6);
+            // Percussion cut is scheduled once for the final bar tail (2.55..4.05 s).
+            expect(drum.schedulePercussionCut).toHaveBeenCalledTimes(1);
+            expect(drum.schedulePercussionCut.mock.calls[0][0]).toBeCloseTo(2.55, 6);
+            expect(drum.schedulePercussionCut.mock.calls[0][1]).toBeCloseTo(4.05, 6);
+            expect(scheduler.getIsPlaying()).toBe(false);
+        });
+
+        it('does not apply a partial ending cut when finishCycle is requested mid-bar', () => {
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['G4', 'B4', 'D5']]);
+            scheduler.setAccompanimentStyle('band_bossa');
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [
+                    { step: 1, instrument: 'kick', velocity: 0.9 },
+                    { step: 2, instrument: 'snare', velocity: 0.7 },
+                    { step: 3, instrument: 'kick', velocity: 0.8 },
+                    { step: 4, instrument: 'snare', velocity: 0.7 },
+                ],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 0, ending: true },
+            });
+            scheduler.start();
+            run(scheduler, 0.35); // mid bar 0 (after beat 1 at 0.05 s already scheduled)
+            scheduler.finishCycle();
+            run(scheduler, 1.9); // finishes bar 0 cleanly at 2.05 s
+
+            // Bar 0 finishes consistently with no partial ending cut on percussion or accompaniment.
+            expect(playsOf('kick').filter(k => k.time < 2.0)).toHaveLength(2);
+            expect(playsOf('snare').filter(s => s.time < 2.0)).toHaveLength(2);
+            expect(drum.schedulePercussionCut).not.toHaveBeenCalled();
+            expect(scheduler.getIsPlaying()).toBe(false);
+        });
+
+        it('keeps original segmentDuration and passes 7th effectiveDuration arg only when a break clips polySynth', () => {
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4']]);
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setPattern(makePattern({
+                timeSignature: [4, 4],
+                subdivision: 4,
+                steps: [{ step: 1, instrument: 'kick', velocity: 0.8 }],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 8.1); // bars 0..3; bar 3 break starts at 7.55 s
+
+            // Bar 0..2 chords use original 6-arg signature (no 7th effectiveDuration arg).
+            const earlyChords = poly.playChord.mock.calls.filter(c => (c[2] as number) < 6.0);
+            expect(earlyChords.length).toBeGreaterThan(0);
+            earlyChords.forEach(call => expect(call).toHaveLength(6));
+
+            // Bar 3 slot at 7.05 s keeps duration 1.0 s (arg 2) and passes clipped 0.5 s (arg 7).
+            const bar3Clipped = poly.playChord.mock.calls.find(c => Math.abs((c[2] as number) - 7.05) < 1e-6);
+            expect(bar3Clipped).toBeDefined();
+            expect(bar3Clipped![1]).toBeCloseTo(1.0, 6);
+            expect(bar3Clipped![6]).toBeCloseTo(0.5, 6);
+
+            // Percussion cut scheduled once for bar 3 break (7.55..8.05 s).
+            expect(drum.schedulePercussionCut).toHaveBeenCalledTimes(1);
+            expect(drum.schedulePercussionCut.mock.calls[0][0]).toBeCloseTo(7.55, 6);
+            expect(drum.schedulePercussionCut.mock.calls[0][1]).toBeCloseTo(8.05, 6);
+        });
+
+        it('ignores arrangement cues while a folk form is active', () => {
+            scheduler.configureFormas(true, 'Chacarera Simple', 2);
+            scheduler.setHarmonyProgression([['A3', 'C4', 'E4']]);
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [{ step: 4, instrument: 'snare', velocity: 0.7 }],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: true, breakEvery: 4, ending: true },
+            });
+            scheduler.start();
+            run(scheduler, 8.2); // bars 0..3 (Precuenta = 2 bars, Intro = 2 bars)
+
+            // Bar 3 (end of Intro) still plays snare on beat 4 (break cue ignored in formas).
+            expect(playsOf('snare').filter(s => s.time >= 7.5 && s.time < 8.0)).toHaveLength(1);
+        });
+
+        it('mutes a drum hit pushed by humanize into the break zone', () => {
+            scheduler.setPattern(makePattern({
+                subdivision: 16,
+                // Step 12 sits just before beat 4 (1.50 s); positive jitter pushes it into the break.
+                steps: [{ step: 12, instrument: 'snare', velocity: 0.8 }],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                seed: 31,
+                humanizeMs: 30,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 8.1);
+
+            const bar3BreakSnares = playsOf('snare').filter(s => s.time >= 7.55 && s.time < 8.05);
+            expect(bar3BreakSnares).toHaveLength(0);
+        });
+
+        it('defers acceleration (120 -> 240) and deceleration (120 -> 60) during a cut bar without shifting the boundary or losing next-bar hits', () => {
+            const runDeferredTempo = (nextBpm: number, nextBeatSeconds: number) => {
+                drum.play.mockClear();
+                drum.schedulePercussionCut.mockClear();
+                poly.playChord.mockClear();
+                ctx.currentTime = 0;
+                const events: PlaybackEvent[] = [];
+                const local = new Scheduler();
+                local.setOnPlaybackUpdate(e => events.push(e));
+                local.setHarmonyProgression([['C4', 'E4', 'G4']]);
+                local.setAccompanimentStyle('pad');
+                local.setPattern(makePattern({
+                    subdivision: 4,
+                    steps: [
+                        { step: 1, instrument: 'kick', velocity: 0.9 },
+                        { step: 2, instrument: 'kick', velocity: 0.8 },
+                        { step: 3, instrument: 'kick', velocity: 0.8 },
+                        { step: 4, instrument: 'kick', velocity: 0.8 },
+                    ],
+                }));
+                local.setTempo(120);
+                local.setPerformance({
+                    ...DEFAULT_PERFORMANCE,
+                    cues: { intro: false, breakEvery: 4, ending: false },
+                });
+                local.start();
+                run(local, 6.4); // inside bar 3 (6.05..8.05 s, cut scheduled at 7.55..8.05 s)
+                local.setTempo(nextBpm);
+                expect(local.getTempo()).toBe(120);
+                run(local, 3.0);
+                local.stop();
+                local.dispose();
+
+                // Bar 3 cut window stays strictly 7.55..8.05 s.
+                expect(drum.schedulePercussionCut).toHaveBeenCalledTimes(1);
+                expect(drum.schedulePercussionCut.mock.calls[0][0]).toBeCloseTo(7.55, 6);
+                expect(drum.schedulePercussionCut.mock.calls[0][1]).toBeCloseTo(8.05, 6);
+
+                // Bar 4 starts at EXACTLY 8.05 s at the requested BPM with no lost hits.
+                const bar4Clicks = playsOf('click').filter(c => c.time >= 8.05 - 1e-6);
+                expect(bar4Clicks[0].time).toBeCloseTo(8.05, 6);
+                expect(bar4Clicks[1].time - bar4Clicks[0].time).toBeCloseTo(nextBeatSeconds, 6);
+                const bar4Kicks = playsOf('kick').filter(k => k.time >= 8.05 - 1e-6);
+                expect(bar4Kicks[0].time).toBeCloseTo(8.05, 6);
+
+                // No harmony attack falls inside the break window (7.55..8.05 s).
+                const breakChords = poly.playChord.mock.calls.filter(
+                    c => (c[2] as number) >= 7.55 - 1e-6 && (c[2] as number) < 8.05 - 1e-6,
+                );
+                expect(breakChords).toHaveLength(0);
+
+                // Pending visual events from bar 3 keep 120 BPM; bar 4 events report the new BPM.
+                const bar3Visual = events.find(e => e.totalBars === 3);
+                const bar4Visual = events.find(e => e.totalBars === 4);
+                expect(bar3Visual?.bpm).toBe(120);
+                expect(bar4Visual?.bpm).toBe(nextBpm);
+            };
+
+            runDeferredTempo(240, 0.25);
+            runDeferredTempo(60, 1.0);
+        });
+
+        it('still defers tempo changes requested during the lookahead window before step 0 of the next bar', () => {
+            scheduler.setPattern(makePattern({
+                subdivision: 4,
+                steps: [{ step: 1, instrument: 'kick', velocity: 0.9 }],
+            }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            // Advance to 7.90 s (horizon 8.00 s): step 3 of bar 3 (7.55 s) is scheduled,
+            // currentStepIndex wrapped to 0, and bar 4 (8.05 s) has NOT been scheduled yet.
+            run(scheduler, 7.9);
+            scheduler.setTempo(240);
+            expect(scheduler.getTempo()).toBe(120);
+
+            run(scheduler, 1.0);
+            const bar4Clicks = playsOf('click').filter(c => c.time >= 8.0 - 1e-6);
+            expect(bar4Clicks[0].time).toBeCloseTo(8.05, 6);
+            expect(bar4Clicks[1].time).toBeCloseTo(8.3, 6);
+        });
+
+        it('applies the latest deferred BPM, supports reverting to original, and preserves requested BPM after stop', () => {
+            scheduler.setPattern(makePattern({ subdivision: 4, steps: [] }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 6.4); // bar 3 cut active
+            scheduler.setTempo(240);
+            scheduler.setTempo(180);
+            run(scheduler, 2.0);
+            expect(scheduler.getTempo()).toBe(180);
+            scheduler.stop();
+
+            // Reverting back to original BPM during a cut bar cancels the deferred change.
+            drum.play.mockClear();
+            ctx.currentTime = 0;
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 6.4);
+            scheduler.setTempo(240);
+            scheduler.setTempo(120);
+            run(scheduler, 2.2);
+            expect(scheduler.getTempo()).toBe(120);
+
+            // Stopping during a cut bar preserves the last requested BPM.
+            ctx.currentTime = 0;
+            scheduler.stop();
+            scheduler.start();
+            run(scheduler, 6.4);
+            scheduler.setTempo(200);
+            scheduler.stop();
+            expect(scheduler.getTempo()).toBe(200);
+        });
+
+        it('keeps immediate tempo changes on non-cut bars and lets deferred BPM override trainer at the bar line', () => {
+            scheduler.setPattern(makePattern({ subdivision: 4, steps: [] }));
+            scheduler.setTempo(120);
+            scheduler.setPerformance({
+                ...DEFAULT_PERFORMANCE,
+                cues: { intro: false, breakEvery: 4, ending: false },
+            });
+            scheduler.start();
+            run(scheduler, 0.4); // bar 0 (no cut)
+            scheduler.setTempo(150);
+            expect(scheduler.getTempo()).toBe(150);
+            scheduler.stop();
+
+            // Trainer active during bar 3 cut: user deferred BPM wins cleanly at bar 4.
+            ctx.currentTime = 0;
+            scheduler.configureTrainer({
+                active: true,
+                startBpm: 120,
+                targetBpm: 160,
+                barsPerStep: 4,
+                bpmIncrement: 10,
+                mode: 'linear',
+            });
+            scheduler.start();
+            run(scheduler, 6.4);
+            scheduler.setTempo(140);
+            run(scheduler, 2.2);
+            expect(scheduler.getTempo()).toBe(140);
         });
     });
 });

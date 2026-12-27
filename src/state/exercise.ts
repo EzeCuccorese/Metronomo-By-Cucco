@@ -1,5 +1,10 @@
 import { FORM_GENRES, type FormGenre, type TrainerConfig } from '../audio/Scheduler';
-import { DEFAULT_PERFORMANCE, isPerformanceSettings, type PerformanceSettings } from '../audio/performanceSettings';
+import {
+    DEFAULT_PERFORMANCE,
+    isDefaultArrangementCues,
+    isPerformanceSettings,
+    type PerformanceSettings,
+} from '../audio/performanceSettings';
 import type { FormasSettings, SilenceSettings } from '../components/PracticeModes';
 import { getBasePattern, isValidPattern } from '../rhythms/patternLibrary';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
@@ -26,7 +31,17 @@ export function isDefaultPerformance(p: PerformanceSettings): boolean {
         p.humanizeMs === DEFAULT_PERFORMANCE.humanizeMs &&
         p.density === DEFAULT_PERFORMANCE.density &&
         p.articulation === DEFAULT_PERFORMANCE.articulation &&
-        p.variation === DEFAULT_PERFORMANCE.variation;
+        p.variation === DEFAULT_PERFORMANCE.variation &&
+        (p.cues === undefined || isDefaultArrangementCues(p.cues));
+}
+
+function normalizePerformance(p: PerformanceSettings | undefined): PerformanceSettings | undefined {
+    if (p === undefined || isDefaultPerformance(p)) return undefined;
+    const { cues, ...rest } = p;
+    if (cues === undefined || isDefaultArrangementCues(cues)) {
+        return rest;
+    }
+    return { ...rest, cues: { ...cues } };
 }
 
 export interface PracticeSettings {
@@ -88,8 +103,9 @@ export function migrateExercise(v: unknown): Exercise | undefined {
         channels: migrated.channels,
         solo: migrated.solo,
     };
-    if (performance !== undefined && !isDefaultPerformance(performance)) {
-        base.performance = performance;
+    const normalizedPerformance = normalizePerformance(performance);
+    if (normalizedPerformance !== undefined) {
+        base.performance = normalizedPerformance;
     }
     return base;
 }

@@ -17,6 +17,10 @@
     padding-top: 12px;
 }
 
+.performance-dialog .MuiDialogContent-root > * {
+    flex-shrink: 0;
+}
+
 .performance-note {
     margin: 0;
     padding: 10px 12px;
@@ -101,6 +105,72 @@
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
+}
+
+.performance-cues {
+    border: 1px solid var(--skin-border-strong);
+    border-radius: 12px;
+    background: var(--skin-recessed);
+    overflow: hidden;
+}
+
+.performance-cues .performance-cues-toggle {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-transform: none;
+    color: inherit;
+    font-weight: 600;
+}
+
+.performance-cues-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.performance-cues-badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--skin-accent);
+}
+
+.performance-cues-chevron {
+    transition: transform 0.15s ease;
+}
+
+.performance-cues-chevron.expanded {
+    transform: rotate(180deg);
+}
+
+.performance-cues-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 12px 12px;
+    border-top: 1px solid var(--skin-border-strong);
+}
+
+.performance-cues-note {
+    margin: 10px 0 0;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    opacity: 0.9;
+}
+
+.performance-cues-switch {
+    margin: 0 !important;
+    min-height: 44px;
+    align-items: center;
+}
+
+.performance-cues-switch .MuiFormControlLabel-label {
+    font-size: 0.875rem;
+    line-height: 1.3;
 }
 
 .performance-actions button {

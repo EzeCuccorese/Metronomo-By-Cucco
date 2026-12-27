@@ -6,6 +6,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getBasePattern } from '../rhythms/patternLibrary';
 import { DEFAULT_PERFORMANCE, type PerformanceSettings } from '../audio/performanceSettings';
+import { DEFAULT_ARRANGEMENT_CUES } from '../audio/arrangementCues';
 import { readExercises } from '../state/exercise';
 import { STORAGE_PREFIX } from '../state/storage';
 import { useExercises } from './useExercises';
@@ -99,6 +100,52 @@ describe('practice snapshots', () => {
         rerender({ perf: DEFAULT_PERFORMANCE });
         act(() => result.current.save(details, result.current.items[0]));
         expect(result.current.items[0].performance).toBeUndefined();
+    });
+
+    it('validates, preserves active arrangement cues, omits default cues, and avoids backup conflicts', () => {
+        const customNoCues: PerformanceSettings = { seed: 42, humanizeMs: 0, density: 'full', articulation: 'normal', variation: 0 };
+        const customWithDefaultCues: PerformanceSettings = { ...customNoCues, cues: DEFAULT_ARRANGEMENT_CUES };
+        const onlyCuesActive: PerformanceSettings = { ...DEFAULT_PERFORMANCE, cues: { intro: true, breakEvery: 4, ending: false } };
+        const { result, rerender } = renderHook(
+            ({ perf }: { perf?: PerformanceSettings }) => useExample(false, perf),
+            { initialProps: { perf: { ...DEFAULT_PERFORMANCE, cues: DEFAULT_ARRANGEMENT_CUES } as PerformanceSettings } },
+        );
+
+        // Explicit default cues with default performance omit the performance field altogether.
+        act(() => result.current.save(details));
+        const savedDefault = result.current.items[0];
+        expect(savedDefault.performance).toBeUndefined();
+
+        const legacy = { ...savedDefault };
+        const explicitDefaultCues = { ...savedDefault, performance: { ...DEFAULT_PERFORMANCE, cues: DEFAULT_ARRANGEMENT_CUES } };
+        expect(readExercises([explicitDefaultCues])).toEqual([legacy]);
+        const mergedDefault = mergeArchive(
+            { version: 1, exercises: [legacy], history: [], routines: [], songs: [], cursor: null },
+            { version: 1, exercises: [explicitDefaultCues], history: [], routines: [], songs: [], cursor: null },
+        );
+        expect(mergedDefault.conflicts).toBe(0);
+        expect(mergedDefault.archive.exercises).toHaveLength(1);
+
+        // Custom performance with explicit default cues deduplicates cleanly against custom without cues.
+        const exCustomNoCues = { ...savedDefault, performance: customNoCues };
+        const exCustomDefaultCues = { ...savedDefault, performance: customWithDefaultCues };
+        expect(readExercises([exCustomDefaultCues])).toEqual([exCustomNoCues]);
+        const mergedCustom = mergeArchive(
+            { version: 1, exercises: [exCustomNoCues], history: [], routines: [], songs: [], cursor: null },
+            { version: 1, exercises: [exCustomDefaultCues], history: [], routines: [], songs: [], cursor: null },
+        );
+        expect(mergedCustom.conflicts).toBe(0);
+        expect(mergedCustom.archive.exercises).toHaveLength(1);
+
+        // Invalid cues payloads are rejected cleanly.
+        expect(readExercises([{ ...savedDefault, performance: { ...DEFAULT_PERFORMANCE, cues: { intro: true, breakEvery: 7, ending: false } } }])).toEqual([]);
+
+        // Active cues alone are preserved across save and load.
+        rerender({ perf: onlyCuesActive });
+        act(() => result.current.save(details, savedDefault));
+        expect(result.current.items[0].performance).toEqual(onlyCuesActive);
+        act(() => result.current.load(result.current.items[0]));
+        expect(restore).toHaveBeenLastCalledWith(expect.objectContaining({ performance: onlyCuesActive }));
     });
 });
 

@@ -341,4 +341,100 @@ describe('DrumSynthesizer (real Web Audio, offline render)', () => {
             expect(diffR).toBeLessThan(1e-4);
         });
     });
+
+    describe('schedulePercussionCut (phase 6B)', () => {
+        async function createCutSynth(seconds: number, useSynthesis: boolean) {
+            const ctx = createOfflineContext(seconds, 48000);
+            const synth = new DrumSynthesizer();
+            await synth.loadPromise;
+            if (useSynthesis) {
+                (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+            }
+            return { ctx, synth };
+        }
+
+        it('silences crash tail during the cut and prevents it from reopening at endTime while preserving click and next bar', async () => {
+            const { ctx, synth } = await createCutSynth(2.5, true);
+            synth.play('crash', 1.575, 1.0);
+            synth.play('click', 1.75, 1.0);
+            synth.play('kick', 2.05, 1.0);
+            synth.schedulePercussionCut(1.7, 2.05);
+
+            const audio = await render(ctx);
+            synth.dispose();
+
+            const beforeCut = audio.peak(1.575, 1.69);
+            const clickDuringCut = audio.peak(1.75, 1.82);
+            const silentTailDuringCut = audio.peak(1.85, 2.04);
+            const nextBarKick = audio.peak(2.05, 2.25);
+
+            console.log(`[cut 6B synth] before=${beforeCut.toFixed(4)} click=${clickDuringCut.toFixed(4)} tail=${silentTailDuringCut.toFixed(6)} nextBar=${nextBarKick.toFixed(4)}`);
+            expect(beforeCut).toBeGreaterThan(0.1);
+            expect(clickDuringCut).toBeGreaterThan(0.1);
+            expect(silentTailDuringCut).toBeLessThan(1e-3);
+            expect(nextBarKick).toBeGreaterThan(0.1);
+        });
+
+        it('does not reopen a stopped crash tail after endTime when cut is scheduled BEFORE the crash (synth & sample)', async () => {
+            for (const useSynthesis of [true, false]) {
+                const { ctx, synth } = await createCutSynth(2.5, useSynthesis);
+                synth.setChannelMute('click', true);
+                // Match Scheduler ordering: cut is registered at bar start, BEFORE the crash at step 12.
+                synth.schedulePercussionCut(1.7, 2.05);
+                synth.play('crash', 1.575, 1.0);
+
+                const audio = await render(ctx);
+                synth.dispose();
+
+                const beforeCut = audio.peak(1.575, 1.68);
+                const rightAtCutStart = audio.peak(1.701, 1.75);
+                const duringCut = audio.peak(1.701, 2.04);
+                const afterEndTime = audio.peak(2.06, 2.45);
+
+                console.log(`[cut 6B pre-scheduled ${useSynthesis ? 'synth' : 'sample'}] before=${beforeCut.toFixed(4)} start=${rightAtCutStart.toFixed(6)} during=${duringCut.toFixed(6)} after=${afterEndTime.toFixed(6)}`);
+                expect(beforeCut).toBeGreaterThan(0.05);
+                expect(rightAtCutStart).toBeLessThan(1e-3);
+                expect(duringCut).toBeLessThan(1e-3);
+                expect(afterEndTime).toBeLessThan(1e-3);
+            }
+        });
+
+        it('does not reopen a stopped crash tail after endTime when cut is scheduled AFTER the crash', async () => {
+            const { ctx, synth } = await createCutSynth(2.5, true);
+            synth.setChannelMute('click', true);
+            synth.play('crash', 1.575, 1.0);
+            synth.schedulePercussionCut(1.7, 2.05);
+
+            const audio = await render(ctx);
+            synth.dispose();
+
+            const beforeCut = audio.peak(1.575, 1.68);
+            const duringCut = audio.peak(1.701, 2.04);
+            const afterEndTime = audio.peak(2.06, 2.45);
+
+            console.log(`[cut 6B post-scheduled] before=${beforeCut.toFixed(4)} during=${duringCut.toFixed(6)} after=${afterEndTime.toFixed(6)}`);
+            expect(beforeCut).toBeGreaterThan(0.1);
+            expect(duringCut).toBeLessThan(1e-3);
+            expect(afterEndTime).toBeLessThan(1e-3);
+        });
+
+        it('cancels a scheduled cut automation on silence() so restarting plays normally', async () => {
+            const { ctx, synth } = await createCutSynth(1.0, true);
+            synth.schedulePercussionCut(0.2, 0.8);
+
+            let restarted = false;
+            const audio = await render(ctx, (time) => {
+                if (!restarted && time >= 0.05) {
+                    restarted = true;
+                    synth.silence(0.01);
+                    synth.play('kick', 0.35, 1.0);
+                }
+            });
+            synth.dispose();
+
+            const restartedHit = audio.peak(0.35, 0.55);
+            console.log(`[cut 6B cancel-on-silence] restartedHit=${restartedHit.toFixed(4)}`);
+            expect(restartedHit).toBeGreaterThan(0.1);
+        });
+    });
 });

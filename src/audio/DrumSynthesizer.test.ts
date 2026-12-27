@@ -341,7 +341,11 @@ describe('DrumSynthesizer', () => {
         const outputInput = (synth as any).outputProtection.input;
         expect(reaches(clickPanner, saturator)).toBe(false);
         expect(clickPanner.connect).toHaveBeenCalledWith((synth as any).clickTransport);
-        expect((synth as any).channels.kick.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.kick.panner.connect).toHaveBeenCalledWith((synth as any).percussionCutBus);
+        expect((synth as any).percussionCutBus.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.bass.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.piano.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.synth.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
         expect(saturator.oversample).toBe('none');
         expect((synth as any).clickTransport.connect).toHaveBeenCalledWith(outputInput);
         expect((synth as any).ambienceFilter.connect).toHaveBeenCalledWith(outputInput);
@@ -490,5 +494,48 @@ describe('DrumSynthesizer', () => {
         expect(synth.activeVoiceCount).toBe(1);
         synth.silence();
         expect(synth.activeVoiceCount).toBe(0);
+    });
+
+    it('schedulePercussionCut finishes the fade at startTime, gates voices scheduled before and after, preserves click and next bar, and ignores invalid ranges', () => {
+        loadAllSamples();
+        const cutGain = (synth as any).percussionCutBus.gain;
+
+        synth.schedulePercussionCut(Number.NaN, 2.0);
+        synth.schedulePercussionCut(2.0, 2.0);
+        synth.schedulePercussionCut(2.5, 2.0);
+        expect(cutGain.setValueAtTime).not.toHaveBeenCalled();
+
+        // Voice scheduled BEFORE schedulePercussionCut
+        synth.play('crash', 1.575, 1.0);
+        const crashEntry = [...(synth as any).percussionVoices][0];
+        const crashGate = crashEntry.gates[0];
+
+        synth.schedulePercussionCut(1.7, 2.05);
+
+        // Fade finishes right at startTime (1.7) when lookahead allows (currentTime = 0.1)
+        expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, expect.closeTo(1.688, 6));
+        expect(cutGain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1.7);
+        expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, 2.05);
+        expect(crashGate.gain.setValueAtTime).toHaveBeenCalledWith(0, 1.7);
+
+        // Voice scheduled AFTER schedulePercussionCut, overlapping the cut
+        synth.play('snare', 1.6, 1.0);
+        const snareEntry = [...(synth as any).percussionVoices].find(e => e.startTime === 1.6);
+        expect(snareEntry.gates[0].gain.setValueAtTime).toHaveBeenCalledWith(0, 1.7);
+
+        // Next bar voice is NOT gated
+        synth.play('kick', 2.05, 1.0);
+        const kickEntry = [...(synth as any).percussionVoices].find(e => e.startTime === 2.05);
+        expect(kickEntry.gates[0].gain.setValueAtTime).not.toHaveBeenCalledWith(0, expect.any(Number));
+
+        // Click is never tracked as a percussion voice
+        const beforeClickCount = (synth as any).percussionVoices.size;
+        synth.play('click', 1.75, 1.0);
+        expect((synth as any).percussionVoices.size).toBe(beforeClickCount);
+
+        synth.silence();
+        expect(cutGain.cancelScheduledValues).toHaveBeenCalled();
+        expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, mockAudioContext.currentTime);
+        expect((synth as any).scheduledCuts).toHaveLength(0);
     });
 });

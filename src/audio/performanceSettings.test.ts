@@ -6,10 +6,12 @@ import {
     PERFORMANCE_VARIATION_MAX,
     clampPerformanceSettings,
     createPerformanceSeed,
+    isDefaultArrangementCues,
     isPerformanceSettings,
     randomAt,
 } from './performanceSettings';
 import type { PerformanceSettings } from './performanceSettings';
+import { DEFAULT_ARRANGEMENT_CUES } from './arrangementCues';
 
 describe('performanceSettings', () => {
     it('exports safe neutral defaults', () => {
@@ -51,6 +53,17 @@ describe('performanceSettings', () => {
         expect(isPerformanceSettings({ ...valid, variation: Number.POSITIVE_INFINITY })).toBe(false);
         expect(isPerformanceSettings({ ...valid, density: 'dense' })).toBe(false);
         expect(isPerformanceSettings({ ...valid, articulation: 'legato' })).toBe(false);
+
+        // Optional arrangement cues validation.
+        expect(isPerformanceSettings({ ...valid, cues: DEFAULT_ARRANGEMENT_CUES })).toBe(true);
+        expect(isPerformanceSettings({ ...valid, cues: { intro: true, breakEvery: 4, ending: true } })).toBe(true);
+        expect(isPerformanceSettings({ ...valid, cues: { intro: false, breakEvery: 8, ending: false } })).toBe(true);
+        expect(isPerformanceSettings({ ...valid, cues: { intro: true, breakEvery: 5, ending: false } })).toBe(false);
+        expect(isPerformanceSettings({ ...valid, cues: { intro: 'yes', breakEvery: 0, ending: false } })).toBe(false);
+        expect(isPerformanceSettings({ ...valid, cues: null })).toBe(false);
+        expect(isPerformanceSettings({ ...valid, cues: [] })).toBe(false);
+        expect(isDefaultArrangementCues(DEFAULT_ARRANGEMENT_CUES)).toBe(true);
+        expect(isDefaultArrangementCues({ intro: true, breakEvery: 0, ending: false })).toBe(false);
     });
 
     it('clamps out-of-range values and restores invalid enums', () => {
@@ -81,6 +94,29 @@ describe('performanceSettings', () => {
             articulation: 'long',
             variation: 0,
         });
+
+        // Preserves active cues and keeps valid active flags if another cue field is invalid.
+        expect(clampPerformanceSettings({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 4, ending: true },
+        })).toEqual({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 4, ending: true },
+        });
+        expect(clampPerformanceSettings({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 99 as 0, ending: false },
+        })).toEqual({
+            ...DEFAULT_PERFORMANCE,
+            cues: { intro: true, breakEvery: 0, ending: false },
+        });
+        // Omits explicit default cues when normalizing.
+        const withDefaultCues = clampPerformanceSettings({
+            ...DEFAULT_PERFORMANCE,
+            cues: DEFAULT_ARRANGEMENT_CUES,
+        });
+        expect(withDefaultCues).toEqual(DEFAULT_PERFORMANCE);
+        expect('cues' in withDefaultCues).toBe(false);
     });
 
     it('generates integer seeds within [0, 999999]', () => {
