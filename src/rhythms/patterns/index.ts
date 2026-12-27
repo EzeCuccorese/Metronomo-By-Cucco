@@ -5,6 +5,7 @@ import { ARGENTINE_FOLKLORE_PATTERNS } from './argentineFolklore';
 import { ANDEAN_PATTERNS } from './andean';
 import { LATIN_CARIBBEAN_PATTERNS } from './latinCaribbean';
 import { METRONOME_PATTERNS } from './metronome';
+import { STUDY_PATTERNS } from './studyStyles';
 
 /**
  * Display order of the presets. The UI lists presets in this order, which interleaves genres,
@@ -30,6 +31,11 @@ export const PRESET_PATTERN_ORDER = [
     'candombe',
     'huayno',
     'tresDosTres',
+    'jazz_swing',
+    'pop_straight',
+    'funk_sixteenths',
+    'reggae_one_drop',
+    'tango_marcato',
     'metronome_4_4',
 ] as const;
 
@@ -40,6 +46,7 @@ const BY_ID = new Map<string, RhythmPattern>(
         ...ARGENTINE_FOLKLORE_PATTERNS,
         ...ANDEAN_PATTERNS,
         ...LATIN_CARIBBEAN_PATTERNS,
+        ...STUDY_PATTERNS,
         ...METRONOME_PATTERNS
     ].map((p) => [p.id, p]),
 );

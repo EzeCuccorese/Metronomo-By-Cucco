@@ -96,6 +96,7 @@ describe('StageMode', () => {
         const toggleMute = vi.fn();
         const mixer = {
             channels: [],
+            channelLabels: { bombo: 'Bombo', clave: 'Clave', shaker: 'Shaker', kick: 'Bombo de batería', snare: 'Redoblante', hihat: 'Hi-hat', click: 'Click', bass: 'Bajo', synth: 'Teclado', piano: 'Piano' },
             visibleChannels: [
                 { id: 'bass' as const, name: 'BAJO', volume: 0.85, pan: 0, isMuted: false },
                 { id: 'synth' as const, name: 'TECLADO', volume: 0.7, pan: -0.3, isMuted: false },

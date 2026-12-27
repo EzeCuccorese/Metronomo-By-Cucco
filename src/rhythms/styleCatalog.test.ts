@@ -7,12 +7,13 @@ import type { RhythmPattern } from './types';
 const EXPECTED_IDS = [
     'rock_basic', 'blues_shuffle', 'samba', 'chacarera', 'chacarera_trunca', 'zamba', 'gato',
     'chamame', 'salsa_clave_3_2', 'cumbia', 'salsa_clave_2_3', 'milonga_pampeana', 'bossa_nova',
-    'malambo', 'vidala', 'chaya', 'candombe', 'huayno', 'tresDosTres', 'metronome_4_4',
+    'malambo', 'vidala', 'chaya', 'candombe', 'huayno', 'tresDosTres',
+    'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato', 'metronome_4_4',
 ];
 
 describe('style catalog', () => {
-    it('contains all 20 presets in the established order with local cover routes', () => {
-        expect(STYLE_CATALOG).toHaveLength(20);
+    it('contains all 25 presets in the established order with local cover routes', () => {
+        expect(STYLE_CATALOG).toHaveLength(25);
         expect(STYLE_CATALOG.map(({ pattern }) => pattern.id)).toEqual(EXPECTED_IDS);
         expect(STYLE_CATALOG.map(({ pattern }) => pattern.id)).toEqual([...PRESET_PATTERN_ORDER]);
 
@@ -76,12 +77,18 @@ describe('style catalog', () => {
         expect(filterStyles('3—3—2').map(({ pattern }) => pattern.id)).toEqual(['tresDosTres']);
         expect(filterStyles('13-3-2')).toEqual([]);
         expect(filterStyles('bombo leguero').map(({ pattern }) => pattern.id)).toContain('zamba');
+        expect(filterStyles('jazz swing').map(({ pattern }) => pattern.id)).toEqual(['jazz_swing']);
+        expect(filterStyles('pop').map(({ pattern }) => pattern.id)).toEqual(['pop_straight']);
+        expect(filterStyles('funk').map(({ pattern }) => pattern.id)).toEqual(['funk_sixteenths']);
+        expect(filterStyles('reggae one drop').map(({ pattern }) => pattern.id)).toEqual(['reggae_one_drop']);
+        expect(filterStyles('tango marcato').map(({ pattern }) => pattern.id)).toEqual(['tango_marcato']);
+        expect(filterStyles('', 'Música rioplatense').map(({ pattern }) => pattern.id)).toEqual(['candombe', 'tango_marcato']);
         const folklore = filterStyles('', 'folclore argentino');
         expect(folklore.map(({ pattern }) => pattern.id)).toEqual([
             'chacarera', 'chacarera_trunca', 'zamba', 'gato', 'chamame',
             'milonga_pampeana', 'malambo', 'vidala', 'chaya',
         ]);
-        expect(filterStyles('', '   ')).toHaveLength(20);
+        expect(filterStyles('', '   ')).toHaveLength(25);
         expect(filterStyles('rock', '')).toEqual(filterStyles('rock'));
     });
 

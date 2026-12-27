@@ -602,7 +602,7 @@ class DrumSynthesizer {
      * @param snaresOn If true (default), plays noise. If false, timbal-like tone.
      */
     public playRockSnare(time: number, velocity: number = 1.0, snaresOn: boolean = true) {
-        if (this.playBuffer('snare', INSTRUMENT_CHANNEL.snare, time, velocity)) return;
+        if (snaresOn && this.playBuffer('snare', INSTRUMENT_CHANNEL.snare, time, velocity)) return;
         synthSnare(this.host, time, velocity, snaresOn);
     }
 

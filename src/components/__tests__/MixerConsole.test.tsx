@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act, within } from '@testing-library/react';
 import { MixerConsole } from '../MixerConsole';
 import { useMixer } from '../../hooks/useMixer';
 import type { MixerEngine } from '../../hooks/useMixer';
@@ -18,6 +18,7 @@ const MixerHarness = ({ pattern, isPlaying = false, getChannelLevel, all = true,
     return (
         <MixerConsole
             channels={showAll ? mixer.channels : mixer.visibleChannels}
+            channelLabels={mixer.channelLabels}
             view={mixer.view}
             onViewChange={mixer.setView}
             showAll={showAll}
@@ -51,6 +52,26 @@ describe('MixerConsole', () => {
         expect(screen.getByTestId('mute-click')).toHaveAttribute('aria-pressed', 'false');
         expect(onMuteChange).toHaveBeenCalledWith('click', false);
         expect(onMuteChange).not.toHaveBeenCalledWith('click', true);
+    });
+
+    it('shows the active cymbal instrument in text and mute accessibility labels', () => {
+        const jazz = PRESET_PATTERNS.find(pattern => pattern.id === 'jazz_swing')!;
+        const blues = PRESET_PATTERNS.find(pattern => pattern.id === 'blues_shuffle')!;
+        const pop = PRESET_PATTERNS.find(pattern => pattern.id === 'pop_straight')!;
+        const handlers = { onVolumeChange: vi.fn(), onPanChange: vi.fn(), onMuteChange: vi.fn() };
+        const { rerender } = render(<MixerHarness pattern={jazz} {...handlers} />);
+        const cymbalStrip = () => within(screen.getByTestId('mixer-channel-hihat'));
+
+        expect(cymbalStrip().getByRole('button', { name: 'Silenciar Ride' })).toBeInTheDocument();
+        expect(cymbalStrip().getByText('Ride')).toBeInTheDocument();
+
+        rerender(<MixerHarness pattern={blues} {...handlers} />);
+        expect(cymbalStrip().getByRole('button', { name: 'Silenciar Ride / Hi-hat' })).toBeInTheDocument();
+        expect(cymbalStrip().getByText('Ride / Hi-hat')).toBeInTheDocument();
+
+        rerender(<MixerHarness pattern={pop} {...handlers} />);
+        expect(cymbalStrip().getByRole('button', { name: 'Silenciar Hi-hat' })).toBeInTheDocument();
+        expect(cymbalStrip().getByText('Hi-hat')).toBeInTheDocument();
     });
 
     it('keeps the click audible for the custom pattern', () => {

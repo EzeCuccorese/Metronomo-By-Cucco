@@ -73,12 +73,22 @@ const mockAudioContext = {
         createdBufferSources.push(src);
         return src;
     }),
-    createBuffer: vi.fn((channels: any, length: any, sampleRate: any) => ({
-        numberOfChannels: channels,
-        length,
-        sampleRate,
-        getChannelData: vi.fn((_channel?: number) => new Float32Array(length)),
-    })),
+    createBuffer: vi.fn((channels: number, length: number, sampleRate: number): AudioBuffer => {
+        const channelData = new Float32Array(length);
+        return {
+            numberOfChannels: channels,
+            length,
+            sampleRate,
+            duration: length / sampleRate,
+            getChannelData: vi.fn((_channel?: number) => channelData),
+            copyFromChannel: vi.fn((destination: Float32Array, _channelNumber: number, bufferOffset = 0) => {
+                destination.set(channelData.subarray(bufferOffset, bufferOffset + destination.length));
+            }),
+            copyToChannel: vi.fn((source: Float32Array, _channelNumber: number, bufferOffset = 0) => {
+                channelData.set(source, bufferOffset);
+            }),
+        };
+    }),
     decodeAudioData: vi.fn(async (_data?: unknown) => {
         return {
             numberOfChannels: 1,
@@ -227,6 +237,42 @@ describe('DrumSynthesizer', () => {
 
         createdOscillators.forEach(osc => osc.onended?.());
         createdBufferSources.forEach(src => src.onended?.());
+    });
+
+    it('uses tonal snare synthesis for snares_off with or without the regular snare sample', () => {
+        createdOscillators = [];
+        createdBufferSources = [];
+        synth.playRockSnare(0.1, 0.8, false);
+        expect(createdOscillators).toHaveLength(1);
+        expect(createdOscillators[0].frequency.setValueAtTime).toHaveBeenCalledWith(280, 0.1);
+        expect(createdBufferSources).toHaveLength(0);
+
+        createdOscillators = [];
+        const regularSnareSample = mockAudioContext.createBuffer(1, 32, 44100);
+        (synth as any).audioBuffers.set('snare', regularSnareSample);
+
+        synth.playRockSnare(0.2, 0.8, false);
+        expect(createdOscillators).toHaveLength(1);
+        expect(createdOscillators[0].frequency.setValueAtTime).toHaveBeenCalledWith(280, 0.2);
+        expect(createdBufferSources).toHaveLength(0);
+
+        synth.playRockSnare(0.3, 0.8, true);
+        expect(createdOscillators).toHaveLength(1);
+        expect(createdBufferSources).toHaveLength(1);
+        expect(createdBufferSources[0].buffer).toBe(regularSnareSample);
+    });
+
+    it('keeps caja articulation on its existing separate path with a snare sample loaded', () => {
+        createdOscillators = [];
+        createdBufferSources = [];
+        const regularSnareSample = mockAudioContext.createBuffer(1, 32, 44100);
+        (synth as any).audioBuffers.set('snare', regularSnareSample);
+
+        synth.playCaja(0.1, 0.8, 'parche');
+
+        expect(createdOscillators).toHaveLength(1);
+        expect(createdOscillators[0].frequency.setValueAtTime).toHaveBeenCalledWith(280, 0.1);
+        expect(createdBufferSources).toHaveLength(0);
     });
 
     it('should test channel volume, pan, and mute controls', () => {

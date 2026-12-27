@@ -44,6 +44,11 @@ const STYLE_METADATA: Record<PresetId, StyleMetadata> = {
     candombe: { family: 'Música rioplatense', grouping: '1+1+1+1', aliases: ['candombe', 'tamboril'], variantIds: [] },
     huayno: { family: 'Música andina', grouping: '1+1', aliases: ['huayno', 'wayno'], variantIds: [] },
     tresDosTres: { family: 'Música andina', grouping: '1+1+1+1', aliases: ['3-3-2', '3+3+2', 'tres tres dos'], variantIds: [] },
+    jazz_swing: { family: 'Jazz', grouping: '1+1+1+1', aliases: ['jazz swing', 'swing', 'jazz'], variantIds: [] },
+    pop_straight: { family: 'Pop', grouping: '1+1+1+1', aliases: ['pop', 'pop recto'], variantIds: [] },
+    funk_sixteenths: { family: 'Funk', grouping: '1+1+1+1', aliases: ['funk', 'funk semicorcheas'], variantIds: [] },
+    reggae_one_drop: { family: 'Reggae', grouping: '1+1+1+1', aliases: ['reggae one drop', 'one drop', 'reggae'], variantIds: [] },
+    tango_marcato: { family: 'Música rioplatense', grouping: '1+1+1+1', aliases: ['tango marcato', 'marcato', 'tango'], variantIds: [] },
     metronome_4_4: { family: 'Metrónomo', grouping: '1+1+1+1', aliases: ['metrónomo', 'click', '4/4'], variantIds: [] },
 };
 

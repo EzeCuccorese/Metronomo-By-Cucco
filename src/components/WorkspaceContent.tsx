@@ -8,7 +8,7 @@ import type { SkinId } from '../theme/skins';
 import type { StudySessionState } from '../hooks/useStudySession';
 import type { usePianoSession } from '../hooks/usePianoSession';
 import type { useMetronomeEngine } from '../hooks/useMetronomeEngine';
-import { CHANNEL_LABELS, type useMixer } from '../hooks/useMixer';
+import type { useMixer } from '../hooks/useMixer';
 import { Panel } from './Panel';
 import ConductorVisual from './ConductorVisual';
 import InteractiveInstrumentVisual from './InteractiveInstrumentVisual';
@@ -47,10 +47,10 @@ export interface WorkspaceContentProps {
 
 const formatMixerSummary = (mixer: ReturnType<typeof useMixer>): string => {
   const muted = mixer.visibleChannels.filter(ch => ch.isMuted);
-  const soloNames = mixer.visibleChannels.filter(ch => mixer.solo.has(ch.id)).map(ch => CHANNEL_LABELS[ch.id]);
+  const soloNames = mixer.visibleChannels.filter(ch => mixer.solo.has(ch.id)).map(ch => mixer.channelLabels[ch.id]);
   return [
     `${mixer.visibleChannels.length} canales`,
-    muted.length === 0 ? 'sin mutes' : muted.length === 1 ? `${CHANNEL_LABELS[muted[0].id]} en mute` : `${muted.length} en mute`,
+    muted.length === 0 ? 'sin mutes' : muted.length === 1 ? `${mixer.channelLabels[muted[0].id]} en mute` : `${muted.length} en mute`,
     ...(soloNames.length > 0 ? [`Solo ${soloNames.join(', ')}`] : []),
   ].join(' · ');
 };
@@ -110,6 +110,7 @@ const MezclaTab: React.FC<WorkspaceContentProps> = (p) => (
       <Panel id="mixer" title="Mezclador" summary={formatMixerSummary(p.mixer)}>
         <MixerConsole
           channels={p.mixer.visibleChannels}
+          channelLabels={p.mixer.channelLabels}
           view={p.mixer.view}
           onViewChange={p.mixer.setView}
           showAll={p.mixer.showAll}

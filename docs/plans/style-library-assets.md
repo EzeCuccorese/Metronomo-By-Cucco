@@ -1,12 +1,26 @@
 # Fase 7 · Auditoría de portadas locales
 
-**Fecha:** 27-12-2026 · **Alcance:** asociaciones de los 20 presets actuales, archivos WebP locales, peso, dimensiones, evidencia de procedencia disponible en el repositorio y lectura offline en Chromium. No se modificaron la app, `dist` ni imágenes.
+**Fecha:** 27-12-2026 · **Alcance:** inventario original de 20 presets y adenda de cinco estilos de estudio, archivos WebP locales, peso, dimensiones, evidencia de procedencia en el repo y comprobaciones offline. No se modificaron la app, `dist` ni imágenes.
 
 ## Resultado
 
-Los 20 presets apuntan a 12 rutas locales: 11 portadas de género y la imagen del metrónomo. Las 12 existen, se decodifican online y offline y suman **2.121.868 bytes** (2,02 MiB) en los archivos fuente. El service worker del preview de producción quedó activo y controló una recarga offline. Se abrió la biblioteca y se midió señal digital distinta de cero en la salida de audio al iniciar Rock Estándar.
+El inventario original de 20 presets apunta a 12 rutas locales: 11 portadas de género y la imagen del metrónomo. Las 12 existen, se decodificaron online y offline y suman **2.121.868 bytes** (2,02 MiB) en los archivos fuente. En esa pasada el service worker del preview de producción quedó activo, controló una recarga offline y se midió señal digital al iniciar Rock Estándar. La adenda registra cinco estilos nuevos y eleva la lista esperada a 25 fichas y 15 rutas; esta tarea no ejecutó tests ni build.
 
 La prueba valida disponibilidad y decodificación; no acredita autoría, licencia, permiso de redistribución ni representatividad musical. La lectura visual es una revisión editorial preliminar, no una evaluación de músicos.
+
+### Adenda · Cinco estilos de estudio
+
+`src/rhythms/patterns/studyStyles.ts` aporta `jazz_swing`, `pop_straight`, `funk_sixteenths`, `reggae_one_drop` y `tango_marcato`. En el árbol compartido, `PRESET_PATTERN_ORDER` y `STYLE_CATALOG` ya incluyen estos cinco junto con el catálogo base de 20. Estas portadas existentes son **provisionales**: los objetos de instrumentos no identifican por sí solos un género y la foto de milonga para tango requiere validación.
+
+| ID | Nombre | Portada provisional | Tamaño | Dimensiones | Observación |
+|---|---|---|---:|---:|---|
+| `jazz_swing` | Jazz swing | `public/instruments/kick.webp` | 53.506 B | 1024×1024 | Imagen genérica de bombo para una base cuyo instrumento destacado es ride. |
+| `pop_straight` | Pulso pop recto | `public/instruments/kick.webp` | 53.506 B | 1024×1024 | Imagen de bombo; no comunica por sí sola pop ni hi-hat recto. |
+| `funk_sixteenths` | Subdivisión funk | `public/instruments/snare.webp` | 68.802 B | 1024×1024 | Imagen de redoblante; no representa visualmente la subdivisión de semicorcheas. |
+| `reggae_one_drop` | Reggae one drop | `public/instruments/hihat.webp` | 59.698 B | 1024×1024 | Imagen genérica de hi-hat; no distingue el patrón one drop. |
+| `tango_marcato` | Tango marcato | `public/genres/genre_milonga.webp` | 221.958 B | 1264×848 | Pareja en una milonga urbana; plausible como referencia de tango, pendiente de aprobación. |
+
+Las cinco fichas reutilizan cuatro rutas. Tres (`kick`, `snare`, `hihat`) no estaban en las 12 rutas únicas del inventario original; la cuarta (`genre_milonga`) ya se compartía con presets existentes. El conjunto ampliado suma 15 rutas únicas y **2.303.874 bytes** en fuente. La procedencia/licencia de estos recursos también sigue sin confirmar.
 
 ## Asociaciones auditadas
 
@@ -48,16 +62,19 @@ Los tamaños corresponden a los bytes exactos del archivo local, no al tamaño c
 La prueba permanente de service worker vive en [`e2e/pwa-sw.spec.ts`](../../e2e/pwa-sw.spec.ts). Se reproduce con:
 
 ```sh
-pnpm exec playwright test e2e/pwa-sw.spec.ts --project=pwa-service-worker --grep "opens all style covers"
+pnpm exec playwright test e2e/pwa-sw.spec.ts --project=pwa-service-worker --grep "opens every expected style cover"
 ```
 
-La configuración de Playwright ejecuta el build de producción y levanta el preview si no encuentra uno activo. El caso instala y controla el service worker con red, selecciona Metrónomo por el selector y verifica el ID `metronome_4_4` sin abrir la biblioteca online. Luego corta la red, recarga, abre la biblioteca por primera vez offline y fuerza la decodificación de sus 20 portadas. Selecciona Rock desde `genre-card-rock_basic`, verifica el ID activo `rock_basic`, silencia el canal `click` y mide salida digital de la base con el `AudioProbe` común. La expectativa usa el umbral compartido `AUDIBLE`; los picos RMS dependen del navegador y la ejecución, así que no son valores de referencia fijos. `context.setOffline(true)` corta la red solo para el contexto Chromium.
+La configuración de Playwright ejecuta el build de producción y levanta el preview si no encuentra uno activo. El caso compara contra una lista explícita de 25 IDs esperados, exige que la lista y el catálogo no estén vacíos ni tengan IDs duplicados y compara el conjunto visible de tarjetas con el catálogo. Instala/controla el service worker con red, selecciona Metrónomo y verifica `metronome_4_4` sin abrir la biblioteca online; después pasa offline, recarga, abre la biblioteca por primera vez sin red y decodifica todas las portadas. Elige `funk_sixteenths`, verifica el ID seleccionado, silencia `click` y mide salida de la base con el `AudioProbe`; la señal debe superar `AUDIBLE`, sin fijar valores RMS variables.
 
-En 320×568, 390×844, 844×390 y 1440×900 se decodificaron 20/20 portadas; `document.scrollWidth` y el ancho desplazable del contenido de la biblioteca coincidieron con el viewport, sin overflow horizontal. La búsqueda por teclado de `batucada` devolvió un resultado (Samba Brasilera), que se activó con Enter. Axe no reportó violaciones en esta ejecución.
+**Validación local reportada por coordinación:** la prueba PWA de 25 estilos pasó (1/1) y la suite E2E completa pasó 231 pruebas y omitió 50. Esas ejecuciones son anteriores a correcciones de caja y ride; repetirlas después de esos cambios. La aprobación es local y no afirma un merge.
+
+**Historial visual del catálogo original de 20 fichas:** en 320×568, 390×844, 844×390 y 1440×900 se decodificaron las 20 portadas; `document.scrollWidth` y el ancho desplazable del contenido de la biblioteca coincidieron con el viewport, sin overflow horizontal. La búsqueda por teclado de `batucada` devolvió Samba Brasilera y Enter activó la tarjeta. Axe no reportó violaciones. Esa pasada no cubre los cinco estilos de estudio y no se repitió con 25 en esta tarea.
 
 ## Límites pendientes de fase 7
 
 1. Confirmar procedencia y licencia por cada archivo con evidencia verificable.
 2. Reemplazar o aprobar con revisión editorial las asociaciones dudosas anotadas, en especial vidala, candombe, huayno y 3-3-2; decidir si las variantes deben compartir portada o distinguirse.
 3. Revisar las asociaciones con músicos antes de llamar representativo al catálogo.
-4. Esta pasada verifica imágenes y una base con señal de salida; no prueba el recorrido móvil, cambio de variante en el límite de compás, restauración de mezcla ni evaluación musical.
+4. Repetir la prueba PWA de 25 IDs y la E2E completa después de las correcciones de caja y ride.
+5. Esta auditoría de imágenes no prueba el cambio de variante al límite de compás, la restauración de mezcla ni la representatividad musical.
