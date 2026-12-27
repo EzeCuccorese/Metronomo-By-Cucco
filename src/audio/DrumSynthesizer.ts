@@ -261,18 +261,18 @@ class DrumSynthesizer {
         if (!Number.isFinite(fromTime)) return;
         const now = this.context.currentTime;
         this.voices.cancelFrom(fromTime, now);
-        let earliest: { startTime: number; beforeState: VoiceRandomState } | null = null;
+        let firstCancelledBeforeState: VoiceRandomState | null = null;
         for (const entry of Array.from(this.percussionVoices)) {
             if (entry.startTime < fromTime - 1e-6) continue;
-            if (entry.beforeState && (!earliest || entry.startTime < earliest.startTime)) {
-                earliest = { startTime: entry.startTime, beforeState: entry.beforeState };
-            }
+            // Set iteration follows voice insertion/programming order, which is also
+            // the order in which the scheduled random state was consumed.
+            if (!firstCancelledBeforeState && entry.beforeState) firstCancelledBeforeState = entry.beforeState;
             this.percussionVoices.delete(entry);
             entry.gates.forEach(gate => this.releaseGain(gate));
         }
-        if (earliest) {
-            this.variationState = earliest.beforeState.variationState;
-            this.shakerState = earliest.beforeState.shakerState;
+        if (firstCancelledBeforeState) {
+            this.variationState = firstCancelledBeforeState.variationState;
+            this.shakerState = firstCancelledBeforeState.shakerState;
         }
     }
 

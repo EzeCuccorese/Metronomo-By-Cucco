@@ -482,6 +482,29 @@ describe('DrumSynthesizer', () => {
         expect(withPreviewPushes).toEqual(baselinePushes);
     });
 
+    it('rewinds from the first cancelled voice in programming order when attack times are inverted', () => {
+        const dummyBuffer = mockAudioContext.createBuffer(1, 100, 44100);
+        (synth as any).bomboBuffer = dummyBuffer;
+
+        synth.setPerformanceSeed(22);
+        createdBufferSources = [];
+        // The first programmed attack lands later after humanization than the second.
+        synth.play('bombo_leguero', 2.06230205, 0.9, 'parche');
+        synth.play('shaker', 2.055, 0.8);
+        synth.play('bombo_leguero', 2.05, 0.9, 'parche');
+        const originalBomboRates = [createdBufferSources[0].playbackRate.value, createdBufferSources[2].playbackRate.value];
+
+        synth.cancelFrom(2.0);
+        synth.play('bombo_leguero', 2.06230205, 0.9, 'parche');
+        synth.play('shaker', 2.055, 0.8);
+        synth.play('bombo_leguero', 2.05, 0.9, 'parche');
+
+        expect(createdBufferSources[3].playbackRate.value).toBe(originalBomboRates[0]);
+        expect(createdBufferSources[5].playbackRate.value).toBe(originalBomboRates[1]);
+        // The replayed shaker consumes the first (false) direction, so the next is true.
+        expect((synth as any).host.nextShakerPush()).toBe(true);
+    });
+
     it('playPreview preserves channel mute and voice tracking for silence()', () => {
         loadAllSamples();
         synth.setChannelMute('bombo', true);
