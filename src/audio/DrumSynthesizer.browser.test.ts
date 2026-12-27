@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import DrumSynthesizer from './DrumSynthesizer';
+import { renderBomboAro, renderBomboParche } from './voices';
 import { frames, render, createOfflineContext, restoreAudioContext } from '../test/browser/audioHarness';
 
 describe('DrumSynthesizer (real Web Audio, offline render)', () => {
@@ -222,6 +223,293 @@ describe('DrumSynthesizer (real Web Audio, offline render)', () => {
             console.log(`[silence() ${sampleRate}Hz] before=${beforePeak.toFixed(6)} after=${afterPeak.toFixed(6)}`);
             expect(beforePeak).toBeGreaterThan(0.1);
             expect(afterPeak).toBeLessThan(1e-3);
+        });
+    });
+
+    describe('reproducible performance (phase 6B)', () => {
+        function maxChannelDiff(a: Float32Array, b: Float32Array): number {
+            let max = 0;
+            const len = Math.min(a.length, b.length);
+            for (let i = 0; i < len; i++) {
+                const d = Math.abs(a[i] - b[i]);
+                if (d > max) max = d;
+            }
+            return max;
+        }
+
+        async function renderSeededSequence(seed: number, hits: Array<[instrument: string, time: number, velocity: number, modifier?: string]>) {
+            const ctx = createOfflineContext(1.2, 44100);
+            const synth = new DrumSynthesizer();
+            await synth.loadPromise;
+            // Force synthesis path so prerendered bombo buffers and noise voices are exercised directly.
+            (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+            const [bomboBuf, aroBuf] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+            (synth as unknown as { bomboBuffer: AudioBuffer }).bomboBuffer = bomboBuf;
+            (synth as unknown as { aroBuffer: AudioBuffer }).aroBuffer = aroBuf;
+
+            synth.setPerformanceSeed(seed);
+            hits.forEach(([instrument, time, velocity, modifier]) => synth.play(instrument, time, velocity, modifier));
+            const audio = await render(ctx);
+            synth.dispose();
+            return audio;
+        }
+
+        it('renders reproducible stereo channels for the same seed and differs across seeds on percussion', async () => {
+            const hits: Array<[string, number, number, string?]> = [
+                ['bombo_leguero', 0.05, 0.9, 'parche'],
+                ['bombo_leguero', 0.25, 0.85, 'aro'],
+                ['shaker', 0.45, 0.8],
+                ['shaker', 0.55, 0.7],
+                ['snare', 0.65, 0.8],
+                ['hihat', 0.80, 0.7, 'closed'],
+                ['clave', 0.95, 0.8],
+            ];
+
+            const a1 = await renderSeededSequence(2026, hits);
+            const a2 = await renderSeededSequence(2026, hits);
+            const b = await renderSeededSequence(7777, hits);
+
+            const sameDiffL = maxChannelDiff(a1.left, a2.left);
+            const sameDiffR = maxChannelDiff(a1.right, a2.right);
+            const otherDiffL = maxChannelDiff(a1.left, b.left);
+            const otherDiffR = maxChannelDiff(a1.right, b.right);
+            console.log(`[repro 6B] same=(L:${sameDiffL.toExponential(3)}, R:${sameDiffR.toExponential(3)}) diff=(L:${otherDiffL.toExponential(3)}, R:${otherDiffR.toExponential(3)})`);
+
+            // OfflineAudioContext oscillators/filters introduce tiny float32 rounding (~1e-6 to 1e-5).
+            expect(sameDiffL).toBeLessThan(1e-4);
+            expect(sameDiffR).toBeLessThan(1e-4);
+            expect(otherDiffL).toBeGreaterThan(1e-3);
+            expect(otherDiffR).toBeGreaterThan(1e-3);
+            expect(a1.maxPeak).toBeLessThanOrEqual(0.98);
+        });
+
+        it('keeps click rendering identical across different performance seeds', async () => {
+            const hits: Array<[string, number, number]> = [
+                ['click', 0.1, 1.0],
+                ['click', 0.4, 0.5],
+            ];
+
+            const c1 = await renderSeededSequence(11, hits);
+            const c2 = await renderSeededSequence(999_999, hits);
+
+            expect(maxChannelDiff(c1.left, c2.left)).toBe(0);
+            expect(maxChannelDiff(c1.right, c2.right)).toBe(0);
+        });
+
+        it('renders identical shared bombo buffers across calls', async () => {
+            const [p1, a1] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+            const [p2, a2] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+
+            const parcheDiff = maxChannelDiff(p1.getChannelData(0), p2.getChannelData(0));
+            const aroDiff = maxChannelDiff(a1.getChannelData(0), a2.getChannelData(0));
+            console.log(`[repro 6B bombo] parche=${parcheDiff.toExponential(3)} aro=${aroDiff.toExponential(3)}`);
+
+            expect(parcheDiff).toBeLessThan(1e-5);
+            expect(aroDiff).toBeLessThan(1e-5);
+        });
+
+        it('keeps the second scheduled bombo hit identical when playPreview is interleaved (P3 regression)', async () => {
+            async function renderWithPreview(interleavePreview: boolean) {
+                const ctx = createOfflineContext(2.4, 44100);
+                const synth = new DrumSynthesizer();
+                await synth.loadPromise;
+                (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+                const [bomboBuf, aroBuf] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+                (synth as unknown as { bomboBuffer: AudioBuffer }).bomboBuffer = bomboBuf;
+                (synth as unknown as { aroBuffer: AudioBuffer }).aroBuffer = aroBuf;
+
+                synth.setPerformanceSeed(6520);
+                synth.play('bombo_leguero', 0.05, 0.9, 'parche');
+                if (interleavePreview) {
+                    synth.playPreview('bombo_leguero', 0.15, 0.9, 'parche');
+                }
+                // Scheduled second hit starts at 1.3s, well after the preview tail ends (1.15s).
+                synth.play('bombo_leguero', 1.3, 0.9, 'parche');
+                const audio = await render(ctx);
+                synth.dispose();
+                return audio;
+            }
+
+            const baseline = await renderWithPreview(false);
+            const interleaved = await renderWithPreview(true);
+            const start = Math.floor(1.3 * 44100);
+            const diffL = maxChannelDiff(baseline.left.subarray(start), interleaved.left.subarray(start));
+            const diffR = maxChannelDiff(baseline.right.subarray(start), interleaved.right.subarray(start));
+            console.log(`[repro 6B P3 preview] diff=(L:${diffL.toExponential(3)}, R:${diffR.toExponential(3)})`);
+
+            expect(diffL).toBeLessThan(1e-4);
+            expect(diffR).toBeLessThan(1e-4);
+        });
+
+        it('rewinds scheduled bombo variation and shaker alternation when cancelled hits are reprogrammed', async () => {
+            async function renderReprogrammed(cancelDiscardedHits: boolean) {
+                const ctx = createOfflineContext(3.2, 44100);
+                const synth = new DrumSynthesizer();
+                await synth.loadPromise;
+                (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+                const [bomboBuf, aroBuf] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+                (synth as unknown as { bomboBuffer: AudioBuffer }).bomboBuffer = bomboBuf;
+                (synth as unknown as { aroBuffer: AudioBuffer }).aroBuffer = aroBuf;
+
+                synth.setPerformanceSeed(31);
+                synth.play('bombo_leguero', 0.2, 0.9, 'parche');
+                synth.play('shaker', 0.4, 0.8);
+
+                if (cancelDiscardedHits) {
+                    synth.play('bombo_leguero', 1.5, 0.9, 'parche');
+                    synth.play('shaker', 1.7, 0.8);
+                    synth.cancelFrom(1.5);
+                }
+
+                synth.play('bombo_leguero', 2.0, 0.9, 'parche');
+                synth.play('shaker', 2.2, 0.8);
+                const audio = await render(ctx);
+                synth.dispose();
+                return audio;
+            }
+
+            const baseline = await renderReprogrammed(false);
+            const reprogrammed = await renderReprogrammed(true);
+            const start = Math.floor(2 * 44100);
+            const diffL = maxChannelDiff(baseline.left.subarray(start), reprogrammed.left.subarray(start));
+            const diffR = maxChannelDiff(baseline.right.subarray(start), reprogrammed.right.subarray(start));
+            console.log(`[repro 6B P3 cancel/reprogram] diff=(L:${diffL.toExponential(3)}, R:${diffR.toExponential(3)})`);
+
+            // Browser DSP may round oscillator/filter output differently by a few float32 ulps.
+            expect(diffL).toBeLessThan(1e-4);
+            expect(diffR).toBeLessThan(1e-4);
+        });
+    });
+
+    describe('schedulePercussionCut (phase 6B)', () => {
+        async function createCutSynth(seconds: number, useSynthesis: boolean) {
+            const ctx = createOfflineContext(seconds, 48000);
+            const synth = new DrumSynthesizer();
+            await synth.loadPromise;
+            if (useSynthesis) {
+                (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+            }
+            return { ctx, synth };
+        }
+
+        it('silences crash tail during the cut and prevents it from reopening at endTime while preserving click and next bar', async () => {
+            const { ctx, synth } = await createCutSynth(2.5, true);
+            synth.play('crash', 1.575, 1.0);
+            synth.play('click', 1.75, 1.0);
+            synth.play('kick', 2.05, 1.0);
+            synth.schedulePercussionCut(1.7, 2.05);
+
+            const audio = await render(ctx);
+            synth.dispose();
+
+            const beforeCut = audio.peak(1.575, 1.69);
+            const clickDuringCut = audio.peak(1.75, 1.82);
+            const silentTailDuringCut = audio.peak(1.85, 2.04);
+            const nextBarKick = audio.peak(2.05, 2.25);
+
+            console.log(`[cut 6B synth] before=${beforeCut.toFixed(4)} click=${clickDuringCut.toFixed(4)} tail=${silentTailDuringCut.toFixed(6)} nextBar=${nextBarKick.toFixed(4)}`);
+            expect(beforeCut).toBeGreaterThan(0.1);
+            expect(clickDuringCut).toBeGreaterThan(0.1);
+            expect(silentTailDuringCut).toBeLessThan(1e-3);
+            expect(nextBarKick).toBeGreaterThan(0.1);
+        });
+
+        it('does not reopen a stopped crash tail after endTime when cut is scheduled BEFORE the crash (synth & sample)', async () => {
+            for (const useSynthesis of [true, false]) {
+                const { ctx, synth } = await createCutSynth(2.5, useSynthesis);
+                synth.setChannelMute('click', true);
+                // Match Scheduler ordering: cut is registered at bar start, BEFORE the crash at step 12.
+                synth.schedulePercussionCut(1.7, 2.05);
+                synth.play('crash', 1.575, 1.0);
+
+                const audio = await render(ctx);
+                synth.dispose();
+
+                const beforeCut = audio.peak(1.575, 1.68);
+                const rightAtCutStart = audio.peak(1.701, 1.75);
+                const duringCut = audio.peak(1.701, 2.04);
+                const afterEndTime = audio.peak(2.06, 2.45);
+
+                console.log(`[cut 6B pre-scheduled ${useSynthesis ? 'synth' : 'sample'}] before=${beforeCut.toFixed(4)} start=${rightAtCutStart.toFixed(6)} during=${duringCut.toFixed(6)} after=${afterEndTime.toFixed(6)}`);
+                expect(beforeCut).toBeGreaterThan(0.05);
+                expect(rightAtCutStart).toBeLessThan(1e-3);
+                expect(duringCut).toBeLessThan(1e-3);
+                expect(afterEndTime).toBeLessThan(1e-3);
+            }
+        });
+
+        it('does not reopen a stopped crash tail after endTime when cut is scheduled AFTER the crash', async () => {
+            const { ctx, synth } = await createCutSynth(2.5, true);
+            synth.setChannelMute('click', true);
+            synth.play('crash', 1.575, 1.0);
+            synth.schedulePercussionCut(1.7, 2.05);
+
+            const audio = await render(ctx);
+            synth.dispose();
+
+            const beforeCut = audio.peak(1.575, 1.68);
+            const duringCut = audio.peak(1.701, 2.04);
+            const afterEndTime = audio.peak(2.06, 2.45);
+
+            console.log(`[cut 6B post-scheduled] before=${beforeCut.toFixed(4)} during=${duringCut.toFixed(6)} after=${afterEndTime.toFixed(6)}`);
+            expect(beforeCut).toBeGreaterThan(0.1);
+            expect(duringCut).toBeLessThan(1e-3);
+            expect(afterEndTime).toBeLessThan(1e-3);
+        });
+
+        it('cancels a scheduled cut automation on silence() so restarting plays normally', async () => {
+            const { ctx, synth } = await createCutSynth(1.0, true);
+            synth.schedulePercussionCut(0.2, 0.8);
+
+            let restarted = false;
+            const audio = await render(ctx, (time) => {
+                if (!restarted && time >= 0.05) {
+                    restarted = true;
+                    synth.silence(0.01);
+                    synth.play('kick', 0.35, 1.0);
+                }
+            });
+            synth.dispose();
+
+            const restartedHit = audio.peak(0.35, 0.55);
+            console.log(`[cut 6B cancel-on-silence] restartedHit=${restartedHit.toFixed(4)}`);
+            expect(restartedHit).toBeGreaterThan(0.1);
+        });
+
+        it('plays the first attack after a cut at 130 BPM when step-accumulated time drifts slightly below cut.endTime', async () => {
+            const beatDuration = 60 / 130;
+            const barDuration = beatDuration * 4;
+            const stepDuration = barDuration / 16;
+            const barStart = 0.05 + 3 * barDuration;
+            const cutStart = barStart + 3 * beatDuration;
+            const cutEnd = barStart + barDuration;
+
+            let nextBarAttack = barStart;
+            for (let i = 0; i < 16; i++) nextBarAttack += stepDuration;
+
+            const renderCase = async (withCut: boolean, scheduleBeforeVoice: boolean) => {
+                const { ctx, synth } = await createCutSynth(cutEnd + 0.3, true);
+                synth.setChannelMute('click', true);
+                if (withCut && scheduleBeforeVoice) {
+                    synth.schedulePercussionCut(cutStart, cutEnd);
+                }
+                synth.play('kick', nextBarAttack, 1.0);
+                if (withCut && !scheduleBeforeVoice) {
+                    synth.schedulePercussionCut(cutStart, cutEnd);
+                }
+                const audio = await render(ctx);
+                synth.dispose();
+                return audio.peak(cutEnd, cutEnd + 0.2);
+            };
+
+            const baseline = await renderCase(false, false);
+            const cutBefore = await renderCase(true, true);
+            const cutAfter = await renderCase(true, false);
+
+            console.log(`[cut 6B 130bpm] drift=${(nextBarAttack - cutEnd).toExponential(3)} baseline=${baseline.toFixed(4)} cutBefore=${cutBefore.toFixed(4)} cutAfter=${cutAfter.toFixed(4)}`);
+            expect(baseline).toBeGreaterThan(0.1);
+            expect(cutBefore).toBeCloseTo(baseline, 2);
+            expect(cutAfter).toBeCloseTo(baseline, 2);
         });
     });
 });

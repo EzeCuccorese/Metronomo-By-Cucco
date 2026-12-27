@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { loadSamples, trimBuffer } from './sampleLibrary';
+import { addTrimmedSamples, loadSamples, trimBuffer } from './sampleLibrary';
 
 const makeBuffer = (length: number, fill = 0.5) => {
     const data = new Float32Array(length).fill(fill);
@@ -83,5 +83,22 @@ describe('sampleLibrary', () => {
         const trimmed = trimBuffer(makeContext(), source, 0.5, 0.5);
         expect(trimmed.length).toBe(500);
         expect(trimmed.getChannelData(0)[0]).toBeCloseTo(0.9);
+    });
+
+    it('trims bombo_parche to 0.72s before the late tail transient while preserving attack and fade', () => {
+        const raw = makeBuffer(1100, 0.05);
+        const data = raw.getChannelData(0);
+        data[0] = 0.9; // original attack
+        data[750] = 1.0; // second transient at 0.75s in 1000 Hz test buffer
+
+        const buffers = new Map<string, AudioBuffer>([['bombo_parche_raw', raw]]);
+        addTrimmedSamples(makeContext(), buffers);
+
+        const trimmed = buffers.get('bombo_parche')!;
+        expect(trimmed.length).toBe(720);
+        const out = trimmed.getChannelData(0);
+        expect(out[0]).toBeCloseTo(0.9);
+        expect(Math.max(...out.slice(540))).toBeLessThan(0.06);
+        expect(out[719]).toBeLessThan(0.002);
     });
 });

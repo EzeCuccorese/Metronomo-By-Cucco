@@ -7,7 +7,15 @@
 import { noteToMidi, voiceLead } from './notes';
 import type { ScheduledNote } from './melody';
 import type { TimeSignature } from '../../rhythms/meter';
-import { getBandBarPattern, sliceBarEvents } from './bandGrid';
+import {
+    BOSSA_BAR_PATTERN,
+    ZAMBA_BAR_PATTERN,
+    getBandBarPattern,
+    sliceBandBarEvents,
+    sliceBarEvents,
+} from './bandGrid';
+import { isDefaultBandPerformance } from './bandPerformance';
+import type { PerformanceSettings } from './bandPerformance';
 
 export const PIANO_STYLES = ['piano', 'piano_arpeggio', 'band_zamba', 'band_bossa'] as const;
 export type PianoStyle = typeof PIANO_STYLES[number];
@@ -32,6 +40,12 @@ export interface PianoSegment {
     barBeats?: number;
     /** Active meter, used to fall back to a neutral pattern when incompatible with a band style. */
     timeSignature?: TimeSignature;
+    /** Optional reproducible performance settings (density, articulation, variation). */
+    performance?: PerformanceSettings;
+    /** Absolute 0-based bar index for reproducible bar-by-bar variation. */
+    barIndex?: number;
+    /** Active seed chosen by the Scheduler (overrides performance.seed when null/set). */
+    performanceSeed?: number;
 }
 
 export interface PianoSegmentResult {
@@ -52,20 +66,28 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
     if (midis.length === 0) return { notes: [], voicing: [...segment.previous] };
 
     const voicing = voiceLead(midis, segment.previous);
-    const rootMidi = midis[0];
-    // Bass: the chord root in the octave below middle C's neighbourhood (C2..B2/C3 range).
+    const bass = toBassRegister(midis[0]);
+
+    if (style === 'band_zamba' || style === 'band_bossa') {
+        return band(style, bass, voicing, segment);
+    }
+    return buildStandardPiano(style, bass, voicing, segment);
+}
+
+// Bass: the chord root in the octave below middle C's neighbourhood (C2..B2/C3 range).
+function toBassRegister(rootMidi: number): number {
     let bass = rootMidi;
     while (bass >= 48) bass -= 12;
     while (bass < 36) bass += 12;
+    return bass;
+}
 
-    if (style === 'band_zamba' || style === 'band_bossa') {
-        const defaultBarBeats = style === 'band_zamba' ? 3 : 4;
-        const barBeats = segment.barBeats ?? defaultBarBeats;
-        const barBeatOffset = segment.barBeatOffset ?? 0;
-        const beats = segment.beats > 0 ? segment.beats : defaultBarBeats;
-        return band(style, bass, voicing, segment.duration, beats, barBeats, barBeatOffset, segment.timeSignature);
-    }
-
+function buildStandardPiano(
+    style: 'piano' | 'piano_arpeggio',
+    bass: number,
+    voicing: number[],
+    segment: PianoSegment,
+): PianoSegmentResult {
     const beats = Math.max(1, Math.round(segment.beats));
     const beat = segment.duration / beats;
     const notes: ScheduledNote[] = [{ midi: bass, offset: 0, duration: segment.duration * 0.95, velocity: 0.72 }];
@@ -75,19 +97,20 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
             const velocity = b === 0 ? 0.62 : 0.48;
             voicing.forEach(midi => notes.push({ midi, offset: b * beat, duration: beat * 0.9, velocity }));
         }
-    } else {
-        const pulses = beats * Math.max(1, Math.round(segment.pulsesPerBeat));
-        const pulse = segment.duration / pulses;
-        // Up and down the chord: 1-3-5-8-5-3-...
-        const top = voicing[0] + 12;
-        const cycle = voicing.length > 1 ? [...voicing, top, ...voicing.slice(1).reverse()] : [voicing[0], top];
-        for (let p = 1; p < pulses; p++) {
-            const midi = cycle[(p - 1) % cycle.length];
-            notes.push({ midi, offset: p * pulse, duration: segment.duration - p * pulse, velocity: p % 2 === 0 ? 0.5 : 0.42 });
-        }
-        if (pulses === 1) {
-            voicing.forEach(midi => notes.push({ midi, offset: 0, duration: segment.duration * 0.95, velocity: 0.5 }));
-        }
+        return { notes, voicing };
+    }
+
+    const pulses = beats * Math.max(1, Math.round(segment.pulsesPerBeat));
+    const pulse = segment.duration / pulses;
+    // Up and down the chord: 1-3-5-8-5-3-...
+    const top = voicing[0] + 12;
+    const cycle = voicing.length > 1 ? [...voicing, top, ...voicing.slice(1).reverse()] : [voicing[0], top];
+    for (let p = 1; p < pulses; p++) {
+        const midi = cycle[(p - 1) % cycle.length];
+        notes.push({ midi, offset: p * pulse, duration: segment.duration - p * pulse, velocity: p % 2 === 0 ? 0.5 : 0.42 });
+    }
+    if (pulses === 1) {
+        voicing.forEach(midi => notes.push({ midi, offset: 0, duration: segment.duration * 0.95, velocity: 0.5 }));
     }
     return { notes, voicing };
 }
@@ -97,23 +120,43 @@ function band(
     style: 'band_zamba' | 'band_bossa',
     root: number,
     voicing: number[],
-    duration: number,
-    beats: number,
-    barBeats: number,
-    barBeatOffset: number,
-    timeSignature?: TimeSignature,
+    segment: PianoSegment,
 ): PianoSegmentResult {
-    const pattern = getBandBarPattern(style, barBeats, timeSignature);
+    const defaultBarBeats = style === 'band_zamba' ? 3 : 4;
+    const barBeats = segment.barBeats ?? defaultBarBeats;
+    const barBeatOffset = segment.barBeatOffset ?? 0;
+    const beats = segment.beats > 0 ? segment.beats : defaultBarBeats;
+    const pattern = getBandBarPattern(style, barBeats, segment.timeSignature);
     const fifth = root + (root > 41 ? -5 : 7);
+    const isNativePattern = pattern === ZAMBA_BAR_PATTERN || pattern === BOSSA_BAR_PATTERN;
+    const usePerformance = isNativePattern && !isDefaultBandPerformance(segment.performance);
 
-    const bassLine = sliceBarEvents(pattern.bass, pattern.barBeats, barBeatOffset, beats, duration).map(item => ({
+    const bassSlices = usePerformance
+        ? sliceBandBarEvents(pattern.bass, pattern.fullBass, pattern.barBeats, barBeatOffset, beats, segment.duration, {
+            lane: `${style}:bass`,
+            performance: segment.performance,
+            barIndex: segment.barIndex,
+            performanceSeed: segment.performanceSeed,
+        })
+        : sliceBarEvents(pattern.bass, pattern.barBeats, barBeatOffset, beats, segment.duration);
+
+    const pianoSlices = usePerformance
+        ? sliceBandBarEvents(pattern.piano, pattern.fullPiano, pattern.barBeats, barBeatOffset, beats, segment.duration, {
+            lane: `${style}:piano`,
+            performance: segment.performance,
+            barIndex: segment.barIndex,
+            performanceSeed: segment.performanceSeed,
+        })
+        : sliceBarEvents(pattern.piano, pattern.barBeats, barBeatOffset, beats, segment.duration);
+
+    const bassLine = bassSlices.map(item => ({
         midi: item.event.degree === 'fifth' ? fifth : root,
         offset: item.offset,
         duration: item.duration,
         velocity: item.velocity,
     }));
 
-    const notes = sliceBarEvents(pattern.piano, pattern.barBeats, barBeatOffset, beats, duration).flatMap(item =>
+    const notes = pianoSlices.flatMap(item =>
         voicing.map(midi => ({
             midi,
             offset: item.offset,

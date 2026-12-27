@@ -12,6 +12,7 @@ const getFrequency = (noteStr: string): number => {
 
 /** Fade-out ramp applied at the end of a fallback piano note so short notes cut cleanly. */
 const FALLBACK_NOTE_RELEASE = 0.022;
+const CUTOFF_EPS = 1e-6;
 
 /** Synth styles are played here; piano styles are routed by the Scheduler to the PianoSampler. */
 export type AccompanimentStyle = 'pad' | 'quarters' | 'offbeats' | 'arpeggio_8' | 'zamba_base' | PianoStyle;
@@ -47,6 +48,11 @@ export class PolyphonicSynth {
         this.voices.stopAll(now + fadeSeconds);
     }
 
+    /** Cancels pending chord voices starting at or after `fromTime` without touching earlier voices. */
+    public cancelFrom(fromTime: number) {
+        this.voices.cancelFrom(fromTime, this.context.currentTime);
+    }
+
     public dispose() {
         this.voices.stopAll(this.context.currentTime);
         this.output.disconnect();
@@ -54,39 +60,62 @@ export class PolyphonicSynth {
     }
 
     /**
-     * @param duration length of the harmonic segment (seconds)
+     * @param duration original length of the harmonic segment (seconds), used for attack spacing
      * @param beats counted beats inside the segment, so rhythmic styles land on the pulse in any meter
+     * @param effectiveDuration optional cut length (seconds) to silence tails and drop later attacks without compressing the rhythm
      */
-    public playChord(notes: string[], duration: number, time: number, style: AccompanimentStyle = 'pad', prevNotes: string[] = [], beats: number = 2) {
+    public playChord(
+        notes: string[],
+        duration: number,
+        time: number,
+        style: AccompanimentStyle = 'pad',
+        prevNotes: string[] = [],
+        beats: number = 2,
+        effectiveDuration?: number,
+    ) {
         // 1. VOICE LEADING: Optimize inversions
         const optimizedNotes = this.applyVoiceLeading(notes, prevNotes);
+        const cutoff = this.resolveCutoff(duration, effectiveDuration);
+        if (cutoff <= CUTOFF_EPS || duration <= CUTOFF_EPS) return optimizedNotes;
+
         const beatCount = Math.max(1, Math.round(beats));
         const beat = duration / beatCount;
         const onBeats = Array.from({ length: beatCount }, (_, i) => i * beat);
+        const isClipped = cutoff < duration - CUTOFF_EPS;
+        this.scheduleStyle(style, optimizedNotes, { duration, cutoff, time, beatCount, beat, onBeats, isClipped });
+        return optimizedNotes; // Return for next cycle state
+    }
 
-        // 2. STYLE SEQUENCER
+    private scheduleStyle(
+        style: AccompanimentStyle,
+        notes: string[],
+        timing: { duration: number; cutoff: number; time: number; beatCount: number; beat: number; onBeats: number[]; isClipped: boolean },
+    ) {
+        const { duration, cutoff, time, beatCount, beat, onBeats, isClipped } = timing;
         switch (style) {
             case 'pad':
-                this.playPad(optimizedNotes, duration, time);
+                this.playPad(notes, cutoff, time, isClipped);
                 break;
             case 'quarters':
-                this.playRhythmic(optimizedNotes, duration, time, onBeats, Math.min(0.2, beat * 0.8));
+                this.playRhythmic(notes, cutoff, time, onBeats, Math.min(0.2, beat * 0.8));
                 break;
             case 'offbeats':
-                this.playRhythmic(optimizedNotes, duration, time, onBeats.map(t => t + beat / 2), Math.min(0.2, beat * 0.4));
+                this.playRhythmic(notes, cutoff, time, onBeats.map(t => t + beat / 2), Math.min(0.2, beat * 0.4));
                 break;
             case 'arpeggio_8':
-                this.playArpeggio(optimizedNotes, duration, time, beatCount * 2);
+                this.playArpeggio(notes, duration, cutoff, time, beatCount * 2);
                 break;
             case 'zamba_base':
-                this.playZambaBase(optimizedNotes, time, onBeats, beat);
+                this.playZambaBase(notes, time, onBeats, beat, cutoff);
                 break;
             default:
-                // Piano styles reach this synth only as a fallback: a plain sustained chord.
-                this.playPad(optimizedNotes, duration, time);
+                this.playPad(notes, cutoff, time, isClipped);
         }
+    }
 
-        return optimizedNotes; // Return for next cycle state
+    private resolveCutoff(duration: number, effectiveDuration?: number): number {
+        if (effectiveDuration === undefined || !Number.isFinite(effectiveDuration)) return duration;
+        return Math.max(0, Math.min(duration, effectiveDuration));
     }
 
     private applyVoiceLeading(currentNotes: string[], prevNotes: string[]): string[] {
@@ -104,33 +133,55 @@ export class PolyphonicSynth {
         return currentNotes; // Placeholder for robust logic later if requested
     }
 
-    private playPad(notes: string[], duration: number, time: number) {
-        notes.forEach(note => this.playVoice(note, { duration, time, type: 'long' }));
+    private playPad(notes: string[], duration: number, time: number, isClipped: boolean) {
+        const fadeOutSeconds = isClipped ? FALLBACK_NOTE_RELEASE : undefined;
+        notes.forEach(note => this.playVoice(note, { duration, time, type: 'long', fadeOutSeconds }));
     }
 
-    private playRhythmic(notes: string[], totalDuration: number, startTime: number, offsets: number[], noteLen: number) {
+    private playClippedVoice(
+        note: string,
+        spec: { startTime: number; offset: number; noteLen: number; cutoff: number; type: 'long' | 'short' | 'pluck' },
+    ) {
+        const remaining = spec.cutoff - spec.offset;
+        if (remaining <= CUTOFF_EPS) return;
+        const isClipped = spec.noteLen > remaining + CUTOFF_EPS;
+        this.playVoice(note, {
+            duration: isClipped ? remaining : spec.noteLen,
+            time: spec.startTime + spec.offset,
+            type: spec.type,
+            fadeOutSeconds: isClipped ? FALLBACK_NOTE_RELEASE : undefined,
+        });
+    }
+
+    private playRhythmic(notes: string[], cutoff: number, startTime: number, offsets: number[], noteLen: number) {
         offsets.forEach(offset => {
-            if (offset < totalDuration) {
-                notes.forEach(note => this.playVoice(note, { duration: noteLen, time: startTime + offset, type: 'short' }));
+            if (offset < cutoff - CUTOFF_EPS) {
+                notes.forEach(note => this.playClippedVoice(note, { startTime, offset, noteLen, cutoff, type: 'short' }));
             }
         });
     }
 
-    private playArpeggio(notes: string[], duration: number, time: number, steps: number) {
-        const stepTime = duration / steps;
+    private playArpeggio(notes: string[], originalDuration: number, cutoff: number, time: number, steps: number) {
+        const stepTime = originalDuration / steps;
         for (let i = 0; i < steps; i++) {
+            const offset = i * stepTime;
+            if (offset >= cutoff - CUTOFF_EPS) break;
             const note = notes[i % notes.length];
-            this.playVoice(note, { duration: stepTime, time: time + (i * stepTime), type: 'pluck' });
+            this.playClippedVoice(note, { startTime: time, offset, noteLen: stepTime, cutoff, type: 'pluck' });
         }
     }
 
     /** Bass on the downbeat, chord on every other beat (zamba: bass on 1, chord on 2 and 3). */
-    private playZambaBase(notes: string[], time: number, onBeats: number[], beat: number) {
+    private playZambaBase(notes: string[], time: number, onBeats: number[], beat: number, cutoff: number) {
         const [root, ...upper] = notes;
         const bass = root.replace(/(\d)$/, d => String(Math.max(1, Number(d) - 1)));
-        this.playVoice(bass, { duration: beat * 0.9, time, type: 'short' });
+        this.playClippedVoice(bass, { startTime: time, offset: 0, noteLen: beat * 0.9, cutoff, type: 'short' });
         const chordTimes = onBeats.length > 1 ? onBeats.slice(1) : [beat / 2];
-        chordTimes.forEach(t => upper.forEach(n => this.playVoice(n, { duration: beat * 0.8, time: time + t, type: 'short' })));
+        chordTimes.forEach(offset => {
+            if (offset < cutoff - CUTOFF_EPS) {
+                upper.forEach(n => this.playClippedVoice(n, { startTime: time, offset, noteLen: beat * 0.8, cutoff, type: 'short' }));
+            }
+        });
     }
 
     /**
@@ -185,9 +236,44 @@ export class PolyphonicSynth {
         }
     }
 
-    private playVoice(note: string, opts: { duration: number; time: number; type?: 'long' | 'short' | 'pluck'; velocity?: number; releaseTail?: number }) {
+    private connectOutputGate(
+        env: GainNode,
+        t: number,
+        safeDuration: number,
+        opts: { releaseTail?: number; fadeOutSeconds?: number },
+    ): number {
+        const end = t + safeDuration;
+        if (opts.releaseTail !== undefined) {
+            const gate = this.context.createGain();
+            gate.gain.setValueAtTime(1, t);
+            gate.gain.setValueAtTime(1, end);
+            gate.gain.linearRampToValueAtTime(0, end + opts.releaseTail);
+            env.connect(gate);
+            gate.connect(this.output);
+            return end + opts.releaseTail + 0.005;
+        }
+        if (opts.fadeOutSeconds !== undefined) {
+            const gate = this.context.createGain();
+            const fadeLen = Math.min(opts.fadeOutSeconds, safeDuration);
+            const fadeStart = end - fadeLen;
+            gate.gain.setValueAtTime(1, t);
+            if (fadeStart > t) gate.gain.setValueAtTime(1, fadeStart);
+            gate.gain.linearRampToValueAtTime(0, end);
+            env.connect(gate);
+            gate.connect(this.output);
+            return end + 0.005;
+        }
+        env.connect(this.output);
+        return end + 0.1;
+    }
+
+    private playVoice(
+        note: string,
+        opts: { duration: number; time: number; type?: 'long' | 'short' | 'pluck'; velocity?: number; releaseTail?: number; fadeOutSeconds?: number },
+    ) {
         const t = Math.max(opts.time, this.context.currentTime);
-        const safeDuration = opts.releaseTail !== undefined ? Math.max(0.01, opts.duration) : Math.max(0.05, opts.duration);
+        const minDuration = opts.fadeOutSeconds !== undefined ? 0.005 : opts.releaseTail !== undefined ? 0.01 : 0.05;
+        const safeDuration = Math.max(minDuration, opts.duration);
         const type = opts.type ?? 'long';
         const vel = Math.max(0.05, Math.min(1, opts.velocity ?? 1.0));
         const freq = getFrequency(note);
@@ -200,18 +286,7 @@ export class PolyphonicSynth {
         filter.connect(tremoloGain);
         tremoloGain.connect(env);
 
-        const tail = opts.releaseTail;
-        if (tail !== undefined) {
-            const gate = this.context.createGain();
-            const end = t + safeDuration;
-            gate.gain.setValueAtTime(1, t);
-            gate.gain.setValueAtTime(1, end);
-            gate.gain.linearRampToValueAtTime(0, end + tail);
-            env.connect(gate);
-            gate.connect(this.output);
-        } else {
-            env.connect(this.output);
-        }
+        const stopAt = this.connectOutputGate(env, t, safeDuration, opts);
 
         const harmonics = this.createHarmonicOscillators(freq, filter);
         const tine = this.context.createOscillator();
@@ -233,14 +308,13 @@ export class PolyphonicSynth {
 
         this.applyVoiceEnvelope(filter, env, { t, duration: safeDuration, type, vel });
 
-        const stopAt = tail !== undefined ? t + safeDuration + tail + 0.005 : t + safeDuration + 0.1;
         for (const osc of [...harmonics, lfo]) {
             osc.start(t);
-            this.voices.add(osc);
+            this.voices.add(osc, t);
             osc.stop(stopAt);
         }
         tine.start(t);
-        this.voices.add(tine);
+        this.voices.add(tine, t);
         tine.stop(Math.min(t + 0.05, stopAt));
     }
 

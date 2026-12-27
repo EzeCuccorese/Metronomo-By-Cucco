@@ -1,4 +1,10 @@
 import { FORM_GENRES, type FormGenre, type TrainerConfig } from '../audio/Scheduler';
+import {
+    DEFAULT_PERFORMANCE,
+    isDefaultArrangementCues,
+    isPerformanceSettings,
+    type PerformanceSettings,
+} from '../audio/performanceSettings';
 import type { FormasSettings, SilenceSettings } from '../components/PracticeModes';
 import { getBasePattern, isValidPattern } from '../rhythms/patternLibrary';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
@@ -20,12 +26,31 @@ export const isFormas = (v: unknown): v is FormasSettings =>
   isPlainObject(v) && isBoolean(v.enabled) && FORM_GENRES.includes(v.genre as FormGenre) &&
   isNumber(v.introBars) && v.introBars >= 1;
 
+export function isDefaultPerformance(p: PerformanceSettings): boolean {
+    return p.seed === DEFAULT_PERFORMANCE.seed &&
+        p.humanizeMs === DEFAULT_PERFORMANCE.humanizeMs &&
+        p.density === DEFAULT_PERFORMANCE.density &&
+        p.articulation === DEFAULT_PERFORMANCE.articulation &&
+        p.variation === DEFAULT_PERFORMANCE.variation &&
+        (p.cues === undefined || isDefaultArrangementCues(p.cues));
+}
+
+function normalizePerformance(p: PerformanceSettings | undefined): PerformanceSettings | undefined {
+    if (p === undefined || isDefaultPerformance(p)) return undefined;
+    const { cues, ...rest } = p;
+    if (cues === undefined || isDefaultArrangementCues(cues)) {
+        return rest;
+    }
+    return { ...rest, cues: { ...cues } };
+}
+
 export interface PracticeSettings {
     pattern: RhythmPattern;
     bpm: number;
     trainer: TrainerConfig;
     silence: SilenceSettings;
     formas: FormasSettings;
+    performance?: PerformanceSettings;
 }
 
 export interface Exercise extends PracticeSettings {
@@ -45,7 +70,8 @@ const validCover = (url: unknown) => url === undefined || (isString(url) && /^\/
 
 function validMusic(v: Record<string, unknown>) {
     return isValidPattern(v.pattern) && validCover(v.pattern.coverImage) && isPatternId(v.pattern.id) && isBpm(v.bpm) &&
-        isTrainer(v.trainer) && isSilence(v.silence) && isFormas(v.formas) && isHarmonySettings(v.harmony);
+        isTrainer(v.trainer) && isSilence(v.silence) && isFormas(v.formas) && isHarmonySettings(v.harmony) &&
+        (v.performance === undefined || isPerformanceSettings(v.performance));
 }
 
 function validMix(v: Record<string, unknown>) {
@@ -71,11 +97,17 @@ export function migrateExercise(v: unknown): Exercise | undefined {
     const style = (v.harmony as HarmonySettings).style;
     const migrated = migrateChannelsAndSolo(v.channels, v.solo, style);
     if (!migrated) return undefined;
-    return {
-        ...(v as unknown as Exercise),
+    const { performance, ...rest } = v as unknown as Exercise;
+    const base: Exercise = {
+        ...rest,
         channels: migrated.channels,
         solo: migrated.solo,
     };
+    const normalizedPerformance = normalizePerformance(performance);
+    if (normalizedPerformance !== undefined) {
+        base.performance = normalizedPerformance;
+    }
+    return base;
 }
 
 export function isExercise(v: unknown): v is Exercise {

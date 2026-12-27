@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildPianoSegment, isPianoStyle } from './pianoAccompaniment';
+import { DEFAULT_PERFORMANCE } from './bandPerformance';
 
 const C = ['C4', 'E4', 'G4'];
 const G = ['G4', 'B4', 'D5'];
@@ -153,6 +154,117 @@ describe('piano accompaniment', () => {
             });
             expect(bassOffsets(bossaIn34)).toEqual([0, 1, 2]);
             expect(pianoOffsets(bossaIn34)).toEqual([0, 1, 2]);
+        });
+
+        it('preserves exact default output when DEFAULT_PERFORMANCE is passed', () => {
+            const zOmitted = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+            });
+            const zDefault = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: DEFAULT_PERFORMANCE, barIndex: 4, performanceSeed: 55,
+            });
+            expect(zDefault).toEqual(zOmitted);
+
+            const bOmitted = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+            });
+            const bDefault = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: DEFAULT_PERFORMANCE, barIndex: 4, performanceSeed: 55,
+            });
+            expect(bDefault).toEqual(bOmitted);
+        });
+
+        it('is reproducible per seed and barIndex, and varies across bars and seeds', () => {
+            const perf = { seed: 101, humanizeMs: 0, density: 'full' as const, articulation: 'normal' as const, variation: 85 };
+            const bar0a = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 0, performanceSeed: 101,
+            });
+            const bar0b = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 0, performanceSeed: 101,
+            });
+            const bar1 = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 1, performanceSeed: 101,
+            });
+            const otherSeed = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 0, performanceSeed: 202,
+            });
+
+            expect(bar0a).toEqual(bar0b);
+            expect(bar1).not.toEqual(bar0a);
+            expect(otherSeed).not.toEqual(bar0a);
+        });
+
+        it('matches whole bar vs 2+1 (zamba) and 2+2 (bossa) splits under performance variations', () => {
+            const perf = { seed: 303, humanizeMs: 12, density: 'full' as const, articulation: 'long' as const, variation: 75 };
+            const zWhole = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 3, beats: 3, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 2, performanceSeed: 303,
+            });
+            const z2 = buildPianoSegment('band_zamba', {
+                chord: C, previous: [], duration: 2, beats: 2, barBeats: 3, barBeatOffset: 0, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 2, performanceSeed: 303,
+            });
+            const z1 = buildPianoSegment('band_zamba', {
+                chord: G, previous: z2.voicing, duration: 1, beats: 1, barBeats: 3, barBeatOffset: 2, timeSignature: [3, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 2, performanceSeed: 303,
+            });
+            expect([...bassOffsets(z2), ...bassOffsets(z1).map(t => 2 + t)]).toEqual(bassOffsets(zWhole));
+            expect([...pianoOffsets(z2), ...pianoOffsets(z1).map(t => 2 + t)]).toEqual(pianoOffsets(zWhole));
+            expect(Math.max(...z2.notes.map(n => n.offset + n.duration))).toBeLessThanOrEqual(2 + 1e-9);
+            expect(Math.max(...(z2.bassLine ?? []).map(n => n.offset + n.duration))).toBeLessThanOrEqual(2 + 1e-9);
+
+            const bWhole = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 3, performanceSeed: 303,
+            });
+            const b1 = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 2, beats: 2, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 3, performanceSeed: 303,
+            });
+            const b2 = buildPianoSegment('band_bossa', {
+                chord: G, previous: b1.voicing, duration: 2, beats: 2, barBeats: 4, barBeatOffset: 2, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 3, performanceSeed: 303,
+            });
+            expect([...bassOffsets(b1), ...bassOffsets(b2).map(t => 2 + t)]).toEqual(bassOffsets(bWhole));
+            expect([...pianoOffsets(b1), ...pianoOffsets(b2).map(t => 2 + t)]).toEqual(pianoOffsets(bWhole));
+            expect(Math.max(...b1.notes.map(n => n.offset + n.duration))).toBeLessThanOrEqual(2 + 1e-9);
+            expect(Math.max(...(b1.bassLine ?? []).map(n => n.offset + n.duration))).toBeLessThanOrEqual(2 + 1e-9);
+        });
+
+        it('matches a 2-bar sustained chord with two consecutive single-bar calls', () => {
+            const perf = { seed: 404, humanizeMs: 0, density: 'full' as const, articulation: 'short' as const, variation: 90 };
+            const twoBars = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 8, beats: 8, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 1, performanceSeed: 404,
+            });
+            const bar1 = buildPianoSegment('band_bossa', {
+                chord: C, previous: [], duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 1, performanceSeed: 404,
+            });
+            const bar2 = buildPianoSegment('band_bossa', {
+                chord: C, previous: bar1.voicing, duration: 4, beats: 4, barBeats: 4, barBeatOffset: 0, timeSignature: [4, 4], pulsesPerBeat: 2,
+                performance: perf, barIndex: 2, performanceSeed: 404,
+            });
+            expect([...bassOffsets(bar1), ...bassOffsets(bar2).map(t => 4 + t)]).toEqual(bassOffsets(twoBars));
+            expect([...pianoOffsets(bar1), ...pianoOffsets(bar2).map(t => 4 + t)]).toEqual(pianoOffsets(twoBars));
+        });
+
+        it('does not alter non-band styles (piano, piano_arpeggio) when performance is passed', () => {
+            const perf = { seed: 505, humanizeMs: 15, density: 'light' as const, articulation: 'short' as const, variation: 100 };
+            for (const style of ['piano', 'piano_arpeggio'] as const) {
+                const without = buildPianoSegment(style, { chord: C, previous: [], duration: 1, beats: 2, pulsesPerBeat: 2 });
+                const withPerf = buildPianoSegment(style, {
+                    chord: C, previous: [], duration: 1, beats: 2, pulsesPerBeat: 2,
+                    performance: perf, barIndex: 3, performanceSeed: 505,
+                });
+                expect(withPerf).toEqual(without);
+            }
         });
     });
 });

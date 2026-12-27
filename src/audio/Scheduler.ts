@@ -14,6 +14,24 @@ import { melodyNotesForStep } from './piano/melody';
 import type { Melody } from './piano/melody';
 import { MelodyRecorder } from './piano/MelodyRecorder';
 import { midiToNoteName } from './piano/notes';
+import {
+    DEFAULT_PERFORMANCE,
+    clampPerformanceSettings,
+    createPerformanceSeed,
+    randomAt,
+} from './performanceSettings';
+import type { PerformanceSettings } from './performanceSettings';
+import {
+    evaluateArrangementCue,
+    getBarGroupBounds,
+} from './arrangementCues';
+import {
+    clipAccompanimentDuration,
+    filterNotesForCues,
+    getPercussionCutWindow,
+    hasActiveCues,
+} from './cueScheduling';
+import type { SlotCueContext } from './cueScheduling';
 import ClockWorker from './clock.worker?worker'; // Vite Worker Import
 
 export const FORM_GENRES = ['Chacarera Simple', 'Chacarera Doble', 'Zamba', 'Cueca Norteña', 'Gato Norteño'] as const;
@@ -69,6 +87,13 @@ export interface PlaybackEvent {
 
 interface VisualQueueEvent extends PlaybackEvent {
     time: number;
+}
+
+interface FutureBarStartState {
+    harmonyPosition: number;
+    chordIndex: number;
+    lastChord: string[];
+    lastPianoVoicing: number[];
 }
 
 export function buildFormSections(genre: FormGenre, introBars: number): FormSection[] {
@@ -152,6 +177,7 @@ class Scheduler {
     // Piano: accompaniment, live keyboard and recorded melody
     private piano: PianoSampler;
     private pianoFallback: PolyphonicSynth;
+    private melodyFallback: PolyphonicSynth;
     private harmonyFallback: PolyphonicSynth;
     private lastPianoVoicing: number[] = [];
     private liveVoices = new Map<number, number | null>();
@@ -175,6 +201,15 @@ class Scheduler {
     // Until the first note is out there is no phase to keep (the clock may jump while resuming).
     private gridAnchored = false;
     private humanizeSeconds: number = 0;
+    private performance: PerformanceSettings = { ...DEFAULT_PERFORMANCE };
+    private activePerformanceSeed: number = 0;
+    private barIndex: number = 0;
+    private currentBarStartTime: number = 0;
+    private currentBarIsFinal: boolean = false;
+    private currentBarHasScheduledCut: boolean = false;
+    private pendingTempo: number | null = null;
+    private futureBarStartState: FutureBarStartState | null = null;
+    private lastRecorderBarIndex: number = -1;
     private clockWorker: Worker | null = null;
     private rafId: number | null = null;
     private disposed = false;
@@ -225,16 +260,20 @@ class Scheduler {
         this.bassVoice = new BassVoice(this.audioContext, this.synthesizer.getChannelNode('bass'));
 
         // The piano has its own strip; while its samples load it falls back to synth voices.
-        // Accompaniment fallback is isolated from live/melody so leaving a style cancels only harmony.
+        // Fallback voices are separate so tempo rewinds can replace melody without cutting live keys.
         this.pianoFallback = new PolyphonicSynth();
+        this.melodyFallback = new PolyphonicSynth();
         this.harmonyFallback = new PolyphonicSynth();
         this.piano = new PianoSampler(this.audioContext, (midi, time, velocity, duration, bus) => {
-            const target = bus === 'harmony' ? this.harmonyFallback : this.pianoFallback;
+            const target = bus === 'harmony'
+                ? this.harmonyFallback
+                : bus === 'melody' ? this.melodyFallback : this.pianoFallback;
             target.playNote(midiToNoteName(midi), duration, time, velocity);
         });
         const pianoChannel = this.synthesizer.getChannelNode('piano');
         this.piano.connect(pianoChannel);
         this.pianoFallback.connect(pianoChannel);
+        this.melodyFallback.connect(pianoChannel);
         this.harmonyFallback.connect(pianoChannel);
 
 
@@ -447,6 +486,11 @@ class Scheduler {
         return this.tempo;
     }
 
+    /** Last tempo requested by the user, including a deferred change awaiting the next bar line. */
+    public getRequestedTempo(): number {
+        return this.pendingTempo ?? this.tempo;
+    }
+
     /** Resolves when the instrument samples are decoded (or failed and will use synthesis). */
     public whenReady(): Promise<void> {
         return this.synthesizer.loadPromise ?? Promise.resolve();
@@ -457,29 +501,120 @@ class Scheduler {
     }
 
     public setTempo(bpm: number) {
-        if (this.tempo === bpm || !(bpm > 0)) return;
+        if (!(bpm > 0)) return;
+
+        if (this.isPlaying && this.currentBarHasScheduledCut) {
+            // Defer tempo changes until step 0 of the next bar so the scheduled cut/ending
+            // window and pre-scheduled harmony attacks stay aligned with this bar's tempo.
+            this.pendingTempo = bpm === this.tempo ? null : bpm;
+            return;
+        }
+
+        this.pendingTempo = null;
+        if (this.tempo === bpm) return;
 
         const ratio = this.tempo / bpm;
         this.tempo = bpm;
 
-        // Keep pending visual events consistent with the new tempo.
-        this.visualQueue.forEach(event => {
-            event.bpm = bpm;
-        });
+        const now = this.audioContext.currentTime;
+        const anchoredToFutureBar = this.isPlaying && this.currentStepIndex > 0 && now < this.currentBarStartTime;
+
+        // Keep pending visual events consistent with the new tempo without mutating prior-bar events.
+        this.updateVisualQueueTempo(bpm, anchoredToFutureBar);
 
         if (this.isPlaying) {
-            // Rescale the wait for the next step so the change is felt immediately.
-            const now = this.audioContext.currentTime;
-            const timeToNext = this.nextNoteTime - now;
-            if (timeToNext > 0 && timeToNext < 1.0) {
-                this.nextNoteTime = now + (timeToNext * ratio);
+            if (anchoredToFutureBar) {
+                this.rewindFutureBarForTempoChange();
+                this.scheduler();
+            } else {
+                this.rescaleNextNoteTime(ratio, now, false);
             }
         }
     }
 
+    private rewindFutureBarForTempoChange() {
+        const fromTime = this.currentBarStartTime;
+        this.synthesizer.cancelFrom(fromTime);
+        this.bassVoice.cancelFrom(fromTime);
+        this.piano.cancelFrom(fromTime, this.melody ? ['harmony', 'melody'] : ['harmony']);
+        if (this.melody) this.melodyFallback.cancelFrom(fromTime);
+        this.harmonyFallback.cancelFrom(fromTime);
+        this.polySynth.cancelFrom(fromTime);
+        this.visualQueue = this.visualQueue.filter(event => event.time < fromTime);
+
+        if (this.futureBarStartState) {
+            this.harmonyPosition = this.futureBarStartState.harmonyPosition;
+            this.currentChordIndex = this.futureBarStartState.chordIndex;
+            this.lastChord = [...this.futureBarStartState.lastChord];
+            this.lastPianoVoicing = [...this.futureBarStartState.lastPianoVoicing];
+        }
+        this.currentStepIndex = 0;
+        this.nextNoteTime = fromTime;
+    }
+
+    private updateVisualQueueTempo(bpm: number, anchoredToFutureBar: boolean) {
+        this.visualQueue.forEach(event => {
+            if (!anchoredToFutureBar || event.time >= this.currentBarStartTime) {
+                event.bpm = bpm;
+            }
+        });
+    }
+
+    private rescaleNextNoteTime(ratio: number, now: number, anchoredToFutureBar: boolean) {
+        // Anchor to the upcoming bar line when step zero is already queued so phase stays intact.
+        const anchor = anchoredToFutureBar ? this.currentBarStartTime : now;
+        const timeToNext = this.nextNoteTime - anchor;
+        if (timeToNext > 0 && (anchoredToFutureBar || timeToNext < 1.0)) {
+            this.nextNoteTime = anchor + (timeToNext * ratio);
+        }
+    }
+
+    private applyPendingTempo() {
+        if (this.pendingTempo === null) return;
+        this.tempo = this.pendingTempo;
+        this.pendingTempo = null;
+    }
+
     /** Random timing deviation applied to instruments (never to the guide click). */
     public setHumanize(milliseconds: number) {
-        this.humanizeSeconds = Math.max(0, milliseconds) / 1000;
+        const clamped = Number.isFinite(milliseconds) ? Math.min(30, Math.max(0, milliseconds)) : 0;
+        this.humanizeSeconds = clamped / 1000;
+        this.performance = { ...this.performance, humanizeMs: clamped };
+    }
+
+    /** Configures reproducible performance variation settings (click stays exact). */
+    public setPerformance(settings: PerformanceSettings) {
+        const clamped = clampPerformanceSettings(settings);
+        const previousSettingSeed = this.performance.seed;
+        const previousActiveSeed = this.activePerformanceSeed;
+        this.performance = clamped;
+        this.humanizeSeconds = clamped.humanizeMs / 1000;
+
+        if (clamped.seed !== null) {
+            this.activePerformanceSeed = clamped.seed;
+        } else if (previousSettingSeed !== null) {
+            this.activePerformanceSeed = createPerformanceSeed();
+        }
+
+        if (this.activePerformanceSeed !== previousActiveSeed) {
+            this.notifySynthesizerSeed(this.activePerformanceSeed);
+        }
+    }
+
+    private notifySynthesizerSeed(seed: number) {
+        this.synthesizer.setPerformanceSeed(seed);
+    }
+
+    private randomFor(lane: string, bar: number, index: number): number {
+        return randomAt(this.activePerformanceSeed, lane, bar, index);
+    }
+
+    private varyVelocity(baseVelocity: number, instrument: string, bar: number, index: number): number {
+        if (this.performance.variation <= 0 || baseVelocity <= 0) return baseVelocity;
+        const spread = (this.performance.variation / 100) * 0.25;
+        const rand = this.randomFor(`drum-velocity:${instrument}`, bar, index);
+        const scaled = baseVelocity * (1 + (rand - 0.5) * 2 * spread);
+        return Math.min(1.5, Math.max(0, scaled));
     }
 
     /**
@@ -590,6 +725,15 @@ class Scheduler {
             this.tempo = this.trainer.startBpm;
         }
         this.nextNoteTime = this.audioContext.currentTime + 0.05; // Slight buffer
+        this.currentBarStartTime = this.nextNoteTime;
+        this.barIndex = 0;
+        this.currentBarIsFinal = false;
+        this.currentBarHasScheduledCut = false;
+        this.pendingTempo = null;
+        this.futureBarStartState = null;
+        this.lastRecorderBarIndex = -1;
+        this.activePerformanceSeed = this.performance.seed ?? createPerformanceSeed();
+        this.notifySynthesizerSeed(this.activePerformanceSeed);
         this.gridAnchored = false;
 
         if (this.formasMode) {
@@ -605,18 +749,25 @@ class Scheduler {
 
     /** Freeze scheduling at the next complete progression, bar or natural form ending. */
     public finishCycle() {
-        if (this.isPlaying) this.endingCycle = true;
+        if (!this.isPlaying) return;
+        this.endingCycle = true;
     }
 
     public stop() {
         this.endingCycle = false;
         this.cycleEndTime = null;
+        this.currentBarIsFinal = false;
+        this.currentBarHasScheduledCut = false;
+        this.futureBarStartState = null;
+        this.lastRecorderBarIndex = -1;
+        this.applyPendingTempo();
         if (this.isPlaying) {
             this.synthesizer.silence();
             this.polySynth.silence();
             this.bassVoice.silence();
             this.harmonyFallback.silence();
             this.pianoFallback.silence();
+            this.melodyFallback.silence();
             // Keys still held by the musician keep sounding; scheduled piano notes are cut.
             this.piano.silence(['harmony', 'melody']);
         }
@@ -655,11 +806,12 @@ class Scheduler {
         this.harmonyFallback.dispose();
         this.piano.dispose();
         this.pianoFallback.dispose();
+        this.melodyFallback.dispose();
     }
 
     public playOneShot(instrument: string, modifier?: string) {
         const time = this.audioContext.currentTime;
-        this.synthesizer.play(instrument, time, 1.0, modifier); // Full velocity for preview
+        this.synthesizer.playPreview(instrument, time, 1.0, modifier); // Full velocity for preview
     }
 
     private cycleComplete() {
@@ -766,13 +918,28 @@ class Scheduler {
         const ts = this.currentPattern.timeSignature;
         const idx = this.currentStepIndex;
         const section = this.currentSection();
+        if (idx === 0) {
+            this.applyPendingTempo();
+            this.currentBarHasScheduledCut = false;
+            this.currentBarStartTime = Math.max(this.audioContext.currentTime, time);
+            this.currentBarIsFinal = this.computeIsFinalBar(0);
+            this.futureBarStartState = {
+                harmonyPosition: this.harmonyPosition,
+                chordIndex: this.currentChordIndex,
+                lastChord: [...this.lastChord],
+                lastPianoVoicing: [...this.lastPianoVoicing],
+            };
+        }
+        const barDuration = getBarDurationSeconds(this.tempo, ts);
+        if (idx === 0) {
+            this.scheduleBarPercussionCut(ts, barDuration, silent);
+        }
 
         // --- HARMONY TRIGGER ---
         this.pendingVisualChordEvents = [];
         const harmonyAllowed = !section || (section.audioId !== 'Precuenta' && section.audioId !== 'Silencio');
         const groups = getGroupCount(ts);
         const segments = this.segmentCount();
-        const barDuration = getBarDurationSeconds(this.tempo, ts);
         const slotTimings = harmonySlotTimingsInStep(idx, sub, segments, time, barDuration);
 
         if (slotTimings.length > 0) {
@@ -807,23 +974,8 @@ class Scheduler {
                     } else if (span > 0 && chord && chord.length > 0 && !(this.silenceModeActive && this.isMutedBar)) {
                         // A slightly late chord starts now: envelope ramps can't be scheduled in the past.
                         const chordTime = Math.max(slotTime, now);
-                        if (isPianoStyle(this.accompanimentStyle)) {
-                            const { notes, voicing, bassLine } = buildPianoSegment(this.accompanimentStyle, {
-                                chord,
-                                previous: this.lastPianoVoicing,
-                                duration: segmentDuration,
-                                beats,
-                                barBeats: groups,
-                                barBeatOffset,
-                                timeSignature: ts,
-                                pulsesPerBeat: isCompoundMeter(ts) ? 3 : 2,
-                            });
-                            bassLine?.forEach(n => this.bassVoice.playNote(n.midi, n.duration, chordTime + n.offset, n.velocity));
-                            notes.forEach(n => this.piano.play(n.midi, chordTime + n.offset, n.velocity, n.duration, 'harmony'));
-                            this.lastPianoVoicing = voicing;
-                        } else {
-                            this.polySynth.playChord(chord, segmentDuration, chordTime, this.accompanimentStyle, this.lastChord, beats);
-                        }
+                        const slotContext = this.buildSlotCueContext(ts, barDuration, slotInBar, segments);
+                        this.scheduleHarmonySegment(chord, segmentDuration, chordTime, beats, groups, barBeatOffset, ts, slotContext);
                         this.lastChord = chord;
                     }
                     this.harmonyPosition += this.harmonyGrid ? 1 : 2 / segments;
@@ -854,19 +1006,28 @@ class Scheduler {
         const now = this.audioContext.currentTime;
 
         const groove = this.grooveOffset(idx, stepDuration, activeSteps);
-        const jitter = this.humanizeSeconds > 0 ? (Math.random() - 0.5) * this.humanizeSeconds : 0;
-        // Never schedule in the past: late events would pile up and fire together.
-        const playTime = Math.max(now, time + groove + jitter);
+        const jitter = this.humanizeSeconds > 0
+            ? (this.randomFor('drum-timing', this.barIndex, idx) - 0.5) * this.humanizeSeconds
+            : 0;
+        // Keep every hit inside its own bar: never before the downbeat and strictly before the next bar line.
+        const barEndTime = time + (sub - idx) * stepDuration;
+        const upperMargin = Math.min(1e-4, stepDuration * 0.5);
+        const maxPlayTime = Math.max(this.currentBarStartTime, barEndTime - upperMargin);
+        const boundedTime = Math.min(maxPlayTime, Math.max(this.currentBarStartTime, time + groove + jitter));
+        const playTime = Math.max(now, boundedTime);
+        const barExpired = now >= barEndTime;
+        const barDurationSeconds = sub * stepDuration;
+        const drumCueMuted = !this.isPercussionAllowedByCue(ts, barDurationSeconds, playTime, barEndTime);
 
         activeSteps.forEach(step => {
-            if (section) {
-                if (section.audioId === 'Precuenta' && step.instrument !== 'click') return; // Count-in: click only
-                if ((section.audioId === 'Intro' || section.audioId === 'Interludio') && step.instrument === 'bombo_leguero' && step.modifier !== 'aro') {
-                    return; // Only the rim plays during intro/interludio
-                }
-            }
-            const stepTime = step.instrument === 'click' ? Math.max(now, time) : playTime;
-            this.synthesizer.play(step.instrument, stepTime, step.velocity, step.modifier);
+            if (this.isStepSuppressedBySection(step, section)) return;
+            const isClick = step.instrument === 'click';
+            if (!isClick && (barExpired || drumCueMuted)) return; // Discard overdue or cue-muted percussion.
+            const stepTime = isClick ? Math.max(now, time) : playTime;
+            const velocity = isClick
+                ? step.velocity
+                : this.varyVelocity(step.velocity, step.instrument, this.barIndex, idx);
+            this.synthesizer.play(step.instrument, stepTime, velocity, step.modifier);
         });
 
         // Guide click on every pulse, exactly on the grid (no groove, no humanize).
@@ -876,12 +1037,141 @@ class Scheduler {
         }
     }
 
+    private computeIsFinalBar(fromStepIndex: number): boolean {
+        if (!this.endingCycle || this.formasMode || !this.currentPattern) return false;
+        const len = this.harmonyProgression.length;
+        if (len === 0) return true;
+        const rem = this.harmonyPosition % len;
+        if (this.harmonyPosition > 0 && rem === 0) return false;
+        const sub = this.currentPattern.subdivision;
+        const segments = this.segmentCount();
+        const barDuration = getBarDurationSeconds(this.tempo, this.currentPattern.timeSignature);
+        let remainingSlots = 0;
+        for (let step = fromStepIndex; step < sub; step++) {
+            remainingSlots += harmonySlotTimingsInStep(step, sub, segments, 0, barDuration).length;
+        }
+        const positionAdvance = remainingSlots * (this.harmonyGrid ? 1 : 2 / segments);
+        return (len - rem) <= positionAdvance + 1e-9;
+    }
+
+    private buildSlotCueContext(
+        ts: [number, number],
+        barDurationSeconds: number,
+        slotInBar: number,
+        segments: number,
+    ): SlotCueContext {
+        return {
+            barIndex: this.barIndex,
+            timeSignature: ts,
+            slotStartSeconds: (slotInBar / segments) * barDurationSeconds,
+            barDurationSeconds,
+            isFinalBar: this.currentBarIsFinal,
+        };
+    }
+
+    private scheduleBarPercussionCut(ts: [number, number], barDuration: number, silent: boolean) {
+        if (silent || this.formasMode || (this.silenceModeActive && this.isMutedBar)) return;
+        const cut = getPercussionCutWindow(this.performance.cues, {
+            barIndex: this.barIndex,
+            timeSignature: ts,
+            barDurationSeconds: barDuration,
+            isFinalBar: this.currentBarIsFinal,
+        });
+        if (!cut) return;
+        this.synthesizer.schedulePercussionCut(
+            this.currentBarStartTime + cut.startOffsetSeconds,
+            this.currentBarStartTime + cut.endOffsetSeconds,
+        );
+        this.currentBarHasScheduledCut = true;
+    }
+
+    private isPercussionAllowedByCue(
+        ts: [number, number],
+        barDurationSeconds: number,
+        playTime: number,
+        barEndTime: number,
+    ): boolean {
+        const cues = this.performance.cues;
+        if (this.formasMode || !hasActiveCues(cues) || barDurationSeconds <= 0) return true;
+        const barStart = barEndTime - barDurationSeconds;
+        const barOffset = Math.max(0, playTime - barStart);
+        const { totalUnits } = getBarGroupBounds(ts);
+        const decision = evaluateArrangementCue(cues, {
+            barIndex: this.barIndex,
+            timeSignature: ts,
+            positionInBar: (barOffset / barDurationSeconds) * totalUnits,
+            isFinalBar: this.currentBarIsFinal,
+        });
+        return decision.percussion;
+    }
+
+    private scheduleHarmonySegment(
+        chord: string[],
+        segmentDuration: number,
+        chordTime: number,
+        beats: number,
+        groups: number,
+        barBeatOffset: number,
+        ts: [number, number],
+        slotContext: SlotCueContext,
+    ) {
+        const cues = this.formasMode ? undefined : this.performance.cues;
+        if (isPianoStyle(this.accompanimentStyle)) {
+            const { notes, voicing, bassLine } = buildPianoSegment(this.accompanimentStyle, {
+                chord,
+                previous: this.lastPianoVoicing,
+                duration: segmentDuration,
+                beats,
+                barBeats: groups,
+                barBeatOffset,
+                timeSignature: ts,
+                pulsesPerBeat: isCompoundMeter(ts) ? 3 : 2,
+                performance: this.performance,
+                barIndex: this.barIndex,
+                performanceSeed: this.activePerformanceSeed,
+            });
+            const filteredBass = filterNotesForCues(bassLine ?? [], cues, slotContext);
+            const filteredNotes = filterNotesForCues(notes, cues, slotContext);
+            filteredBass.forEach(n => this.bassVoice.playNote(n.midi, n.duration, chordTime + n.offset, n.velocity));
+            filteredNotes.forEach(n => this.piano.play(n.midi, chordTime + n.offset, n.velocity, n.duration, 'harmony'));
+            this.lastPianoVoicing = voicing;
+            return;
+        }
+        const effectiveDuration = hasActiveCues(cues)
+            ? clipAccompanimentDuration(cues, slotContext, slotContext.slotStartSeconds, segmentDuration)
+            : segmentDuration;
+        if (effectiveDuration <= 0) return;
+        if (effectiveDuration < segmentDuration - 1e-9) {
+            this.polySynth.playChord(chord, segmentDuration, chordTime, this.accompanimentStyle, this.lastChord, beats, effectiveDuration);
+        } else {
+            this.polySynth.playChord(chord, segmentDuration, chordTime, this.accompanimentStyle, this.lastChord, beats);
+        }
+    }
+
+    private isStepSuppressedBySection(step: RhythmStep, section: FormSection | null): boolean {
+        if (!section) return false;
+        if (section.audioId === 'Precuenta') return step.instrument !== 'click'; // Count-in: click only
+        const isIntro = section.audioId === 'Intro' || section.audioId === 'Interludio';
+        return isIntro && step.instrument === 'bombo_leguero' && step.modifier !== 'aro';
+    }
+
+    private syncRecorderAtBarStart(time: number, sub: number, stepDuration: number, allowed: boolean) {
+        if (this.lastRecorderBarIndex !== this.barIndex) {
+            this.lastRecorderBarIndex = this.barIndex;
+            this.advanceRecorder(time, sub, stepDuration, allowed);
+            this.melodyBarPlayed = allowed;
+            return;
+        }
+        if (this.take && !this.take.isFinished) {
+            this.take.updateLastBarStepDuration(time, stepDuration);
+        }
+    }
+
     /** Bar lines drive the recorder; every step plays the melody notes that fall inside it. */
     private scheduleMelody(time: number, idx: number, sub: number, ts: [number, number], allowed: boolean, silent = false) {
         const barDuration = getBarDurationSeconds(this.tempo, ts);
         if (idx === 0) {
-            this.advanceRecorder(time, sub, barDuration / sub, allowed);
-            this.melodyBarPlayed = allowed;
+            this.syncRecorderAtBarStart(time, sub, barDuration / sub, allowed);
         }
 
         // An armed take (count-in) also silences the old loop: it is about to be replaced.
@@ -980,6 +1270,7 @@ class Scheduler {
 
         // --- Bar line ---
         this.currentStepIndex = 0;
+        this.barIndex++;
         this.totalBarsPracticed++;
         if (this.melodyBarPlayed) this.melodyBar++;
 
@@ -1004,14 +1295,14 @@ class Scheduler {
         if (this.queuedPattern) {
             const switchedId = this.queuedPattern.id !== this.currentPattern?.id;
             this.applyPattern(this.queuedPattern);
-            if (switchedId && this.currentPattern.recommendedTempo && !this.trainer.active) {
+            if (switchedId && this.currentPattern.recommendedTempo && !this.trainer.active && this.pendingTempo === null) {
                 this.tempo = this.currentPattern.recommendedTempo;
             }
         }
 
-        this.isMutedBar = this.silenceModeActive && Math.random() < this.silenceChance;
+        this.isMutedBar = this.silenceModeActive && this.randomFor('practice-silence', this.barIndex, 0) < this.silenceChance;
 
-        if (this.trainer.active) {
+        if (this.trainer.active && this.pendingTempo === null) {
             this.advanceTrainer();
         }
     }

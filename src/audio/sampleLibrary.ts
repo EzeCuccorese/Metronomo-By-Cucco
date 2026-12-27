@@ -31,7 +31,8 @@ const SAMPLE_ASSETS: { name: string; base: string }[] = [
 
 /** Raw recordings are trimmed to the attack (first sample above `threshold`) and shortened. */
 const TRIMS: { from: string; to: string; threshold: number; seconds: number }[] = [
-    { from: 'bombo_parche_raw', to: 'bombo_parche', threshold: 0.02, seconds: 0.8 },
+    // bombo_parche.ogg contains a second transient around 0.75s; trim before it with margin.
+    { from: 'bombo_parche_raw', to: 'bombo_parche', threshold: 0.02, seconds: 0.72 },
     { from: 'bombo_aro_raw', to: 'bombo_aro', threshold: 0.02, seconds: 0.25 },
     { from: 'caja_raw', to: 'caja', threshold: 0.02, seconds: 0.8 },
     { from: 'cajon_raw', to: 'cajon', threshold: 0.02, seconds: 0.8 },

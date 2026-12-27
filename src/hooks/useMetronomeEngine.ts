@@ -3,6 +3,7 @@ import { harmonyGrid, type HarmonyGrid, type HarmonyStep } from '../theory/harmo
 import Scheduler from '../audio/Scheduler';
 import AudioContextManager from '../audio/AudioContextManager';
 import type { FormGenre, PlaybackEvent, TrainerConfig } from '../audio/Scheduler';
+import type { PerformanceSettings } from '../audio/performanceSettings';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
 import type { PianoStatus } from '../audio/piano/PianoSampler';
 import type { Melody } from '../audio/piano/melody';
@@ -41,6 +42,7 @@ interface EngineSettings {
     trainer: TrainerConfig | null;
     silence: { active: boolean; chance: number } | null;
     formas: { enabled: boolean; genre: FormGenre; introBars: number } | null;
+    performance: PerformanceSettings | null;
     melody: Melody | null;
 }
 
@@ -58,7 +60,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
     const startingRef = useRef(false);
 
     const settingsRef = useRef<EngineSettings>({
-        channels: {}, harmony: [], harmonyVolume: null, accompaniment: null, trainer: null, silence: null, formas: null, melody: null
+        channels: {}, harmony: [], harmonyVolume: null, accompaniment: null, trainer: null, silence: null, formas: null, performance: null, melody: null
     });
     const [harmonyProgression, setHarmonyState] = useState<string[][]>([]);
     const [pianoStatus, setPianoStatus] = useState<PianoStatus>('idle');
@@ -109,6 +111,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         if (s.trainer) scheduler.configureTrainer(s.trainer);
         if (s.silence) scheduler.setSilenceMode(s.silence.active, s.silence.chance);
         if (s.formas) scheduler.configureFormas(s.formas.enabled, s.formas.genre, s.formas.introBars);
+        if (s.performance) scheduler.setPerformance?.(s.performance);
         scheduler.setMelody(s.melody);
         const unsubscribePiano = scheduler.onPianoStatusChange(setPianoStatus);
         scheduler.setOnMelodyRecorded((melody, isLateUpdate) => {
@@ -141,9 +144,10 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
                     setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
                 }
             }
-            if (event.bpm !== lastEngineBpmRef.current) {
-                lastEngineBpmRef.current = event.bpm;
-                if (event.bpm !== bpmRef.current) callbacksRef.current.onBpmChange(event.bpm);
+            const requestedBpm = (scheduler as Scheduler & { getRequestedTempo?: () => number }).getRequestedTempo?.() ?? event.bpm;
+            if (requestedBpm !== lastEngineBpmRef.current) {
+                lastEngineBpmRef.current = requestedBpm;
+                if (requestedBpm !== bpmRef.current) callbacksRef.current.onBpmChange(requestedBpm);
             }
         });
         scheduler.setOnStopped(() => {
@@ -335,6 +339,11 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         schedulerRef.current?.configureFormas(enabled, genre, introBars);
     }, []);
 
+    const setPerformance = useCallback((settings: PerformanceSettings) => {
+        settingsRef.current.performance = settings;
+        schedulerRef.current?.setPerformance?.(settings);
+    }, []);
+
     // --- Piano ---
     const pianoNoteOn = useCallback((midi: number, velocity: number) => {
         // Not awaited: the note is scheduled now and sounds as soon as the context runs.
@@ -411,6 +420,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         configureTrainer,
         setSilenceMode,
         configureFormas,
+        setPerformance,
         harmonyProgression,
         pianoStatus,
         pianoNoteOn,

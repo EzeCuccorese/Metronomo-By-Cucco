@@ -341,7 +341,11 @@ describe('DrumSynthesizer', () => {
         const outputInput = (synth as any).outputProtection.input;
         expect(reaches(clickPanner, saturator)).toBe(false);
         expect(clickPanner.connect).toHaveBeenCalledWith((synth as any).clickTransport);
-        expect((synth as any).channels.kick.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.kick.panner.connect).toHaveBeenCalledWith((synth as any).percussionCutBus);
+        expect((synth as any).percussionCutBus.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.bass.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.piano.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
+        expect((synth as any).channels.synth.panner.connect).toHaveBeenCalledWith((synth as any).drumTransport);
         expect(saturator.oversample).toBe('none');
         expect((synth as any).clickTransport.connect).toHaveBeenCalledWith(outputInput);
         expect((synth as any).ambienceFilter.connect).toHaveBeenCalledWith(outputInput);
@@ -385,5 +389,205 @@ describe('DrumSynthesizer', () => {
         expect((synth as any).channels.kick.gain.disconnect).toHaveBeenCalled();
         expect((synth as any).outputProtection.input.disconnect).toHaveBeenCalled();
         expect((synth as any).outputProtection.limiter.disconnect).toHaveBeenCalled();
+    });
+
+    it('reproduces percussion playbackRate and shaker sequences for the same seed without regenerating buffers', () => {
+        const dummyBuffer = mockAudioContext.createBuffer(1, 100, 44100);
+        (synth as any).bomboBuffer = dummyBuffer;
+        (synth as any).aroBuffer = dummyBuffer;
+        const originalNoise = (synth as any).noiseBuffer;
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+
+        const captureRun = (seed: number) => {
+            synth.setPerformanceSeed(seed);
+            // Simulate silent-mode randomness happening between hits
+            Math.random();
+            createdBufferSources = [];
+            synth.playBomboLegueroParche(0.1, 0.9);
+            synth.playBomboLegueroAro(0.2, 0.9);
+            synth.playBomboLegueroParche(0.3, 0.9);
+            const rates = createdBufferSources.map((s) => s.playbackRate.value as number);
+            const pushes = [(synth as any).host.nextShakerPush(), (synth as any).host.nextShakerPush()];
+            return { rates, pushes };
+        };
+
+        const runA1 = captureRun(42);
+        const runB = captureRun(43);
+        const runA2 = captureRun(42);
+
+        expect(runA1).toEqual(runA2);
+        expect(runA1.rates).not.toEqual(runB.rates);
+        expect(runA1.pushes).toEqual([false, true]);
+        expect((synth as any).noiseBuffer).toBe(originalNoise);
+
+        randomSpy.mockRestore();
+    });
+
+    it('creates identical shared white-noise buffers across instances without using Math.random', async () => {
+        const randomSpy = vi.spyOn(Math, 'random');
+        const other = new DrumSynthesizer();
+        try {
+            const data1 = (synth as any).noiseBuffer.getChannelData(0) as Float32Array;
+            const data2 = (other as any).noiseBuffer.getChannelData(0) as Float32Array;
+            expect(data1.length).toBe(data2.length);
+            expect(data1.slice(0, 64)).toEqual(data2.slice(0, 64));
+            expect(randomSpy).not.toHaveBeenCalled();
+        } finally {
+            await other.loadPromise;
+            other.dispose();
+            randomSpy.mockRestore();
+        }
+    });
+
+    it('keeps click parameters identical regardless of performance seed', () => {
+        const captureClick = (seed: number) => {
+            synth.setPerformanceSeed(seed);
+            createdOscillators = [];
+            synth.playClick(0.25, 1.0);
+            synth.playClick(0.75, 0.5);
+            return createdOscillators.map((osc) => osc.frequency.setValueAtTime.mock.calls);
+        };
+
+        expect(captureClick(1)).toEqual(captureClick(999_999));
+    });
+
+    it('playPreview does not consume scheduled performance PRNG or shaker state (P3 regression)', () => {
+        const dummyBuffer = mockAudioContext.createBuffer(1, 100, 44100);
+        (synth as any).bomboBuffer = dummyBuffer;
+        (synth as any).aroBuffer = dummyBuffer;
+
+        synth.setPerformanceSeed(6520);
+        createdBufferSources = [];
+        synth.play('bombo_leguero', 0.1, 0.9, 'parche');
+        const baselineFirst = createdBufferSources[0].playbackRate.value;
+        synth.play('bombo_leguero', 0.5, 0.9, 'parche');
+        const baselineSecond = createdBufferSources[1].playbackRate.value;
+        const baselinePushes = [(synth as any).host.nextShakerPush(), (synth as any).host.nextShakerPush()];
+
+        synth.setPerformanceSeed(6520);
+        createdBufferSources = [];
+        synth.play('bombo_leguero', 0.1, 0.9, 'parche');
+        const withPreviewFirst = createdBufferSources[0].playbackRate.value;
+        // Interleave manual previews on bombo, rim, and shaker
+        synth.playPreview('bombo_leguero', 0.2, 0.9, 'parche');
+        synth.playPreview('bombo_leguero', 0.25, 0.9, 'aro');
+        synth.playPreview('rim', 0.3, 0.9);
+        synth.playPreview('shaker', 0.35, 0.8);
+        synth.play('bombo_leguero', 0.5, 0.9, 'parche');
+        const withPreviewSecond = createdBufferSources[createdBufferSources.length - 1].playbackRate.value;
+        const withPreviewPushes = [(synth as any).host.nextShakerPush(), (synth as any).host.nextShakerPush()];
+
+        expect(withPreviewFirst).toBe(baselineFirst);
+        expect(withPreviewSecond).toBe(baselineSecond);
+        expect(withPreviewPushes).toEqual(baselinePushes);
+    });
+
+    it('rewinds from the first cancelled voice in programming order when attack times are inverted', () => {
+        const dummyBuffer = mockAudioContext.createBuffer(1, 100, 44100);
+        (synth as any).bomboBuffer = dummyBuffer;
+
+        synth.setPerformanceSeed(22);
+        createdBufferSources = [];
+        // The first programmed attack lands later after humanization than the second.
+        synth.play('bombo_leguero', 2.06230205, 0.9, 'parche');
+        synth.play('shaker', 2.055, 0.8);
+        synth.play('bombo_leguero', 2.05, 0.9, 'parche');
+        const originalBomboRates = [createdBufferSources[0].playbackRate.value, createdBufferSources[2].playbackRate.value];
+
+        synth.cancelFrom(2.0);
+        synth.play('bombo_leguero', 2.06230205, 0.9, 'parche');
+        synth.play('shaker', 2.055, 0.8);
+        synth.play('bombo_leguero', 2.05, 0.9, 'parche');
+
+        expect(createdBufferSources[3].playbackRate.value).toBe(originalBomboRates[0]);
+        expect(createdBufferSources[5].playbackRate.value).toBe(originalBomboRates[1]);
+        // The replayed shaker consumes the first (false) direction, so the next is true.
+        expect((synth as any).host.nextShakerPush()).toBe(true);
+    });
+
+    it('playPreview preserves channel mute and voice tracking for silence()', () => {
+        loadAllSamples();
+        synth.setChannelMute('bombo', true);
+        createdBufferSources = [];
+        synth.playPreview('bombo_leguero', 0.2, 1.0, 'parche');
+        expect(createdBufferSources).toHaveLength(0);
+
+        synth.setChannelMute('bombo', false);
+        synth.playPreview('bombo_leguero', 0.5, 1.0, 'parche');
+        expect(synth.activeVoiceCount).toBe(1);
+        synth.silence();
+        expect(synth.activeVoiceCount).toBe(0);
+    });
+
+    it('schedulePercussionCut finishes the fade at startTime, gates voices scheduled before and after, preserves click and next bar, and ignores invalid ranges', () => {
+        loadAllSamples();
+        const cutGain = (synth as any).percussionCutBus.gain;
+
+        synth.schedulePercussionCut(Number.NaN, 2.0);
+        synth.schedulePercussionCut(2.0, 2.0);
+        synth.schedulePercussionCut(2.5, 2.0);
+        expect(cutGain.setValueAtTime).not.toHaveBeenCalled();
+
+        // Voice scheduled BEFORE schedulePercussionCut
+        synth.play('crash', 1.575, 1.0);
+        const crashEntry = [...(synth as any).percussionVoices][0];
+        const crashGate = crashEntry.gates[0];
+
+        synth.schedulePercussionCut(1.7, 2.05);
+
+        // Fade finishes right at startTime (1.7) when lookahead allows (currentTime = 0.1)
+        expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, expect.closeTo(1.688, 6));
+        expect(cutGain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1.7);
+        expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, 2.05);
+        expect(crashGate.gain.setValueAtTime).toHaveBeenCalledWith(0, 1.7);
+
+        // Voice scheduled AFTER schedulePercussionCut, overlapping the cut
+        synth.play('snare', 1.6, 1.0);
+        const snareEntry = [...(synth as any).percussionVoices].find(e => e.startTime === 1.6);
+        expect(snareEntry.gates[0].gain.setValueAtTime).toHaveBeenCalledWith(0, 1.7);
+
+        // Next bar voice is NOT gated
+        synth.play('kick', 2.05, 1.0);
+        const kickEntry = [...(synth as any).percussionVoices].find(e => e.startTime === 2.05);
+        expect(kickEntry.gates[0].gain.setValueAtTime).not.toHaveBeenCalledWith(0, expect.any(Number));
+
+        // Click is never tracked as a percussion voice
+        const beforeClickCount = (synth as any).percussionVoices.size;
+        synth.play('click', 1.75, 1.0);
+        expect((synth as any).percussionVoices.size).toBe(beforeClickCount);
+
+        synth.silence();
+        expect(cutGain.cancelScheduledValues).toHaveBeenCalled();
+        expect(cutGain.setValueAtTime).toHaveBeenCalledWith(1.0, mockAudioContext.currentTime);
+        expect((synth as any).scheduledCuts).toHaveLength(0);
+    });
+
+    it('does not gate the first attack of the next bar when float64 rounding puts it slightly before cut.endTime (130 BPM)', () => {
+        loadAllSamples();
+        const barDuration = (60 / 130) * 4;
+        const stepDuration = barDuration / 16;
+        const barStart = 0.05 + 3 * barDuration;
+        const cutStart = barStart + 3 * (60 / 130);
+        const cutEnd = barStart + barDuration;
+
+        // Accumulated 16 steps reproduce the exact Scheduler rounding drift at 130 BPM
+        let nextBarAttack = barStart;
+        for (let i = 0; i < 16; i++) nextBarAttack += stepDuration;
+
+        // Branch 1: voice scheduled BEFORE schedulePercussionCut
+        synth.play('kick', nextBarAttack, 1.0);
+        const beforeEntry = [...(synth as any).percussionVoices][0];
+        synth.schedulePercussionCut(cutStart, cutEnd);
+        expect(beforeEntry.gates[0].gain.setValueAtTime).not.toHaveBeenCalledWith(0, expect.any(Number));
+
+        // Branch 2: voice scheduled AFTER schedulePercussionCut
+        synth.play('kick', nextBarAttack, 1.0);
+        const afterEntry = [...(synth as any).percussionVoices][1];
+        expect(afterEntry.gates[0].gain.setValueAtTime).not.toHaveBeenCalledWith(0, expect.any(Number));
+
+        // A real in-cut voice (well before cutEnd - epsilon) IS still gated
+        synth.play('snare', cutEnd - 0.01, 1.0);
+        const inCutEntry = [...(synth as any).percussionVoices][2];
+        expect(inCutEntry.gates[0].gain.setValueAtTime).toHaveBeenCalledWith(0, cutEnd - 0.01);
     });
 });

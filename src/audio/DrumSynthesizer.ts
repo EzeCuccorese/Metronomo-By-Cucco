@@ -7,11 +7,29 @@ import { loadSamples } from './sampleLibrary';
 import { createOutputProtection, createSaturatorCurve } from './outputProtection';
 import type { OutputProtection } from './outputProtection';
 import {
+    createSeededRandom, nextSeededValue, normalizeSeed, SHARED_NOISE_SEED,
     renderBomboAro, renderBomboParche,
     synthBomboAro, synthBomboParche, synthClave, synthClick, synthCrash, synthHiHat,
     synthHiHatFoot, synthKick, synthRide, synthShaker, synthSnare, synthSurdo, synthTom,
 } from './voices';
 import type { VoiceHost } from './voices';
+
+const PERCUSSION_CUT_FADE_SECONDS = 0.012;
+// Absorbs float64 rounding between bar-end and step-accumulated attack times (e.g. 7.1e-15s at
+// 130 BPM) while staying ~20x smaller than a single 48 kHz sample so in-cut tails never reopen.
+const CUT_END_EPSILON_SECONDS = 1e-6;
+const PERCUSSION_CHANNELS: ReadonlySet<ChannelId> = new Set([
+    'bombo', 'clave', 'shaker', 'kick', 'snare', 'hihat',
+]);
+
+function isBeforeCutEnd(time: number, endTime: number): boolean {
+    return time < endTime - CUT_END_EPSILON_SECONDS;
+}
+
+interface VoiceRandomState {
+    variationState: number;
+    shakerState: boolean;
+}
 
 /**
  * Synthesizes drum sounds using oscillators and noise buffers.
@@ -29,8 +47,14 @@ class DrumSynthesizer {
     private outputProtection: OutputProtection;
     // Transport gains sit between the mixer strips and the outputs so stop() can fade everything at once.
     private drumTransport: GainNode;
+    // Dedicated cut bus for percussion channels only (leaves click, bass, synth and piano untouched).
+    private percussionCutBus: GainNode;
     private clickTransport: GainNode;
     private voices = new VoiceTracker();
+    private percussionVoices = new Set<{ node: AudioScheduledSourceNode; startTime: number; gates: GainNode[]; beforeState?: VoiceRandomState }>();
+    private pendingGateGains: GainNode[] = [];
+    private pendingBeforeState: VoiceRandomState | null = null;
+    private scheduledCuts: Array<{ startTime: number; endTime: number; fadeEnd: number }> = [];
     private audioBuffers: Map<string, AudioBuffer> = new Map();
     public loadPromise: Promise<void> | null = null;
 
@@ -47,11 +71,19 @@ class DrumSynthesizer {
     private bomboBuffer: AudioBuffer | null = null;
     private aroBuffer: AudioBuffer | null = null;
 
-    // Shaker push/pull alternating state
+    // Shaker push/pull alternating state (scheduled vs. manual preview)
     private shakerState: boolean = false;
+    private previewShakerState: boolean = false;
 
-    // Context handed to the synthesized voices in ./voices
-    private readonly host: VoiceHost = this.createVoiceHost();
+    // Deterministic per-hit variation state (isolated from Math.random / silent mode and rewindable via cancelFrom)
+    private performanceSeed: number = 0;
+    private variationState: number = normalizeSeed(0) | 0;
+    // Separate stream for manual previews so auditioning never perturbs scheduled hits.
+    private previewRandom: () => number = createSeededRandom(SHARED_NOISE_SEED);
+
+    // Contexts handed to the synthesized voices in ./voices
+    private readonly host: VoiceHost = this.createVoiceHost(false);
+    private readonly previewHost: VoiceHost = this.createVoiceHost(true);
 
     constructor() {
         this.context = AudioContextManager.getInstance().getContext();
@@ -88,6 +120,10 @@ class DrumSynthesizer {
         this.drumTransport = this.context.createGain();
         this.drumTransport.connect(this.masterGain);
 
+        this.percussionCutBus = this.context.createGain();
+        this.percussionCutBus.gain.value = 1.0;
+        this.percussionCutBus.connect(this.drumTransport);
+
         // The guide click bypasses saturation/EQ: it must stay a clean, precise transient.
         this.clickTransport = this.context.createGain();
         this.clickTransport.gain.value = 0.85;
@@ -101,9 +137,15 @@ class DrumSynthesizer {
             const pannerNode = this.context.createStereoPanner();
             pannerNode.pan.value = 0.0;
 
-            // Route: gainNode -> pannerNode -> transport
+            // Route: gainNode -> pannerNode -> transport (percussion goes through percussionCutBus)
             gainNode.connect(pannerNode);
-            pannerNode.connect(name === 'click' ? this.clickTransport : this.drumTransport);
+            if (name === 'click') {
+                pannerNode.connect(this.clickTransport);
+            } else if (PERCUSSION_CHANNELS.has(name)) {
+                pannerNode.connect(this.percussionCutBus);
+            } else {
+                pannerNode.connect(this.drumTransport);
+            }
 
             // Level tap (post gain/pan, no output): the mixer meters read it.
             const analyser = this.context.createAnalyser();
@@ -169,6 +211,72 @@ class DrumSynthesizer {
     }
 
     /**
+     * Fades percussion tails to silence over [startTime, endTime) (absolute AudioContext seconds),
+     * gates overlapping scheduled percussion voices (including voices scheduled after this call)
+     * so they do not reopen on the next bar, and restores the cut bus cleanly at endTime.
+     * When lookahead allows, the short fade completes right at startTime. Leaves click, melodic
+     * channels, mutes, mixer volumes and natural source stop times untouched.
+     *
+     * (ES) Silencia colas de percusión durante un corte (terminando la rampa en startTime si hay
+     * anticipación) y bloquea cada voz afectada para que no reabra en el siguiente compás.
+     */
+    public schedulePercussionCut(startTime: number, endTime: number): void {
+        if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) {
+            return;
+        }
+        const now = this.context.currentTime;
+        this.scheduledCuts = this.scheduledCuts.filter(cut => cut.endTime > now);
+
+        const duration = endTime - startTime;
+        const fade = Math.min(PERCUSSION_CUT_FADE_SECONDS, duration * 0.25);
+        const fadeStart = Math.max(now, startTime - fade);
+        const fadeEnd = fadeStart < startTime ? startTime : Math.min(endTime, fadeStart + fade);
+
+        const cut = { startTime, endTime, fadeEnd };
+        this.scheduledCuts.push(cut);
+
+        const gain = this.percussionCutBus.gain;
+        gain.setValueAtTime(1.0, fadeStart);
+        gain.linearRampToValueAtTime(0, fadeEnd);
+        gain.setValueAtTime(1.0, endTime);
+
+        this.percussionVoices.forEach(entry => {
+            if (!isBeforeCutEnd(entry.startTime, endTime)) return;
+            this.gateVoiceAt(entry.gates, Math.max(fadeEnd, entry.startTime));
+        });
+    }
+
+    private gateVoiceAt(gates: GainNode[], stopAt: number): void {
+        gates.forEach(gate => {
+            gate.gain.setValueAtTime(0, stopAt);
+        });
+    }
+
+    /**
+     * Cancels scheduled drum/click voices starting at or after `fromTime` and rewinds
+     * the scheduled variation/shaker state to the earliest discarded scheduled voice.
+     * Earlier sounding voices and preview voices are untouched.
+     */
+    public cancelFrom(fromTime: number): void {
+        if (!Number.isFinite(fromTime)) return;
+        const now = this.context.currentTime;
+        this.voices.cancelFrom(fromTime, now);
+        let firstCancelledBeforeState: VoiceRandomState | null = null;
+        for (const entry of Array.from(this.percussionVoices)) {
+            if (entry.startTime < fromTime - 1e-6) continue;
+            // Set iteration follows voice insertion/programming order, which is also
+            // the order in which the scheduled random state was consumed.
+            if (!firstCancelledBeforeState && entry.beforeState) firstCancelledBeforeState = entry.beforeState;
+            this.percussionVoices.delete(entry);
+            entry.gates.forEach(gate => this.releaseGain(gate));
+        }
+        if (firstCancelledBeforeState) {
+            this.variationState = firstCancelledBeforeState.variationState;
+            this.shakerState = firstCancelledBeforeState.shakerState;
+        }
+    }
+
+    /**
      * Cuts every scheduled or ringing voice with a short fade (no clicks), then restores the transport.
      * (ES) Corta todas las voces agendadas o sonando con un fade corto.
      */
@@ -181,6 +289,12 @@ class DrumSynthesizer {
             t.gain.linearRampToValueAtTime(0, now + fadeSeconds);
             t.gain.setValueAtTime(level, now + fadeSeconds + 0.005);
         });
+        this.percussionCutBus.gain.cancelScheduledValues(now);
+        this.percussionCutBus.gain.setValueAtTime(1.0, now);
+        this.scheduledCuts = [];
+        this.percussionVoices.clear();
+        this.pendingGateGains = [];
+        this.pendingBeforeState = null;
         this.voices.stopAll(now + fadeSeconds);
     }
 
@@ -190,11 +304,16 @@ class DrumSynthesizer {
 
     public dispose() {
         this.voices.stopAll(this.context.currentTime);
+        this.scheduledCuts = [];
+        this.percussionVoices.clear();
+        this.pendingGateGains.forEach(gate => this.releaseGain(gate));
+        this.pendingGateGains = [];
         Object.values(this.channels).forEach(ch => {
             ch.gain.disconnect();
             ch.panner.disconnect();
             ch.analyser.disconnect();
         });
+        this.percussionCutBus.disconnect();
         this.drumTransport.disconnect();
         this.clickTransport.disconnect();
         this.masterGain.disconnect();
@@ -203,13 +322,40 @@ class DrumSynthesizer {
         this.outputProtection.dispose();
     }
 
-    private startVoice(node: AudioScheduledSourceNode, time: number) {
+    private startVoice(node: AudioScheduledSourceNode, time: number, isPercussion: boolean = true) {
         node.start(time);
-        this.voices.add(node);
+        this.voices.add(node, time);
+        if (!isPercussion) return;
+
+        const gates = this.pendingGateGains;
+        this.pendingGateGains = [];
+        const beforeState = this.pendingBeforeState ?? undefined;
+        const entry = { node, startTime: time, gates, beforeState };
+        this.percussionVoices.add(entry);
+
+        const now = this.context.currentTime;
+        this.scheduledCuts = this.scheduledCuts.filter(cut => cut.endTime > now);
+        this.scheduledCuts.forEach(cut => {
+            if (isBeforeCutEnd(time, cut.endTime)) {
+                this.gateVoiceAt(gates, Math.max(cut.fadeEnd, time));
+            }
+        });
+
+        node.addEventListener('ended', () => {
+            if (!this.percussionVoices.delete(entry)) return;
+            gates.forEach(gate => this.releaseGain(gate));
+        }, { once: true });
     }
 
     private connectVoiceToChannel(voiceNode: AudioNode, channelName: ChannelId) {
         const chanNode = this.getChannelNode(channelName);
+        if (PERCUSSION_CHANNELS.has(channelName)) {
+            const gate = this.getGain();
+            voiceNode.connect(gate);
+            gate.connect(chanNode);
+            this.pendingGateGains.push(gate);
+            return;
+        }
         voiceNode.connect(chanNode);
     }
 
@@ -263,25 +409,41 @@ class DrumSynthesizer {
         gainNode.gain.setValueAtTime(gainVal, time);
 
         source.connect(gainNode);
-        gainNode.connect(channel.gain);
+        this.connectVoiceToChannel(gainNode, channelName);
         source.onended = () => {
             this.releaseGain(gainNode);
         };
 
-        this.startVoice(source, time);
+        this.startVoice(source, time, channelName !== 'click');
         return true;
     }
 
     /**
-     * Creates a white noise buffer for Snare and texture.
-     * (ES) Crea un buffer de ruido blanco para el Redoblante y texturas.
+     * Resets the performance PRNG and alternating shaker state so the same seed
+     * reproduces the exact sequence of percussion nuances without regenerating
+     * shared buffers or affecting the metronome click.
+     *
+     * (ES) Reinicia la semilla de interpretación para repetir matices de percusión
+     * y el estado del shaker sin regenerar buffers ni alterar el clic.
+     */
+    public setPerformanceSeed(seed: number): void {
+        this.performanceSeed = normalizeSeed(seed);
+        this.variationState = this.performanceSeed | 0;
+        this.shakerState = false;
+    }
+
+    /**
+     * Creates a shared deterministic white noise buffer for Snare and texture.
+     * Uses a fixed internal seed so synthesis noise is reproducible regardless of load order.
+     * (ES) Crea un buffer de ruido blanco determinista para el Redoblante y texturas.
      */
     private createNoiseBuffer() {
         const bufferSize = this.context.sampleRate * 2; // 2 seconds
         const buffer = this.context.createBuffer(1, bufferSize, this.context.sampleRate);
         const data = buffer.getChannelData(0);
+        const nextRandom = createSeededRandom(SHARED_NOISE_SEED);
         for (let i = 0; i < bufferSize; i++) {
-            data[i] = Math.random() * 2 - 1;
+            data[i] = nextRandom() * 2 - 1;
         }
         this.noiseBuffer = buffer;
     }
@@ -295,7 +457,7 @@ class DrumSynthesizer {
     }
 
     /** Adapter handed to the synthesized voices (see ./voices). */
-    private createVoiceHost(): VoiceHost {
+    private createVoiceHost(isPreview: boolean): VoiceHost {
         // oxlint-disable-next-line typescript/no-this-alias -- the getters below need the engine instance
         const self = this;
         return {
@@ -310,45 +472,84 @@ class DrumSynthesizer {
             startVoice: (node, time) => self.startVoice(node, time),
             connectVoiceToChannel: (node, channel) => self.connectVoiceToChannel(node, channel),
             nextShakerPush: () => {
+                if (isPreview) {
+                    const isPush = self.previewShakerState;
+                    self.previewShakerState = !self.previewShakerState;
+                    return isPush;
+                }
                 const isPush = self.shakerState;
                 self.shakerState = !self.shakerState;
                 return isPush;
+            },
+            nextVariationRandom: () => {
+                if (isPreview) return self.previewRandom();
+                const next = nextSeededValue(self.variationState);
+                self.variationState = next.state;
+                return next.value;
             },
         };
     }
 
     public play(instrument: string, time: number, velocity: number, modifier?: string) {
-        switch (instrument) {
-            case 'bombo_leguero':
-                if (modifier === 'aro') this.playBomboLegueroAro(time, velocity);
-                else this.playBomboLegueroParche(time, velocity);
-                break;
-            case 'kick': this.playRockKick(time, velocity); break;
-            case 'snare':
-                // Default snares ON unless specified OFF
-                this.playRockSnare(time, velocity, modifier !== 'snares_off');
-                break;
-            case 'hihat':
-                this.playHiHat(time, velocity, modifier === 'open');
-                break;
-            case 'tom_high': this.playTom(time, velocity, 200); break;
-            case 'tom_low': this.playTom(time, velocity, 150); break;
-            case 'tom_floor': this.playTom(time, velocity, 100); break;
-            case 'crash': this.playCrash(time, velocity); break;
-            case 'ride': this.playRide(time, velocity); break;
-            case 'click': this.playClick(time, velocity); break;
-            case 'shaker': this.playShaker(time, velocity); break;
-            case 'clave': this.playClave(time, velocity); break;
-            case 'surdo': this.playSurdo(time, velocity); break;
-            case 'hihat_foot': this.playHiHatFoot(time, velocity); break;
-            case 'rim': this.playBomboLegueroAro(time, velocity); break; // Reuse
-            case 'caja': this.playCaja(time, velocity, modifier); break;
-            case 'cajon': this.playCajon(time, velocity, modifier); break;
-            case 'palmas': this.playPalmas(time, velocity); break;
-            case 'candombe_chico': this.playCandombeChico(time, velocity); break;
-            case 'candombe_repique': this.playCandombeRepique(time, velocity); break;
-            case 'candombe_piano': this.playCandombePiano(time, velocity); break;
+        this.playWithHost(instrument, time, velocity, modifier, this.host);
+    }
+
+    /**
+     * Plays an instrument for manual preview without consuming the scheduled
+     * performance PRNG or alternating shaker state. Preserves mixer routing,
+     * channel mutes, voice tracking, and silence().
+     *
+     * (ES) Dispara una vista previa manual sin consumir el azar ni el estado
+     * del shaker de la secuencia programada.
+     */
+    public playPreview(instrument: string, time: number, velocity: number, modifier?: string) {
+        this.playWithHost(instrument, time, velocity, modifier, this.previewHost);
+    }
+
+    private readonly instrumentPlayers = new Map<string, (time: number, velocity: number, modifier: string | undefined, host: VoiceHost) => void>([
+        ['bombo_leguero', (time, velocity, modifier, host) => {
+            if (modifier === 'aro') this.playBomboAroWithHost(time, velocity, host);
+            else this.playBomboParcheWithHost(time, velocity, host);
+        }],
+        ['kick', (time, velocity) => this.playRockKick(time, velocity)],
+        ['snare', (time, velocity, modifier) => this.playRockSnare(time, velocity, modifier !== 'snares_off')],
+        ['hihat', (time, velocity, modifier) => this.playHiHat(time, velocity, modifier === 'open')],
+        ['tom_high', (time, velocity) => this.playTom(time, velocity, 200)],
+        ['tom_low', (time, velocity) => this.playTom(time, velocity, 150)],
+        ['tom_floor', (time, velocity) => this.playTom(time, velocity, 100)],
+        ['crash', (time, velocity) => this.playCrash(time, velocity)],
+        ['ride', (time, velocity) => this.playRide(time, velocity)],
+        ['click', (time, velocity) => this.playClick(time, velocity)],
+        ['shaker', (time, velocity, _modifier, host) => this.playShakerWithHost(time, velocity, host)],
+        ['clave', (time, velocity) => this.playClave(time, velocity)],
+        ['surdo', (time, velocity) => this.playSurdo(time, velocity)],
+        ['hihat_foot', (time, velocity) => this.playHiHatFoot(time, velocity)],
+        ['rim', (time, velocity, _modifier, host) => this.playBomboAroWithHost(time, velocity, host)],
+        ['caja', (time, velocity, modifier) => this.playCaja(time, velocity, modifier)],
+        ['cajon', (time, velocity, modifier) => this.playCajon(time, velocity, modifier)],
+        ['palmas', (time, velocity) => this.playPalmas(time, velocity)],
+        ['candombe_chico', (time, velocity) => this.playCandombeChico(time, velocity)],
+        ['candombe_repique', (time, velocity) => this.playCandombeRepique(time, velocity)],
+        ['candombe_piano', (time, velocity) => this.playCandombePiano(time, velocity)],
+    ]);
+
+    private runWithScheduledSnapshot(host: VoiceHost, fn: () => void): void {
+        if (host !== this.host || this.pendingBeforeState !== null) {
+            fn();
+            return;
         }
+        this.pendingBeforeState = { variationState: this.variationState, shakerState: this.shakerState };
+        try {
+            fn();
+        } finally {
+            this.pendingBeforeState = null;
+        }
+    }
+
+    private playWithHost(instrument: string, time: number, velocity: number, modifier: string | undefined, host: VoiceHost) {
+        const handler = this.instrumentPlayers.get(instrument);
+        if (!handler) return;
+        this.runWithScheduledSnapshot(host, () => handler(time, velocity, modifier, host));
     }
 
     // Each public play* method tries the recorded sample first and falls back to the synthesized voice.
@@ -377,8 +578,12 @@ class DrumSynthesizer {
 
     /** Plays a Shaker & Guache. */
     public playShaker(time: number, velocity: number) {
+        this.playShakerWithHost(time, velocity, this.host);
+    }
+
+    private playShakerWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('shaker_real', INSTRUMENT_CHANNEL.shaker, time, velocity)) return;
-        synthShaker(this.host, time, velocity);
+        this.runWithScheduledSnapshot(host, () => synthShaker(host, time, velocity));
     }
 
     public playCrash(time: number, velocity: number) {
@@ -416,13 +621,21 @@ class DrumSynthesizer {
 
     /** Plays the "Parche" (Head) sound of a Bombo Legüero. */
     public playBomboLegueroParche(time: number, velocity: number = 1.0) {
+        this.playBomboParcheWithHost(time, velocity, this.host);
+    }
+
+    private playBomboParcheWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('bombo_parche', INSTRUMENT_CHANNEL.bombo_leguero, time, velocity)) return;
-        synthBomboParche(this.host, time, velocity);
+        this.runWithScheduledSnapshot(host, () => synthBomboParche(host, time, velocity));
     }
 
     public playBomboLegueroAro(time: number, velocity: number = 1.0) {
+        this.playBomboAroWithHost(time, velocity, this.host);
+    }
+
+    private playBomboAroWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('bombo_aro', INSTRUMENT_CHANNEL.rim, time, velocity)) return;
-        synthBomboAro(this.host, time, velocity);
+        this.runWithScheduledSnapshot(host, () => synthBomboAro(host, time, velocity));
     }
 
     /** Plays a Clave sound. */
@@ -433,7 +646,19 @@ class DrumSynthesizer {
 
     /** Plays a standard Metronome Click. */
     public playClick(time: number, velocity: number = 1.0) {
-        synthClick(this.host, time, velocity);
+        synthClick({
+            context: this.context,
+            noiseBuffer: this.noiseBuffer,
+            bomboBuffer: this.bomboBuffer,
+            aroBuffer: this.aroBuffer,
+            getGain: () => this.getGain(),
+            getFilter: () => this.getFilter(),
+            releaseGain: (node) => this.releaseGain(node),
+            releaseFilter: (node) => this.releaseFilter(node),
+            startVoice: (node, t) => this.startVoice(node, t, false),
+            connectVoiceToChannel: (node, channel) => this.connectVoiceToChannel(node, channel),
+            nextShakerPush: () => this.shakerState,
+        }, time, velocity);
     }
 
     public playCaja(time: number, velocity: number = 1.0, modifier?: string) {

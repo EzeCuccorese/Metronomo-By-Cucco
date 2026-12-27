@@ -4,8 +4,10 @@ import {
     ZAMBA_BAR_PATTERN,
     buildNeutralBarPattern,
     getBandBarPattern,
+    sliceBandBarEvents,
     sliceBarEvents,
 } from './bandGrid';
+import { DEFAULT_PERFORMANCE } from './bandPerformance';
 
 describe('bandGrid', () => {
     it('returns native patterns for matching meters and neutral otherwise', () => {
@@ -55,5 +57,93 @@ describe('bandGrid', () => {
         expect(sliceBarEvents(ZAMBA_BAR_PATTERN.bass, 0, 0, 3, 1)).toEqual([]);
         expect(sliceBarEvents(ZAMBA_BAR_PATTERN.bass, 3, 0, 3, 0)).toEqual([]);
         expect(sliceBarEvents(ZAMBA_BAR_PATTERN.bass, 3, 0.2, 0.5, 0.5)).toEqual([]);
+    });
+
+    describe('sliceBandBarEvents performance options', () => {
+        it('returns exact default slices when performance is omitted or default', () => {
+            const base = sliceBarEvents(ZAMBA_BAR_PATTERN.bass, 3, 0, 3, 3);
+            expect(sliceBandBarEvents(ZAMBA_BAR_PATTERN.bass, ZAMBA_BAR_PATTERN.fullBass, 3, 0, 3, 3, {
+                lane: 'band_zamba:bass',
+            })).toEqual(base);
+            expect(sliceBandBarEvents(ZAMBA_BAR_PATTERN.bass, ZAMBA_BAR_PATTERN.fullBass, 3, 0, 3, 3, {
+                lane: 'band_zamba:bass',
+                performance: DEFAULT_PERFORMANCE,
+                barIndex: 2,
+                performanceSeed: 123,
+            })).toEqual(base);
+        });
+
+        it('gives light more space and full metric-appropriate optional hits without overlap', () => {
+            const lightZambaBass = sliceBandBarEvents(ZAMBA_BAR_PATTERN.bass, ZAMBA_BAR_PATTERN.fullBass, 3, 0, 3, 3, {
+                lane: 'band_zamba:bass',
+                performance: { ...DEFAULT_PERFORMANCE, density: 'light' },
+            });
+            expect(lightZambaBass.map(e => e.offset)).toEqual([0, 2]);
+
+            const fullZambaBass = sliceBandBarEvents(ZAMBA_BAR_PATTERN.bass, ZAMBA_BAR_PATTERN.fullBass, 3, 0, 3, 3, {
+                lane: 'band_zamba:bass',
+                performance: { ...DEFAULT_PERFORMANCE, density: 'full' },
+            });
+            expect(fullZambaBass.map(e => e.offset)).toEqual([0, 1, 2, 2.5]);
+
+            const lightBossaBass = sliceBandBarEvents(BOSSA_BAR_PATTERN.bass, BOSSA_BAR_PATTERN.fullBass, 4, 0, 4, 4, {
+                lane: 'band_bossa:bass',
+                performance: { ...DEFAULT_PERFORMANCE, density: 'light' },
+            });
+            expect(lightBossaBass.map(e => e.offset)).toEqual([0, 2]);
+
+            const fullBossaPiano = sliceBandBarEvents(BOSSA_BAR_PATTERN.piano, BOSSA_BAR_PATTERN.fullPiano, 4, 0, 4, 4, {
+                lane: 'band_bossa:piano',
+                performance: { ...DEFAULT_PERFORMANCE, density: 'full' },
+            });
+            expect(fullBossaPiano.map(e => e.offset)).toEqual([0, 1, 1.5, 2.5, 3, 3.5]);
+            for (let i = 0; i < fullBossaPiano.length - 1; i++) {
+                expect(fullBossaPiano[i].offset + fullBossaPiano[i].duration).toBeLessThanOrEqual(fullBossaPiano[i + 1].offset + 1e-9);
+            }
+        });
+
+        it('applies distinct short, normal and long articulations capped by next attack and segment end', () => {
+            const short = sliceBandBarEvents(BOSSA_BAR_PATTERN.piano, BOSSA_BAR_PATTERN.fullPiano, 4, 0, 4, 4, {
+                lane: 'band_bossa:piano',
+                performance: { ...DEFAULT_PERFORMANCE, articulation: 'short' },
+            });
+            const normal = sliceBandBarEvents(BOSSA_BAR_PATTERN.piano, BOSSA_BAR_PATTERN.fullPiano, 4, 0, 4, 4, {
+                lane: 'band_bossa:piano',
+                performance: DEFAULT_PERFORMANCE,
+            });
+            const long = sliceBandBarEvents(BOSSA_BAR_PATTERN.piano, BOSSA_BAR_PATTERN.fullPiano, 4, 0, 4, 4, {
+                lane: 'band_bossa:piano',
+                performance: { ...DEFAULT_PERFORMANCE, articulation: 'long' },
+            });
+
+            expect(short[0].duration).toBeLessThan(normal[0].duration);
+            expect(normal[0].duration).toBeLessThan(long[0].duration);
+            // Beat 2.5 event is followed by beat 3.0 (0.5 beat gap), so long must not cross 3.0.
+            expect(long[2].offset + long[2].duration).toBeLessThan(long[3].offset);
+            // Last event never exceeds segment end.
+            expect(long[3].offset + long[3].duration).toBeLessThanOrEqual(4 + 1e-9);
+        });
+
+        it('keeps split-bar variation strictly equivalent to the whole bar', () => {
+            const opts = {
+                lane: 'band_zamba:piano',
+                performance: {
+                    seed: 777,
+                    humanizeMs: 0,
+                    density: 'full' as const,
+                    articulation: 'long' as const,
+                    variation: 80,
+                },
+                barIndex: 5,
+            };
+            const whole = sliceBandBarEvents(ZAMBA_BAR_PATTERN.piano, ZAMBA_BAR_PATTERN.fullPiano, 3, 0, 3, 3, opts);
+            const first2 = sliceBandBarEvents(ZAMBA_BAR_PATTERN.piano, ZAMBA_BAR_PATTERN.fullPiano, 3, 0, 2, 2, opts);
+            const last1 = sliceBandBarEvents(ZAMBA_BAR_PATTERN.piano, ZAMBA_BAR_PATTERN.fullPiano, 3, 2, 1, 1, opts);
+
+            const combinedOffsets = [...first2.map(e => e.offset), ...last1.map(e => 2 + e.offset)];
+            const combinedVelocities = [...first2.map(e => e.velocity), ...last1.map(e => e.velocity)];
+            expect(combinedOffsets).toEqual(whole.map(e => e.offset));
+            expect(combinedVelocities).toEqual(whole.map(e => e.velocity));
+        });
     });
 });

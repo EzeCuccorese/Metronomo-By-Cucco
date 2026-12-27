@@ -42,6 +42,7 @@ class FakeScheduler {
     configureTrainer(...a: unknown[]) { this.record('configureTrainer', a); }
     setSilenceMode(...a: unknown[]) { this.record('setSilenceMode', a); }
     configureFormas(...a: unknown[]) { this.record('configureFormas', a); }
+    setPerformance(...a: unknown[]) { this.record('setPerformance', a); }
     playOneShot(...a: unknown[]) { this.record('playOneShot', a); }
     setMelody(...a: unknown[]) { this.record('setMelody', a); }
     setOnMelodyRecorded() {}
@@ -595,5 +596,47 @@ describe('App (integration with a scripted engine)', () => {
         expect(request).toHaveBeenCalledTimes(1);
         await screen.findByRole('dialog', { name: 'Modo escenario' });
         Reflect.deleteProperty(document, 'fullscreenEnabled');
+    });
+
+    it('persists, applies and restores Interpretación settings from the shared tools bar (editor and sala)', async () => {
+        const { unmount } = render(<App />);
+        expect(scheduler().calls.setPerformance.at(-1)).toEqual([{
+            seed: null, humanizeMs: 0, density: 'normal', articulation: 'normal', variation: 0,
+        }]);
+
+        fireEvent.click(screen.getByTestId('performance-trigger'));
+        await screen.findByRole('dialog', { name: 'Interpretación' });
+        fireEvent.change(screen.getByRole('slider', { name: 'Humanización en milisegundos' }), { target: { value: '14' } });
+        fireEvent.change(screen.getByRole('slider', { name: 'Intensidad de variación' }), { target: { value: '50' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Completa' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Corta' }));
+        fireEvent.change(screen.getByTestId('performance-seed-input'), { target: { value: '777' } });
+
+        const expected = { seed: 777, humanizeMs: 14, density: 'full', articulation: 'short', variation: 50 };
+        expect(scheduler().calls.setPerformance.at(-1)).toEqual([expected]);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}performance`)!)).toEqual(expected);
+
+        unmount();
+        window.location.hash = '#sala';
+        render(<App />);
+        expect(scheduler().calls.setPerformance.at(-1)).toEqual([expected]);
+        fireEvent.click(screen.getByTestId('performance-trigger'));
+        await screen.findByRole('dialog', { name: 'Interpretación' });
+        expect((screen.getByTestId('performance-seed-input') as HTMLInputElement).value).toBe('777');
+        fireEvent.click(screen.getByTestId('performance-reset'));
+        expect(scheduler().calls.setPerformance.at(-1)).toEqual([{
+            seed: null, humanizeMs: 0, density: 'normal', articulation: 'normal', variation: 0,
+        }]);
+        window.location.hash = '';
+    });
+
+    it('falls back to defaults when stored performance settings are invalid', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}performance`, JSON.stringify({
+            seed: -1, humanizeMs: 50, density: 'dense', articulation: 'medium', variation: 200,
+        }));
+        render(<App />);
+        expect(scheduler().calls.setPerformance.at(-1)).toEqual([{
+            seed: null, humanizeMs: 0, density: 'normal', articulation: 'normal', variation: 0,
+        }]);
     });
 });
