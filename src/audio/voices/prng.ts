@@ -20,13 +20,23 @@ export function normalizeSeed(seed: number): number {
     return ((truncated % SEED_MODULUS) + SEED_MODULUS) % SEED_MODULUS;
 }
 
+/** Pure step: advances a mulberry32 state and returns the next state and value in [0, 1). */
+export function nextSeededValue(state: number): { state: number; value: number } {
+    const nextState = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(nextState ^ (nextState >>> 15), 1 | nextState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return {
+        state: nextState,
+        value: ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296,
+    };
+}
+
 /** Returns a stateful generator producing numbers in [0, 1) for the given seed. */
 export function createSeededRandom(seed: number): () => number {
     let state = normalizeSeed(seed) | 0;
     return () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+        const next = nextSeededValue(state);
+        state = next.state;
+        return next.value;
     };
 }

@@ -89,4 +89,32 @@ describe('MelodyRecorder', () => {
         rec.noteOff(60, 2.75); // two steps at the new tempo
         expect(rec.toMelody().notes[0].length).toBe(2);
     });
+
+    it('updates the latest bar mark stepDuration in place for lookahead tempo changes (16 steps, MIDI 76)', () => {
+        const rec = new MelodyRecorder(1, 16);
+        expect(rec.updateLastBarStepDuration(2.05, 0.0625)).toBe(false); // no mark yet
+
+        // Mark bar start at 120 BPM (0.125 s/step), then update multiple times before the bar sounds.
+        expect(rec.markBar(2.05, 0.125)).toBe(false);
+        expect(rec.barsStarted).toBe(1);
+        expect(rec.updateLastBarStepDuration(2.05, 0.0625)).toBe(true); // 240 BPM
+        expect(rec.updateLastBarStepDuration(2.05, 0.25)).toBe(true); // 60 BPM
+        expect(rec.updateLastBarStepDuration(2.05, 0.0625)).toBe(true); // back to 240 BPM
+        expect(rec.barsStarted).toBe(1); // never advances bar count
+        expect(rec.isFinished).toBe(false);
+
+        // Count-in notes remain ignored and invalid updates are rejected.
+        expect(rec.noteOn(60, 0.8, 1.5)).toBe(false);
+        expect(rec.updateLastBarStepDuration(3.05, 0.05)).toBe(false);
+        expect(rec.updateLastBarStepDuration(2.05, 0)).toBe(false);
+        expect(rec.updateLastBarStepDuration(2.05, Number.NaN)).toBe(false);
+
+        // MIDI 76 at 2.30..2.45 s must quantize to step 4, length 2 (240 BPM).
+        expect(rec.noteOn(76, 0.8, 2.3)).toBe(true);
+        rec.noteOff(76, 2.45);
+        expect(rec.markBar(3.05, 0.0625)).toBe(true);
+        const melody = rec.finish(3.05);
+        expect(rec.updateLastBarStepDuration(3.05, 0.125)).toBe(false); // finished take cannot be updated
+        expect(melody.notes).toEqual([{ step: 4, midi: 76, velocity: 0.8, length: 2 }]);
+    });
 });

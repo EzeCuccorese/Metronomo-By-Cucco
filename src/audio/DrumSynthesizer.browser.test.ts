@@ -340,6 +340,45 @@ describe('DrumSynthesizer (real Web Audio, offline render)', () => {
             expect(diffL).toBeLessThan(1e-4);
             expect(diffR).toBeLessThan(1e-4);
         });
+
+        it('rewinds scheduled bombo variation and shaker alternation when cancelled hits are reprogrammed', async () => {
+            async function renderReprogrammed(cancelDiscardedHits: boolean) {
+                const ctx = createOfflineContext(3.2, 44100);
+                const synth = new DrumSynthesizer();
+                await synth.loadPromise;
+                (synth as unknown as { audioBuffers: Map<string, AudioBuffer> }).audioBuffers.clear();
+                const [bomboBuf, aroBuf] = await Promise.all([renderBomboParche(44100), renderBomboAro(44100)]);
+                (synth as unknown as { bomboBuffer: AudioBuffer }).bomboBuffer = bomboBuf;
+                (synth as unknown as { aroBuffer: AudioBuffer }).aroBuffer = aroBuf;
+
+                synth.setPerformanceSeed(31);
+                synth.play('bombo_leguero', 0.2, 0.9, 'parche');
+                synth.play('shaker', 0.4, 0.8);
+
+                if (cancelDiscardedHits) {
+                    synth.play('bombo_leguero', 1.5, 0.9, 'parche');
+                    synth.play('shaker', 1.7, 0.8);
+                    synth.cancelFrom(1.5);
+                }
+
+                synth.play('bombo_leguero', 2.0, 0.9, 'parche');
+                synth.play('shaker', 2.2, 0.8);
+                const audio = await render(ctx);
+                synth.dispose();
+                return audio;
+            }
+
+            const baseline = await renderReprogrammed(false);
+            const reprogrammed = await renderReprogrammed(true);
+            const start = Math.floor(2 * 44100);
+            const diffL = maxChannelDiff(baseline.left.subarray(start), reprogrammed.left.subarray(start));
+            const diffR = maxChannelDiff(baseline.right.subarray(start), reprogrammed.right.subarray(start));
+            console.log(`[repro 6B P3 cancel/reprogram] diff=(L:${diffL.toExponential(3)}, R:${diffR.toExponential(3)})`);
+
+            // Browser DSP may round oscillator/filter output differently by a few float32 ulps.
+            expect(diffL).toBeLessThan(1e-4);
+            expect(diffR).toBeLessThan(1e-4);
+        });
     });
 
     describe('schedulePercussionCut (phase 6B)', () => {

@@ -177,6 +177,7 @@ class Scheduler {
     // Piano: accompaniment, live keyboard and recorded melody
     private piano: PianoSampler;
     private pianoFallback: PolyphonicSynth;
+    private melodyFallback: PolyphonicSynth;
     private harmonyFallback: PolyphonicSynth;
     private lastPianoVoicing: number[] = [];
     private liveVoices = new Map<number, number | null>();
@@ -259,16 +260,20 @@ class Scheduler {
         this.bassVoice = new BassVoice(this.audioContext, this.synthesizer.getChannelNode('bass'));
 
         // The piano has its own strip; while its samples load it falls back to synth voices.
-        // Accompaniment fallback is isolated from live/melody so leaving a style cancels only harmony.
+        // Fallback voices are separate so tempo rewinds can replace melody without cutting live keys.
         this.pianoFallback = new PolyphonicSynth();
+        this.melodyFallback = new PolyphonicSynth();
         this.harmonyFallback = new PolyphonicSynth();
         this.piano = new PianoSampler(this.audioContext, (midi, time, velocity, duration, bus) => {
-            const target = bus === 'harmony' ? this.harmonyFallback : this.pianoFallback;
+            const target = bus === 'harmony'
+                ? this.harmonyFallback
+                : bus === 'melody' ? this.melodyFallback : this.pianoFallback;
             target.playNote(midiToNoteName(midi), duration, time, velocity);
         });
         const pianoChannel = this.synthesizer.getChannelNode('piano');
         this.piano.connect(pianoChannel);
         this.pianoFallback.connect(pianoChannel);
+        this.melodyFallback.connect(pianoChannel);
         this.harmonyFallback.connect(pianoChannel);
 
 
@@ -532,6 +537,7 @@ class Scheduler {
         this.synthesizer.cancelFrom(fromTime);
         this.bassVoice.cancelFrom(fromTime);
         this.piano.cancelFrom(fromTime, this.melody ? ['harmony', 'melody'] : ['harmony']);
+        if (this.melody) this.melodyFallback.cancelFrom(fromTime);
         this.harmonyFallback.cancelFrom(fromTime);
         this.polySynth.cancelFrom(fromTime);
         this.visualQueue = this.visualQueue.filter(event => event.time < fromTime);
@@ -761,6 +767,7 @@ class Scheduler {
             this.bassVoice.silence();
             this.harmonyFallback.silence();
             this.pianoFallback.silence();
+            this.melodyFallback.silence();
             // Keys still held by the musician keep sounding; scheduled piano notes are cut.
             this.piano.silence(['harmony', 'melody']);
         }
@@ -799,6 +806,7 @@ class Scheduler {
         this.harmonyFallback.dispose();
         this.piano.dispose();
         this.pianoFallback.dispose();
+        this.melodyFallback.dispose();
     }
 
     public playOneShot(instrument: string, modifier?: string) {
@@ -1147,13 +1155,23 @@ class Scheduler {
         return isIntro && step.instrument === 'bombo_leguero' && step.modifier !== 'aro';
     }
 
+    private syncRecorderAtBarStart(time: number, sub: number, stepDuration: number, allowed: boolean) {
+        if (this.lastRecorderBarIndex !== this.barIndex) {
+            this.lastRecorderBarIndex = this.barIndex;
+            this.advanceRecorder(time, sub, stepDuration, allowed);
+            this.melodyBarPlayed = allowed;
+            return;
+        }
+        if (this.take && !this.take.isFinished) {
+            this.take.updateLastBarStepDuration(time, stepDuration);
+        }
+    }
+
     /** Bar lines drive the recorder; every step plays the melody notes that fall inside it. */
     private scheduleMelody(time: number, idx: number, sub: number, ts: [number, number], allowed: boolean, silent = false) {
         const barDuration = getBarDurationSeconds(this.tempo, ts);
-        if (idx === 0 && this.lastRecorderBarIndex !== this.barIndex) {
-            this.lastRecorderBarIndex = this.barIndex;
-            this.advanceRecorder(time, sub, barDuration / sub, allowed);
-            this.melodyBarPlayed = allowed;
+        if (idx === 0) {
+            this.syncRecorderAtBarStart(time, sub, barDuration / sub, allowed);
         }
 
         // An armed take (count-in) also silences the old loop: it is about to be replaced.

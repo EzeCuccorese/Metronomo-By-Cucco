@@ -47,6 +47,20 @@ export class MelodyRecorder {
         return false;
     }
 
+    /**
+     * Updates the step duration of the latest bar mark when its time matches `time`
+     * (e.g. a lookahead tempo change before the bar begins). Never advances `barsStarted`
+     * or finishes the take.
+     */
+    public updateLastBarStepDuration(time: number, stepDuration: number): boolean {
+        if (this.endTime !== null || this.barMarks.length === 0) return false;
+        if (!Number.isFinite(time) || !Number.isFinite(stepDuration) || stepDuration <= 0) return false;
+        const last = this.barMarks[this.barMarks.length - 1];
+        if (Math.abs(last.time - time) > 1e-6) return false;
+        last.stepDuration = stepDuration;
+        return true;
+    }
+
     /** Step (0 .. total-1) for an audio time, or null when it falls outside the take. */
     public quantize(time: number): number | null {
         if (this.barMarks.length === 0) return null;

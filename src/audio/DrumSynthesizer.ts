@@ -7,7 +7,7 @@ import { loadSamples } from './sampleLibrary';
 import { createOutputProtection, createSaturatorCurve } from './outputProtection';
 import type { OutputProtection } from './outputProtection';
 import {
-    createSeededRandom, normalizeSeed, SHARED_NOISE_SEED,
+    createSeededRandom, nextSeededValue, normalizeSeed, SHARED_NOISE_SEED,
     renderBomboAro, renderBomboParche,
     synthBomboAro, synthBomboParche, synthClave, synthClick, synthCrash, synthHiHat,
     synthHiHatFoot, synthKick, synthRide, synthShaker, synthSnare, synthSurdo, synthTom,
@@ -24,6 +24,11 @@ const PERCUSSION_CHANNELS: ReadonlySet<ChannelId> = new Set([
 
 function isBeforeCutEnd(time: number, endTime: number): boolean {
     return time < endTime - CUT_END_EPSILON_SECONDS;
+}
+
+interface VoiceRandomState {
+    variationState: number;
+    shakerState: boolean;
 }
 
 /**
@@ -46,8 +51,9 @@ class DrumSynthesizer {
     private percussionCutBus: GainNode;
     private clickTransport: GainNode;
     private voices = new VoiceTracker();
-    private percussionVoices = new Set<{ node: AudioScheduledSourceNode; startTime: number; gates: GainNode[] }>();
+    private percussionVoices = new Set<{ node: AudioScheduledSourceNode; startTime: number; gates: GainNode[]; beforeState?: VoiceRandomState }>();
     private pendingGateGains: GainNode[] = [];
+    private pendingBeforeState: VoiceRandomState | null = null;
     private scheduledCuts: Array<{ startTime: number; endTime: number; fadeEnd: number }> = [];
     private audioBuffers: Map<string, AudioBuffer> = new Map();
     public loadPromise: Promise<void> | null = null;
@@ -69,9 +75,9 @@ class DrumSynthesizer {
     private shakerState: boolean = false;
     private previewShakerState: boolean = false;
 
-    // Deterministic per-hit variation generator (isolated from Math.random / silent mode)
+    // Deterministic per-hit variation state (isolated from Math.random / silent mode and rewindable via cancelFrom)
     private performanceSeed: number = 0;
-    private variationRandom: () => number = createSeededRandom(0);
+    private variationState: number = normalizeSeed(0) | 0;
     // Separate stream for manual previews so auditioning never perturbs scheduled hits.
     private previewRandom: () => number = createSeededRandom(SHARED_NOISE_SEED);
 
@@ -247,17 +253,26 @@ class DrumSynthesizer {
     }
 
     /**
-     * Cancels scheduled drum/click voices starting at or after `fromTime`.
-     * Earlier sounding voices and preview voices before `fromTime` are untouched.
+     * Cancels scheduled drum/click voices starting at or after `fromTime` and rewinds
+     * the scheduled variation/shaker state to the earliest discarded scheduled voice.
+     * Earlier sounding voices and preview voices are untouched.
      */
     public cancelFrom(fromTime: number): void {
         if (!Number.isFinite(fromTime)) return;
         const now = this.context.currentTime;
         this.voices.cancelFrom(fromTime, now);
+        let earliest: { startTime: number; beforeState: VoiceRandomState } | null = null;
         for (const entry of Array.from(this.percussionVoices)) {
             if (entry.startTime < fromTime - 1e-6) continue;
+            if (entry.beforeState && (!earliest || entry.startTime < earliest.startTime)) {
+                earliest = { startTime: entry.startTime, beforeState: entry.beforeState };
+            }
             this.percussionVoices.delete(entry);
             entry.gates.forEach(gate => this.releaseGain(gate));
+        }
+        if (earliest) {
+            this.variationState = earliest.beforeState.variationState;
+            this.shakerState = earliest.beforeState.shakerState;
         }
     }
 
@@ -279,6 +294,7 @@ class DrumSynthesizer {
         this.scheduledCuts = [];
         this.percussionVoices.clear();
         this.pendingGateGains = [];
+        this.pendingBeforeState = null;
         this.voices.stopAll(now + fadeSeconds);
     }
 
@@ -313,7 +329,8 @@ class DrumSynthesizer {
 
         const gates = this.pendingGateGains;
         this.pendingGateGains = [];
-        const entry = { node, startTime: time, gates };
+        const beforeState = this.pendingBeforeState ?? undefined;
+        const entry = { node, startTime: time, gates, beforeState };
         this.percussionVoices.add(entry);
 
         const now = this.context.currentTime;
@@ -411,7 +428,7 @@ class DrumSynthesizer {
      */
     public setPerformanceSeed(seed: number): void {
         this.performanceSeed = normalizeSeed(seed);
-        this.variationRandom = createSeededRandom(this.performanceSeed);
+        this.variationState = this.performanceSeed | 0;
         this.shakerState = false;
     }
 
@@ -464,7 +481,12 @@ class DrumSynthesizer {
                 self.shakerState = !self.shakerState;
                 return isPush;
             },
-            nextVariationRandom: () => (isPreview ? self.previewRandom() : self.variationRandom()),
+            nextVariationRandom: () => {
+                if (isPreview) return self.previewRandom();
+                const next = nextSeededValue(self.variationState);
+                self.variationState = next.state;
+                return next.value;
+            },
         };
     }
 
@@ -511,8 +533,23 @@ class DrumSynthesizer {
         ['candombe_piano', (time, velocity) => this.playCandombePiano(time, velocity)],
     ]);
 
+    private runWithScheduledSnapshot(host: VoiceHost, fn: () => void): void {
+        if (host !== this.host || this.pendingBeforeState !== null) {
+            fn();
+            return;
+        }
+        this.pendingBeforeState = { variationState: this.variationState, shakerState: this.shakerState };
+        try {
+            fn();
+        } finally {
+            this.pendingBeforeState = null;
+        }
+    }
+
     private playWithHost(instrument: string, time: number, velocity: number, modifier: string | undefined, host: VoiceHost) {
-        this.instrumentPlayers.get(instrument)?.(time, velocity, modifier, host);
+        const handler = this.instrumentPlayers.get(instrument);
+        if (!handler) return;
+        this.runWithScheduledSnapshot(host, () => handler(time, velocity, modifier, host));
     }
 
     // Each public play* method tries the recorded sample first and falls back to the synthesized voice.
@@ -546,7 +583,7 @@ class DrumSynthesizer {
 
     private playShakerWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('shaker_real', INSTRUMENT_CHANNEL.shaker, time, velocity)) return;
-        synthShaker(host, time, velocity);
+        this.runWithScheduledSnapshot(host, () => synthShaker(host, time, velocity));
     }
 
     public playCrash(time: number, velocity: number) {
@@ -589,7 +626,7 @@ class DrumSynthesizer {
 
     private playBomboParcheWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('bombo_parche', INSTRUMENT_CHANNEL.bombo_leguero, time, velocity)) return;
-        synthBomboParche(host, time, velocity);
+        this.runWithScheduledSnapshot(host, () => synthBomboParche(host, time, velocity));
     }
 
     public playBomboLegueroAro(time: number, velocity: number = 1.0) {
@@ -598,7 +635,7 @@ class DrumSynthesizer {
 
     private playBomboAroWithHost(time: number, velocity: number, host: VoiceHost) {
         if (this.playBuffer('bombo_aro', INSTRUMENT_CHANNEL.rim, time, velocity)) return;
-        synthBomboAro(host, time, velocity);
+        this.runWithScheduledSnapshot(host, () => synthBomboAro(host, time, velocity));
     }
 
     /** Plays a Clave sound. */

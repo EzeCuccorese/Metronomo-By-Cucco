@@ -35,16 +35,18 @@ const poly = {
     connect: vi.fn(),
     setVolume: vi.fn(),
 };
-// Each Scheduler builds: harmony synth, live/melody piano fallback, harmony piano fallback.
+// Each Scheduler builds: harmony synth, live fallback, melody fallback, harmony fallback.
 const pianoFallback = { ...poly, playNote: vi.fn(), cancelFrom: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
+const melodyFallback = { ...poly, playNote: vi.fn(), cancelFrom: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
 const harmonyFallback = { ...poly, playNote: vi.fn(), cancelFrom: vi.fn(), silence: vi.fn(), dispose: vi.fn(), connect: vi.fn(), setVolume: vi.fn() };
 let polyInstances = 0;
 vi.mock('./PolyphonicSynth', () => ({
     PolyphonicSynth: class {
         constructor() {
-            const slot = polyInstances++ % 3;
+            const slot = polyInstances++ % 4;
             if (slot === 0) return poly;
             if (slot === 1) return pianoFallback;
+            if (slot === 2) return melodyFallback;
             return harmonyFallback;
         }
     }
@@ -1243,19 +1245,20 @@ describe('Scheduler', () => {
             expect(scheduler.getIsPlaying()).toBe(true);
             expect(bass.playNote).toHaveBeenCalled();
 
-            // Verify fallback routing isolates harmony from live/melody.
+            // Verify fallback routing isolates harmony, live keys and recorded melody.
             pianoFallbackVoice!(60, 0.5, 0.7, 0.4, 'harmony');
             pianoFallbackVoice!(64, 0.5, 0.7, 0.4, 'live');
             pianoFallbackVoice!(67, 0.5, 0.7, 0.4, 'melody');
             expect(harmonyFallback.playNote).toHaveBeenCalledWith('C4', 0.4, 0.5, 0.7);
             expect(harmonyFallback.setVolume).toHaveBeenCalledWith(Math.pow(0.5, 0.35));
             expect(pianoFallback.playNote).toHaveBeenCalledWith('E4', 0.4, 0.5, 0.7);
-            expect(pianoFallback.playNote).toHaveBeenCalledWith('G4', 0.4, 0.5, 0.7);
+            expect(melodyFallback.playNote).toHaveBeenCalledWith('G4', 0.4, 0.5, 0.7);
 
             bass.silence.mockClear();
             piano.silence.mockClear();
             harmonyFallback.silence.mockClear();
             pianoFallback.silence.mockClear();
+            melodyFallback.silence.mockClear();
             poly.playChord.mockClear();
             bass.playNote.mockClear();
 
@@ -1268,6 +1271,7 @@ describe('Scheduler', () => {
             expect(piano.silence).toHaveBeenCalledWith(['harmony']);
             expect(harmonyFallback.silence).toHaveBeenCalledTimes(1);
             expect(pianoFallback.silence).not.toHaveBeenCalled();
+            expect(melodyFallback.silence).not.toHaveBeenCalled();
 
             // Subsequent segments play on polySynth (not bass or piano).
             run(scheduler, 1.0);
@@ -1276,13 +1280,16 @@ describe('Scheduler', () => {
         });
 
         it('falls back to the synth voice with note names', () => {
-            // The sampler receives a fallback that plays through the second PolyphonicSynth, on the piano strip.
+            // The sampler routes each fallback bus through its own voice on the piano strip.
             expect(typeof pianoFallbackVoice).toBe('function');
             expect(piano.connect).toHaveBeenCalled();
             expect(pianoFallback.connect).toHaveBeenCalled();
+            expect(melodyFallback.connect).toHaveBeenCalled();
             expect(drum.getChannelNode).toHaveBeenCalledWith('piano');
             pianoFallbackVoice!(61, 1.5, 0.6, 0.4);
             expect(pianoFallback.playNote).toHaveBeenCalledWith('C#4', 0.4, 1.5, 0.6);
+            pianoFallbackVoice!(67, 1.5, 0.6, 0.4, 'melody');
+            expect(melodyFallback.playNote).toHaveBeenCalledWith('G4', 0.4, 1.5, 0.6);
         });
 
         it('preserves user tempo when editing meter of the active pattern', () => {
@@ -2132,12 +2139,17 @@ describe('Scheduler', () => {
                 bass.playNote.mockClear();
                 bass.cancelFrom.mockClear();
                 piano.cancelFrom.mockClear();
+                melodyFallback.cancelFrom.mockClear();
                 harmonyFallback.cancelFrom.mockClear();
                 poly.cancelFrom.mockClear();
                 ctx.currentTime = 0;
 
                 const local = new Scheduler();
                 local.setHarmonySequence([{ degree: 'I', notes: ['C4', 'E4', 'G4'], durationUnits: 2 }]);
+                local.setMelody({ bars: 2, subdivision: 16, notes: [
+                    { step: 16, midi: 76, velocity: 0.8, length: 2 },
+                    { step: 17, midi: 81, velocity: 0.8, length: 2 },
+                ] });
                 local.setAccompanimentStyle('band_bossa');
                 local.setPattern(makePattern({
                     subdivision: 16,
@@ -2155,6 +2167,7 @@ describe('Scheduler', () => {
                 bass.playNote.mockClear();
                 bass.cancelFrom.mockClear();
                 piano.cancelFrom.mockClear();
+                melodyFallback.cancelFrom.mockClear();
                 harmonyFallback.cancelFrom.mockClear();
                 poly.cancelFrom.mockClear();
 
@@ -2162,7 +2175,9 @@ describe('Scheduler', () => {
                 expect(drum.cancelFrom).toHaveBeenLastCalledWith(8.05);
                 expect(bass.cancelFrom).toHaveBeenCalledTimes(requests.length);
                 expect(bass.cancelFrom).toHaveBeenLastCalledWith(8.05);
-                expect(piano.cancelFrom).toHaveBeenLastCalledWith(8.05, ['harmony']);
+                expect(piano.cancelFrom).toHaveBeenLastCalledWith(8.05, ['harmony', 'melody']);
+                expect(melodyFallback.cancelFrom).toHaveBeenCalledTimes(requests.length);
+                expect(melodyFallback.cancelFrom).toHaveBeenLastCalledWith(8.05);
                 expect(harmonyFallback.cancelFrom).toHaveBeenLastCalledWith(8.05);
                 expect(poly.cancelFrom).toHaveBeenLastCalledWith(8.05);
 
