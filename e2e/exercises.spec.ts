@@ -34,8 +34,10 @@ test('a saved zamba recovers a 2 + 1 cadence after switching rhythms and reloadi
     await page.reload();
     await study.click();
     await page.getByRole('button', { name: /Mis ejercicios/ }).click();
-    await expect(page.getByText('Acentuar el tercero')).toBeVisible();
-    await page.getByRole('button', { name: 'Cargar', exact: true }).click();
+    const exercisesDialog = page.getByRole('dialog', { name: 'Mis ejercicios' });
+    await expect(exercisesDialog).toBeVisible();
+    await expect(exercisesDialog.getByText('Acentuar el tercero', { exact: true })).toBeVisible();
+    await exercisesDialog.getByRole('button', { name: 'Cargar', exact: true }).click();
     await expect(study).toContainText('15:00');
     await expect(page.locator('.MuiDialog-root')).toHaveCount(0);
     await page.keyboard.press('Escape');
