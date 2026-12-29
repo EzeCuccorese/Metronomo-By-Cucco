@@ -60,7 +60,9 @@ describe('StandControls bar range', () => {
         const { list, active } = setup({ start: 2, end: 4 });
         const repeat = screen.getByRole('combobox', { name: 'Repetir sección' });
         expect(repeat).toHaveValue('range');
-        expect(screen.getByRole('option', { name: 'Rango 2–4' })).toBeInTheDocument();
+        expect(screen.getByRole('option', { name: 'A–B' })).toBeInTheDocument();
+        expect(screen.getByRole('option', { name: 'Todo' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Rango 2–4' })).toBeInTheDocument();
         fireEvent.change(repeat, { target: { value: '-1' } });
         expect(list.load).toHaveBeenCalledWith(active, -1);
         expect(screen.queryByLabelText('A')).not.toBeInTheDocument();

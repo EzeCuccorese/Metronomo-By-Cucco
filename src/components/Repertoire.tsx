@@ -107,7 +107,7 @@ function StandControlsContent({ list }: { list: Setlist }) {
         <Button aria-label="Tema siguiente" onClick={() => next(1)}>›</Button>
         <select aria-label="Repetir sección" value={repeatValue} onChange={e => selectRepeat(e.target.value)}>
             <option value={-1}>Todo</option>
-            {range && <option value="range">Rango {range.start}–{range.end}</option>}
+            {range && <option value="range">A–B</option>}
             {arrange(active.chart).parts.map((part, i) => <option key={i} value={i}>↻ {part.name}</option>)}
         </select>
         <Button aria-expanded={rangeOpen} aria-controls="stand-bar-range" onClick={() => { if (rangeOpen) resetRangeEditor(); else { syncRangeFields(); setRangeOpen(true); } }}>
