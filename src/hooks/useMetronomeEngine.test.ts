@@ -9,6 +9,7 @@ const instances: MockScheduler[] = [];
 class MockScheduler {
     onUpdate: ((e: PlaybackEvent) => void) | null = null;
     onStopped: (() => void) | null = null;
+    pauseListener: ((state: 'pending' | 'paused' | 'idle') => void) | null = null;
     queued: RhythmPattern | null = null;
     setPattern = vi.fn((p: RhythmPattern) => {
         if (this.current === p) {
@@ -31,6 +32,9 @@ class MockScheduler {
     getRequestedTempo = vi.fn(() => this.requestedTempo);
     start = vi.fn(() => { this.playing = true; });
     stop = vi.fn(() => { this.playing = false; this.queued = null; });
+    pause = vi.fn(() => { this.pauseListener?.('pending'); });
+    resume = vi.fn(() => { this.playing = true; });
+    setPauseListener = vi.fn((listener: ((state: 'pending' | 'paused' | 'idle') => void) | null) => { this.pauseListener = listener; });
     dispose = vi.fn();
     resetPracticeStats = vi.fn();
     getQueuedPatternId = () => this.queued?.id ?? null;
@@ -142,6 +146,90 @@ describe('useMetronomeEngine', () => {
 
         act(() => result.current.stop());
         expect(result.current.isPlaying).toBe(false);
+    });
+
+    it('keeps playing while pause is pending, becomes paused on confirmation, and resumes the same scheduler', async () => {
+        const { result, scheduler } = setup();
+        await act(async () => { await result.current.start(); });
+
+        act(() => result.current.pause());
+        expect(scheduler().pause).toHaveBeenCalledTimes(1);
+        expect(result.current.pausePending).toBe(true);
+        expect(result.current.isPlaying).toBe(true);
+        expect(result.current.isPaused).toBe(false);
+
+        act(() => scheduler().pauseListener?.('paused'));
+        expect(result.current.pausePending).toBe(false);
+        expect(result.current.isPlaying).toBe(false);
+        expect(result.current.isPaused).toBe(true);
+
+        await act(async () => { await result.current.resume(); });
+        expect(resume).toHaveBeenCalled();
+        expect(scheduler().resume).toHaveBeenCalledTimes(1);
+        expect(result.current.isPlaying).toBe(true);
+        expect(result.current.isPaused).toBe(false);
+    });
+
+    it('stops and resets a confirmed pause', async () => {
+        const { result, scheduler } = setup();
+        await act(async () => { await result.current.start(); });
+        act(() => result.current.pause());
+        act(() => scheduler().pauseListener?.('paused'));
+
+        act(() => result.current.stop());
+        expect(scheduler().stop).toHaveBeenCalledTimes(1);
+        expect(result.current.isPaused).toBe(false);
+        expect(result.current.isPlaying).toBe(false);
+    });
+
+    it('does not resume after stop wins the async context-resume race', async () => {
+        const { result, scheduler } = setup();
+        await act(async () => { await result.current.start(); });
+        act(() => result.current.pause());
+        act(() => scheduler().pauseListener?.('paused'));
+
+        let finishResume!: () => void;
+        resume.mockImplementationOnce(() => new Promise<void>(resolve => { finishResume = resolve; }));
+        let pendingResume!: Promise<void>;
+        act(() => { pendingResume = result.current.resume(); });
+        act(() => result.current.stop());
+        await act(async () => { finishResume(); await pendingResume; });
+
+        expect(scheduler().resume).not.toHaveBeenCalled();
+        expect(result.current.isPlaying).toBe(false);
+        expect(result.current.isPaused).toBe(false);
+    });
+
+    it('coalesces simultaneous resume requests', async () => {
+        const { result, scheduler } = setup();
+        await act(async () => { await result.current.start(); });
+        act(() => result.current.pause());
+        act(() => scheduler().pauseListener?.('paused'));
+
+        let finishResume!: () => void;
+        resume.mockImplementationOnce(() => new Promise<void>(resolve => { finishResume = resolve; }));
+        let firstResume!: Promise<void>;
+        let secondResume!: Promise<void>;
+        act(() => {
+            firstResume = result.current.resume();
+            secondResume = result.current.resume();
+        });
+        await act(async () => { finishResume(); await Promise.all([firstResume, secondResume]); });
+
+        expect(scheduler().resume).toHaveBeenCalledTimes(1);
+        expect(result.current.isPlaying).toBe(true);
+    });
+
+    it('resets a paused transport when its AudioContext is replaced', async () => {
+        const { result, scheduler } = setup();
+        await act(async () => { await result.current.start(); });
+        act(() => result.current.pause());
+        act(() => scheduler().pauseListener?.('paused'));
+
+        act(() => replaceContext?.());
+        expect(result.current.isPaused).toBe(false);
+        expect(result.current.isPlaying).toBe(false);
+        expect(instances).toHaveLength(2);
     });
 
     it('publishes step data to the store and reports pattern switches by id only', async () => {

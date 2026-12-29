@@ -138,7 +138,7 @@ function App() {
     onBpmChange: setBpm,
     onPatternChange: useCallback((p: RhythmPattern) => setSelectedPatternId(p.id), [setSelectedPatternId]),
   });
-  const { isPlaying, toggle, queuePattern, configureTrainer, setSilenceMode, configureFormas, setPerformance: applyPerformance } = engine;
+  const { isPlaying, isPaused, pausePending, toggle, pause, resume, stop, queuePattern, configureTrainer, setSilenceMode, configureFormas, setPerformance: applyPerformance } = engine;
 
   useWakeLock(isPlaying);
   useEffect(() => { configureTrainer(activeTrainer); }, [activeTrainer, configureTrainer]);
@@ -146,8 +146,8 @@ function App() {
   useEffect(() => { configureFormas(formas.enabled, formas.genre, formas.introBars); }, [formas, configureFormas]);
   useEffect(() => { applyPerformance(performance); }, [performance, applyPerformance]);
   useEffect(() => {
-    if (activeTrainer.active && !isPlaying) setBpm(activeTrainer.startBpm);
-  }, [activeTrainer.active, activeTrainer.startBpm, isPlaying, setBpm]);
+    if (activeTrainer.active && !isPlaying && !isPaused && !pausePending) setBpm(activeTrainer.startBpm);
+  }, [activeTrainer.active, activeTrainer.startBpm, isPlaying, isPaused, pausePending, setBpm]);
 
   const loadPreset = useCallback((patternId: string) => {
     const id = normalizePatternId(patternId);
@@ -190,7 +190,7 @@ function App() {
   }, [setOverrides, currentPattern.id]);
 
   const handleTap = useTapTempo(setBpm);
-  const tempoLocked = activeTrainer.active && isPlaying;
+  const tempoLocked = activeTrainer.active && (isPlaying || isPaused || pausePending);
   const guardedTap = useCallback(() => { if (!tempoLocked) handleTap(); }, [tempoLocked, handleTap]);
   const nudgeBpm = useCallback((delta: number) => {
     if (!tempoLocked) setBpmRaw(prev => clampBpm(prev + delta));
@@ -258,19 +258,6 @@ function App() {
     loadPreset(ids[next]);
   }, [currentPattern.id, loadPreset]);
 
-  useShortcutDispatcher();
-  useShortcutHandlers({
-    'transport.play': e => { if (!e.repeat) toggle(); },
-    'transport.tap': e => { if (!e.repeat) guardedTap(); },
-    'transport.bpm-up': e => { if (!tempoLocked) setBpmRaw(prev => clampBpm(prev + (e.shiftKey ? 5 : 1))); },
-    'transport.bpm-down': e => { if (!tempoLocked) setBpmRaw(prev => clampBpm(prev - (e.shiftKey ? 5 : 1))); },
-    'transport.prev-rhythm': () => stepPreset(-1),
-    'transport.next-rhythm': () => stepPreset(1),
-    'view.stage': e => { if (!e.repeat) { if (stageOpen) closeStage(); else openStage(); } },
-    'help.shortcuts': () => setShortcutsOpen(true),
-    'palette.open': () => setPaletteOpen(prev => !prev),
-  });
-
   const [headerEl, setHeaderEl] = useState<HTMLElement | null>(null);
   const headerOutOfView = useElementOutOfView(headerEl);
   const mixer = useMixer(currentPattern, {
@@ -321,6 +308,26 @@ function App() {
   useEffect(() => {
     endIfInactive(!!list.active);
   }, [list.active, endIfInactive]);
+  const rehearsalActive = !!list.active;
+  const handleTransportShortcut = useCallback(() => {
+    if (!rehearsalActive) { toggle(); return; }
+    if (pausePending) return;
+    if (isPaused) { void resume(); return; }
+    if (isPlaying) { pause(); return; }
+    toggle();
+  }, [rehearsalActive, pausePending, isPaused, isPlaying, resume, pause, toggle]);
+  useShortcutDispatcher();
+  useShortcutHandlers({
+    'transport.play': e => { if (!e.repeat) handleTransportShortcut(); },
+    'transport.tap': e => { if (!e.repeat) guardedTap(); },
+    'transport.bpm-up': e => { if (!tempoLocked) setBpmRaw(prev => clampBpm(prev + (e.shiftKey ? 5 : 1))); },
+    'transport.bpm-down': e => { if (!tempoLocked) setBpmRaw(prev => clampBpm(prev - (e.shiftKey ? 5 : 1))); },
+    'transport.prev-rhythm': () => stepPreset(-1),
+    'transport.next-rhythm': () => stepPreset(1),
+    'view.stage': e => { if (!e.repeat) { if (stageOpen) closeStage(); else openStage(); } },
+    'help.shortcuts': () => setShortcutsOpen(true),
+    'palette.open': () => setPaletteOpen(prev => !prev),
+  });
   const desk = <><PracticeDesk routine={routine} library={exercises} /><Repertoire list={list} /><PerformanceDialog value={performance} onChange={setPerformanceState} /><Backup list={list} library={exercises} routine={routine} playing={isPlaying} /></>;
   return (
     <ThemeProvider theme={skinState.theme}>
@@ -337,10 +344,16 @@ function App() {
           <Box className={`studio-chassis console-wood-edge${room ? ' room-hidden' : ''}`} sx={{ width: '100%', maxWidth: '1440px', display: 'flex', flexDirection: 'column', gap: { xs: 1.5, md: 2 }, p: { xs: 1, md: 2 }, boxSizing: 'border-box' }}>
             <HeaderToolbar
               isPlaying={isPlaying}
+              isPaused={isPaused}
+              pausePending={pausePending}
+              rehearsalActive={rehearsalActive}
               bpm={bpm}
               timeSignature={currentPattern.timeSignature}
               onBpmChange={setBpm}
               onTogglePlay={toggle}
+              onPause={pause}
+              onResume={() => { void resume(); }}
+              onStop={stop}
               onTapTempo={guardedTap}
               onOpenLibrary={() => setLibraryOpen(true)}
               selectedPatternId={currentPattern.id}
@@ -359,8 +372,14 @@ function App() {
                 pattern={currentPattern}
                 bpm={bpm}
                 isPlaying={isPlaying}
+                isPaused={isPaused}
+                pausePending={pausePending}
+                rehearsalActive={rehearsalActive}
                 tempoLocked={tempoLocked}
                 onTogglePlay={toggle}
+                onPause={pause}
+                onResume={() => { void resume(); }}
+                onStop={stop}
                 onNudgeBpm={nudgeBpm}
                 onTapTempo={guardedTap}
                 viewControl={<ViewMenu compact onStageMode={openStage} skin={skinState.skin} onSelectSkin={skinState.setSkin} />}
@@ -406,8 +425,8 @@ function App() {
           </Box>
         </Box>
 
-        <StageMode controls={list.active && <StandControls list={list} />} mixer={mixer} open={stageOpen} onClose={closeStage} pattern={currentPattern} bpm={bpm} isPlaying={isPlaying} tempoLocked={tempoLocked} onTogglePlay={toggle} onNudgeBpm={nudgeBpm} />
-        <FirstUseTips />
+        <StageMode controls={list.active && <StandControls list={list} />} mixer={mixer} open={stageOpen} onClose={closeStage} pattern={currentPattern} bpm={bpm} isPlaying={isPlaying} isPaused={isPaused} pausePending={pausePending} rehearsalActive={rehearsalActive} tempoLocked={tempoLocked} onTogglePlay={toggle} onPause={pause} onResume={() => { void resume(); }} onStop={stop} onNudgeBpm={nudgeBpm} />
+        <FirstUseTips suspended={stageOpen} />
         <PwaUpdater isPlaying={isPlaying} />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={paletteCommands} onSetBpm={setBpmFromPalette} tempoLocked={tempoLocked} />
         <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import StopIcon from '@mui/icons-material/Stop';
+import PauseIcon from '@mui/icons-material/Pause';
 import SpeedIcon from '@mui/icons-material/Speed';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { BeatLeds, BpmStepButton } from './TransportControls';
@@ -10,8 +11,14 @@ interface CompactTransportProps {
   pattern: RhythmPattern;
   bpm: number;
   isPlaying: boolean;
+  isPaused?: boolean;
+  pausePending?: boolean;
+  rehearsalActive?: boolean;
   tempoLocked?: boolean;
   onTogglePlay: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
+  onStop?: () => void;
   onNudgeBpm: (delta: number) => void;
   onTapTempo: () => void;
   /** The "Vista" control, so layouts stay one tap away while scrolled. */
@@ -24,7 +31,7 @@ interface CompactTransportProps {
  *
  * (ES) Barra compacta fija: detener, tempo, tap y pulso siempre a mano al bajar por la página.
  */
-export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm, isPlaying, tempoLocked, onTogglePlay, onNudgeBpm, onTapTempo, viewControl }) => (
+export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm, isPlaying, isPaused = false, pausePending = false, rehearsalActive = false, tempoLocked, onTogglePlay, onPause, onResume, onStop, onNudgeBpm, onTapTempo, viewControl }) => (
   <Box
     role="toolbar"
     aria-label="Transporte"
@@ -42,7 +49,12 @@ export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm
       '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
     }}
   >
-    <Button
+    {rehearsalActive ? <Box className="compact-transport__rehearsal" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+      {isPaused ? <Button variant="contained" className="compact-transport__resume compact-transport__rehearsal-action" onClick={onResume} disabled={pausePending} aria-label="Reanudar ensayo" data-testid="compact-resume" startIcon={<PlayArrowIcon />} sx={{ height: 44, minWidth: 0, px: { xs: 1, sm: 1.5 }, fontWeight: 900 }}><span className="transport-action-label">REANUDAR</span></Button>
+        : isPlaying ? <Button variant="contained" className="compact-transport__pause compact-transport__rehearsal-action" onClick={onPause} disabled={pausePending} aria-label={pausePending ? 'Pausa al final del compás' : 'Pausar ensayo'} data-testid="compact-pause" startIcon={<PauseIcon />} sx={{ height: 44, minWidth: 0, px: { xs: 1, sm: 1.5 }, fontWeight: 900, bgcolor: 'var(--skin-accent-strong)' }}><span className="transport-action-label">{pausePending ? 'PAUSANDO' : 'PAUSAR'}</span></Button>
+          : <Button variant="contained" className="compact-transport__play compact-transport__rehearsal-action" onClick={onTogglePlay} aria-label="Iniciar ensayo" data-testid="compact-play-toggle" startIcon={<PlayArrowIcon />} sx={{ height: 44, minWidth: 0, px: { xs: 1, sm: 1.5 }, fontWeight: 900 }}><span className="transport-action-label">INICIAR</span></Button>}
+      <Button variant="outlined" className="compact-transport__stop" onClick={onStop} disabled={!isPlaying && !isPaused && !pausePending} aria-label="Detener ensayo" data-testid="compact-stop" sx={{ height: 44, minWidth: 44, px: 1, color: '#ff7777', borderColor: 'rgba(255,100,100,.5)' }}><StopIcon /></Button>
+    </Box> : <Button
       variant="contained"
       className="compact-transport__play"
       onClick={onTogglePlay}
@@ -57,7 +69,7 @@ export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm
       }}
     >
       {isPlaying ? 'DETENER' : 'INICIAR'}
-    </Button>
+    </Button>}
 
     <Box className="compact-transport__tempo" sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
       <BpmStepButton direction={-1} onStep={onNudgeBpm} disabled={tempoLocked} size={44} />

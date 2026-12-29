@@ -27,7 +27,7 @@ const SCROLL_IDLE_MS = 350;
  *
  * (ES) Tres tips de primer uso, una sola vez cada uno.
  */
-export const FirstUseTips: React.FC = () => {
+export const FirstUseTips: React.FC<{ suspended?: boolean }> = ({ suspended = false }) => {
   const [seen, setSeen] = usePersistentState<string[]>('tips.seen', [], isSeenList);
   const [current, setCurrent] = useState<TipId | null>(null);
   const seenRef = useRef(seen);
@@ -89,7 +89,7 @@ export const FirstUseTips: React.FC = () => {
 
   return (
     <Snackbar
-      open={current !== null}
+      open={current !== null && !suspended}
       onClose={close}
       autoHideDuration={12000}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}

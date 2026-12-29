@@ -49,6 +49,16 @@ describe('CompactTransport', () => {
         expect(screen.getByRole('button', { name: 'Subir tempo' })).toBeDisabled();
     });
 
+    it.each([
+        { props: { rehearsalActive: true, isPaused: true }, testId: 'compact-resume', label: 'Reanudar ensayo' },
+        { props: { rehearsalActive: true, isPlaying: true, pausePending: true }, testId: 'compact-pause', label: 'Pausa al final del compás' },
+        { props: { rehearsalActive: true, isPlaying: true }, testId: 'compact-pause', label: 'Pausar ensayo' },
+    ])('keeps rehearsal transport action $testId accessible when its visual label is compact', ({ props, testId, label }) => {
+        renderBar(props);
+        expect(screen.getByTestId(testId)).toHaveAttribute('aria-label', label);
+        expect(screen.getByTestId(testId).querySelector('.transport-action-label')).toBeInTheDocument();
+    });
+
     it('renders the view control it is given', () => {
         renderBar({ viewControl: <button type="button">Vista</button> });
         expect(screen.getByRole('button', { name: 'Vista' })).toBeInTheDocument();

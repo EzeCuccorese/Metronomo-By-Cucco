@@ -105,6 +105,16 @@ describe('StageMode', () => {
         expect(onClose).toHaveBeenCalled();
     });
 
+    it.each([
+        { state: 'paused', props: { rehearsalActive: true, isPaused: true }, testId: 'stage-resume', label: 'Reanudar ensayo' },
+        { state: 'pause pending', props: { rehearsalActive: true, isPlaying: true, pausePending: true }, testId: 'stage-pause', label: 'Pausa al final del compás' },
+        { state: 'playing', props: { rehearsalActive: true, isPlaying: true }, testId: 'stage-pause', label: 'Pausar ensayo' },
+    ])('keeps the $state stage action accessible for narrow layouts', ({ props, testId, label }) => {
+        setup(props);
+        expect(screen.getByTestId(testId)).toHaveAttribute('aria-label', label);
+        expect(screen.getByTestId(testId).querySelector('.stage-transport__action-label')).toBeInTheDocument();
+    });
+
     it('closes with Escape', () => {
         const { onClose } = setup();
         fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });

@@ -11,6 +11,7 @@ class FakeScheduler {
     static last: FakeScheduler | null = null;
     onUpdate: ((e: PlaybackEvent) => void) | null = null;
     onStopped: (() => void) | null = null;
+    pauseListener: ((state: 'pending' | 'paused' | 'idle') => void) | null = null;
     pattern: RhythmPattern | null = null;
     queued: RhythmPattern | null = null;
     patternGeneration = 0;
@@ -29,11 +30,15 @@ class FakeScheduler {
     setTempo(bpm: number) { this.record('setTempo', [bpm]); }
     start() { this.playing = true; this.record('start', []); }
     stop() { this.playing = false; this.queued = null; this.record('stop', []); }
+    pause() { this.record('pause', []); this.pauseListener?.('pending'); }
+    resume() { this.playing = true; this.record('resume', []); }
+    setPauseListener(cb: ((state: 'pending' | 'paused' | 'idle') => void) | null) { this.pauseListener = cb; }
     dispose() { this.record('dispose', []); }
     resetPracticeStats() {}
     whenReady() { return Promise.resolve(); }
     setOnPlaybackUpdate(cb: (e: PlaybackEvent) => void) { this.onUpdate = cb; }
     setOnStopped(cb: () => void) { this.onStopped = cb; }
+    confirmPause() { this.playing = false; this.pauseListener?.('paused'); }
     setChannelVolume(...a: unknown[]) { this.record('setChannelVolume', a); }
     setChannelPan(...a: unknown[]) { this.record('setChannelPan', a); }
     setChannelMute(...a: unknown[]) { this.record('setChannelMute', a); }
@@ -284,6 +289,38 @@ describe('App (integration with a scripted engine)', () => {
         await choose('Estilo', 'Pad (Sostenido)');
         expect(scheduler().calls.configureTrainer.at(-1)?.[0]).toEqual(freeTrainer);
         expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}trainer`)!)).toEqual(freeTrainer);
+    });
+
+    it('pauses and resumes a song rehearsal without resetting the trainer, and keeps stop separate', async () => {
+        const songs = [{ id: 'ramp-song', title: 'Con rampa', chart: 'A | Am Dm E7 Am', rhythm: 'zamba', bpm: 60, shift: 0,
+            tempoRamp: { targetBpm: 120, barsPerStep: 2, bpmIncrement: 10, mode: 'linear', active: false, startBpm: 60 } }];
+        localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify(songs));
+        render(<App />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Con rampa · 60' }));
+        await waitForElementToBeRemoved(() => screen.queryByRole('dialog'));
+        await act(async () => { fireEvent.click(screen.getByTestId('play-toggle')); });
+        act(() => scheduler().emit({ bpm: 80, trainerBar: 2, totalBars: 4 }));
+        expect(bpmInput().value).toBe('80');
+
+        fireEvent.click(screen.getByTestId('pause-button'));
+        expect(scheduler().calls.pause).toHaveLength(1);
+        expect(screen.getByTestId('pause-button')).toHaveTextContent('PAUSANDO');
+        act(() => scheduler().confirmPause());
+        expect(screen.getByTestId('resume-button')).toBeInTheDocument();
+        expect(bpmInput().value).toBe('80');
+        fireEvent.keyDown(document.body, { code: 'Space' });
+        await act(async () => {});
+        expect(scheduler().calls.resume).toHaveLength(1);
+        expect(scheduler().calls.start).toHaveLength(1);
+        expect(bpmInput().value).toBe('80');
+
+        fireEvent.click(screen.getByTestId('pause-button'));
+        act(() => scheduler().confirmPause());
+        fireEvent.click(screen.getByTestId('stop-button'));
+        expect(scheduler().calls.stop).toHaveLength(1);
+        expect(screen.getByTestId('play-toggle')).toHaveTextContent('INICIAR');
+        expect(bpmInput().value).toBe('60');
     });
 
     it('configures silence mode and folk forms, and shows the form progress', async () => {

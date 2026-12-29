@@ -25,7 +25,11 @@ test('stand transposes a loop, mutes the piano and changes songs without leaving
     await expect(stage.getByText('Patio')).toBeVisible();
     await expect(stage.getByLabel('Silenciar PIANO')).toHaveAttribute('aria-pressed', 'true');
     await expect(stage.getByTestId('stage-chord')).toContainText('A · Am');
-    await expect(stage.getByTestId('stage-play-toggle')).toContainText(/detener/i);
+    await expect(stage.getByRole('button', { name: 'Pausar ensayo' })).toBeVisible();
+    await expect(stage.getByRole('button', { name: 'Pausar ensayo' })).toBeEnabled();
+    await expect(stage.getByRole('button', { name: 'Detener ensayo' })).toBeVisible();
+    await expect(stage.getByRole('button', { name: 'Detener ensayo' })).toBeEnabled();
+    expect(await probe.listen(0.9)).toBeGreaterThan(AUDIBLE);
 });
 
 test('room keeps playback across panel changes and rejects malformed archives', async ({ page }) => {
