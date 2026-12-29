@@ -49,6 +49,22 @@ export function useSetlist(library: ExerciseLibrary, transport: Transport, prepa
         load(song, nextLoop, nextRange);
     }
 
-    return { songs, setSongs, active, loop: selection.loop, range: selection.range, load, save };
+    function moveSong(id: string, offset: -1 | 1) {
+        setSongs(current => {
+            const matches = current.reduce<number[]>((indices, song, index) => {
+                if (song.id === id) indices.push(index);
+                return indices;
+            }, []);
+            if (matches.length !== 1) return current;
+            const index = matches[0];
+            const destination = index + offset;
+            if (destination < 0 || destination >= current.length) return current;
+            const reordered = [...current];
+            [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
+            return reordered;
+        });
+    }
+
+    return { songs, setSongs, active, loop: selection.loop, range: selection.range, load, save, moveSong };
 }
 export type Setlist = ReturnType<typeof useSetlist>;

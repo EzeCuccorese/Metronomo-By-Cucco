@@ -7,9 +7,9 @@ import type { Song } from '../theory/setlist';
 const song: Song = { id: 'one', title: 'Tema uno', chart: 'A | Am Dm | 2\nB | C G | 1', rhythm: 'zamba', bpm: 88, shift: 0 };
 const second: Song = { ...song, id: 'two', title: 'Tema dos', bpm: 104 };
 
-function setup(playing = false) {
+function setup(playing = false, activeMarker?: string) {
     const transport = { isPlaying: playing, stop: vi.fn(() => { transport.isPlaying = false; }), start: vi.fn(async () => {}) };
-    const harmony = { settings: { style: 'band_zamba', sequence: [] as { id?: string }[], rootKey: 'C' }, restore: vi.fn((next: typeof harmony.settings) => { harmony.settings = next; }) };
+    const harmony = { settings: { style: 'band_zamba', sequence: (activeMarker ? [{ id: activeMarker }] : []) as { id?: string }[], rootKey: 'C' }, restore: vi.fn((next: typeof harmony.settings) => { harmony.settings = next; }) };
     const library = { active: null, bpm: 92, finish: vi.fn(), harmony };
     const prepare = vi.fn();
     const hook = renderHook(() => useSetlist(library as never, transport as never, prepare));
@@ -118,5 +118,51 @@ describe('useSetlist bar range', () => {
         expect(result.current.songs).toBe(previousSongs);
         expect(library.harmony.settings.sequence).toBe(previousSequence);
         expect(transport.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('reorders by ID without reloading or changing active selection, range, or tempo', () => {
+        const { result, library, prepare, transport } = setup();
+        act(() => result.current.save(song));
+        act(() => result.current.save(second));
+        act(() => result.current.load(second, -1, { start: 2, end: 3 }));
+        const selectionBefore = localStorage.getItem(`${STORAGE_PREFIX}songs.selection`);
+        const stopsBefore = transport.stop.mock.calls.length;
+        const preparesBefore = prepare.mock.calls.length;
+
+        act(() => result.current.moveSong('two', -1));
+
+        expect(result.current.songs.map(item => item.id)).toEqual(['two', 'one']);
+        expect(result.current.active?.id).toBe('two');
+        expect(result.current.range).toEqual({ start: 2, end: 3 });
+        expect(result.current.loop).toBe(-1);
+        expect(library.bpm).toBe(92);
+        expect(transport.stop).toHaveBeenCalledTimes(stopsBefore);
+        expect(prepare).toHaveBeenCalledTimes(preparesBefore);
+        expect(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)).toBe(selectionBefore);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.v1`)!).map((item: Song) => item.id))
+            .toEqual(['two', 'one']);
+    });
+
+    it('keeps order unchanged for boundary moves and ambiguous IDs', () => {
+        const { result } = setup();
+        act(() => result.current.setSongs([song, second]));
+        const original = result.current.songs;
+
+        act(() => result.current.moveSong('one', -1));
+
+        expect(result.current.songs).toBe(original);
+        act(() => result.current.setSongs([song, { ...second, id: song.id }]));
+        const ambiguous = result.current.songs;
+        act(() => result.current.moveSong('one', 1));
+        expect(result.current.songs).toBe(ambiguous);
+    });
+
+    it('restores reordered order and selected song from storage', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify([second, song]));
+        localStorage.setItem(`${STORAGE_PREFIX}songs.selection`, JSON.stringify({ id: 'two', loop: -1 }));
+        const { result } = setup(false, 'two-0');
+
+        expect(result.current.songs.map(item => item.id)).toEqual(['two', 'one']);
+        expect(result.current.active?.id).toBe('two');
     });
 });
