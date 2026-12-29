@@ -215,3 +215,51 @@ describe('Repertoire tempo ramp', () => {
         expect(screen.getByRole('switch', { name: 'Rampa de tempo' })).not.toBeChecked();
     });
 });
+
+describe('Repertoire song form', () => {
+    function openEditor(chart = 'A | C G | 2\nB | F | 1') {
+        const song: Song = { id: 'song-a', title: 'Prueba', chart, rhythm: 'zamba', bpm: 90, shift: 0 };
+        const list = { songs: [song], save: vi.fn(), setSongs: vi.fn(), load: vi.fn(), moveSong: vi.fn() } as unknown as Setlist;
+        render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+        return { list, song };
+    }
+
+    it('keeps the chart untouched until a section role is chosen and shows a compact arrange preview', () => {
+        const { list, song } = openEditor();
+        fireEvent.click(screen.getByRole('button', { name: 'Forma del tema (opcional)' }));
+        expect(screen.getByRole('combobox', { name: 'Rol de A' })).toHaveTextContent('Sin rol');
+        expect(screen.getByLabelText('Cifrado')).toHaveValue(song.chart);
+        expect(screen.getByLabelText('Vista previa del recorrido')).toHaveTextContent('A · pasada 1 × 2');
+        expect(screen.getByLabelText('Vista previa del recorrido')).toHaveTextContent('A · pasada 2 × 2');
+        expect(screen.getByText(/cuerpo \(vuelta 1\), primera casilla, cuerpo \(vuelta 2\), segunda casilla/i)).toBeInTheDocument();
+
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Rol de B' }));
+        fireEvent.click(screen.getByRole('option', { name: 'Coda' }));
+        expect(screen.getByLabelText('Cifrado')).toHaveValue('A | C G | 2\nB | F | 1 | coda');
+        expect(list.save).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default one vuelta when adding and clearing a role from a two-column line', () => {
+        openEditor('Intro | C');
+        fireEvent.click(screen.getByRole('button', { name: 'Forma del tema (opcional)' }));
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Rol de Intro' }));
+        fireEvent.click(screen.getByRole('option', { name: 'Intro' }));
+        expect(screen.getByLabelText('Cifrado')).toHaveValue('Intro | C | 1 | intro');
+
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Rol de Intro' }));
+        fireEvent.click(screen.getByRole('option', { name: 'Sin rol' }));
+        expect(screen.getByLabelText('Cifrado')).toHaveValue('Intro | C | 1');
+    });
+
+    it('shows a readable, recoverable preview error for incomplete chart text', () => {
+        openEditor('A | C | 9');
+        fireEvent.click(screen.getByRole('button', { name: 'Forma del tema (opcional)' }));
+        expect(screen.getByRole('alert')).toHaveTextContent('Usá sección | acordes | vueltas');
+        expect(screen.getByRole('alert')).toHaveTextContent('Corregí el cifrado o las vueltas');
+        fireEvent.change(screen.getByLabelText('Cifrado'), { target: { value: 'A | C | 1' } });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Vista previa del recorrido')).toHaveTextContent('A · pasada 1');
+    });
+});

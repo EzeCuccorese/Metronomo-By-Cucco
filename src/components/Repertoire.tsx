@@ -4,6 +4,7 @@ import { arrange, isTempoRamp, type Song } from '../theory/setlist';
 import { getSongNavigation } from '../theory/setlistNavigation';
 import type { Setlist } from '../hooks/useSetlist';
 import { TempoRampFields } from './TempoRampFields';
+import { SongFormFields } from './SongFormFields';
 
 const empty: Song = { id: '', title: '', rhythm: 'zamba', bpm: 90, chart: '', shift: 0 };
 
@@ -61,6 +62,7 @@ export function Repertoire({ list }: { list: Setlist }) {
                 <TextField label="Cifrado" multiline minRows={3} value={song.chart} placeholder={'A | Am Dm E7 Am | 2\nB | C F G7 C | 1'}
                     helperText={error || 'Una línea por sección. Nombre | un acorde por compás | vueltas (1–8)'} error={!!error}
                     onChange={e => { edit({ ...song, chart: e.target.value }); warn(''); }}/>
+                <SongFormFields chart={song.chart} shift={song.shift} onChange={chart => { edit({ ...song, chart }); warn(''); }}/>
                 <Button variant="contained" disabled={!song.title.trim() || !Number.isInteger(song.bpm) || song.bpm < 30 || song.bpm > 300} onClick={save}>Guardar y cargar</Button>
                 {song.id && <Button onClick={() => edit(empty)}>Nuevo tema</Button>}
             </Stack></DialogContent>
