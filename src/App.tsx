@@ -74,10 +74,32 @@ import { useElementOutOfView } from './hooks/useElementOutOfView';
 import { BluetoothNotice } from './components/BluetoothNotice';
 import { PlaybackContext } from './state/PlaybackContext';
 import { isBoolean } from './state/storage';
+import { isTempoRamp, type Song } from './theory/setlist';
 
 const DEFAULT_TRAINER: TrainerConfig = { active: false, startBpm: 60, targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' };
 const DEFAULT_SILENCE: SilenceSettings = { active: false, chance: 0.3 };
 const DEFAULT_FORMAS: FormasSettings = { enabled: false, genre: 'Chacarera Simple', introBars: 8 };
+
+function useSongTrainerSession(freeTrainer: TrainerConfig, onFreeTrainerChange: (next: TrainerConfig) => void) {
+  const [songTrainer, setSongTrainer] = useState<TrainerConfig | null>(null);
+  const songSession = useRef(false);
+  const startSong = useCallback((song: Song) => {
+    songSession.current = true;
+    setSongTrainer(isTempoRamp(song.tempoRamp)
+      ? { ...song.tempoRamp, active: true, startBpm: song.bpm }
+      : { ...DEFAULT_TRAINER, active: false, startBpm: song.bpm });
+  }, []);
+  const endIfInactive = useCallback((listActive: boolean) => {
+    if (!songSession.current || listActive) return;
+    songSession.current = false;
+    setSongTrainer(null);
+  }, []);
+  const updateTrainer = useCallback((next: TrainerConfig) => {
+    if (songSession.current) setSongTrainer(next);
+    else onFreeTrainerChange(next);
+  }, [onFreeTrainerChange]);
+  return { trainer: songTrainer ?? freeTrainer, startSong, endIfInactive, updateTrainer };
+}
 
 function App() {
   const [room, setRoom] = useState(() => window.location.hash === '#sala');
@@ -91,6 +113,7 @@ function App() {
   const [selectedPatternId, setSelectedPatternId] = usePersistentState('pattern', DEFAULT_PATTERN_ID, isPatternId);
   const [overrides, setOverrides] = usePersistentState<Record<string, RhythmPattern>>('patternOverrides', {}, { sanitize: sanitizeOverrides });
   const [trainer, setTrainer] = usePersistentState('trainer', DEFAULT_TRAINER, isTrainer);
+  const { trainer: activeTrainer, startSong, endIfInactive, updateTrainer } = useSongTrainerSession(trainer, setTrainer);
   const [silence, setSilence] = usePersistentState('silence', DEFAULT_SILENCE, isSilence);
   const [formas, setFormas] = usePersistentState('formas', DEFAULT_FORMAS, isFormas);
   const [performance, setPerformanceState] = usePersistentState('performance', DEFAULT_PERFORMANCE, isPerformanceSettings);
@@ -118,13 +141,13 @@ function App() {
   const { isPlaying, toggle, queuePattern, configureTrainer, setSilenceMode, configureFormas, setPerformance: applyPerformance } = engine;
 
   useWakeLock(isPlaying);
-  useEffect(() => { configureTrainer(trainer); }, [trainer, configureTrainer]);
+  useEffect(() => { configureTrainer(activeTrainer); }, [activeTrainer, configureTrainer]);
   useEffect(() => { setSilenceMode(silence.active, silence.chance); }, [silence, setSilenceMode]);
   useEffect(() => { configureFormas(formas.enabled, formas.genre, formas.introBars); }, [formas, configureFormas]);
   useEffect(() => { applyPerformance(performance); }, [performance, applyPerformance]);
   useEffect(() => {
-    if (trainer.active && !isPlaying) setBpm(trainer.startBpm);
-  }, [trainer.active, trainer.startBpm, isPlaying, setBpm]);
+    if (activeTrainer.active && !isPlaying) setBpm(activeTrainer.startBpm);
+  }, [activeTrainer.active, activeTrainer.startBpm, isPlaying, setBpm]);
 
   const loadPreset = useCallback((patternId: string) => {
     const id = normalizePatternId(patternId);
@@ -150,8 +173,8 @@ function App() {
       return;
     }
     setSelectedPatternId(id);
-    if (next.recommendedTempo && !trainer.active) setBpm(next.recommendedTempo);
-  }, [isPlaying, overrides, currentPattern, queuePattern, setOverrides, setSelectedPatternId, setBpm, trainer.active]);
+    if (next.recommendedTempo && !activeTrainer.active) setBpm(next.recommendedTempo);
+  }, [isPlaying, overrides, currentPattern, queuePattern, setOverrides, setSelectedPatternId, setBpm, activeTrainer.active]);
 
   const handlePatternUpdate = useCallback((pattern: RhythmPattern) => {
     const normalized = withUsedInstruments(pattern);
@@ -167,7 +190,7 @@ function App() {
   }, [setOverrides, currentPattern.id]);
 
   const handleTap = useTapTempo(setBpm);
-  const tempoLocked = trainer.active && isPlaying;
+  const tempoLocked = activeTrainer.active && isPlaying;
   const guardedTap = useCallback(() => { if (!tempoLocked) handleTap(); }, [tempoLocked, handleTap]);
   const nudgeBpm = useCallback((delta: number) => {
     if (!tempoLocked) setBpmRaw(prev => clampBpm(prev + delta));
@@ -289,12 +312,15 @@ function App() {
 
   const list = useSetlist(exercises, engine, song => {
     if (routine.engaged) routine.pause();
-    setTrainer(prev => ({ ...prev, active: false }));
+    startSong(song);
     setSilence(prev => ({ ...prev, active: false }));
     setFormas(prev => ({ ...prev, enabled: false }));
     setSelectedPatternId(song.rhythm);
     setBpm(song.bpm);
   });
+  useEffect(() => {
+    endIfInactive(!!list.active);
+  }, [list.active, endIfInactive]);
   const desk = <><PracticeDesk routine={routine} library={exercises} /><Repertoire list={list} /><PerformanceDialog value={performance} onChange={setPerformanceState} /><Backup list={list} library={exercises} routine={routine} playing={isPlaying} /></>;
   return (
     <ThemeProvider theme={skinState.theme}>
@@ -367,8 +393,8 @@ function App() {
               mixer={mixer}
               harmonySummary={harmonySummary}
               pianoSession={pianoSession}
-              trainer={trainer}
-              onTrainerChange={setTrainer}
+              trainer={activeTrainer}
+              onTrainerChange={updateTrainer}
               silence={silence}
               onSilenceChange={setSilence}
               formas={formas}
