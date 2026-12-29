@@ -101,5 +101,6 @@ export function mergeArchive(local: Archive, incoming: Archive) {
         version: 1, exercises: exercises.items, songs: songs.items, routines: routines.items,
         history: logs.items.sort((a,b) => b.date - a.date), cursor: local.cursor ?? resume,
     };
-    return { archive, conflicts: exercises.conflicts + songs.conflicts + routines.conflicts + logs.conflicts, resume };
+    const songIds = Object.fromEntries(incoming.songs.map(song => [song.id, songs.resolve(song.id)]));
+    return { archive, conflicts: exercises.conflicts + songs.conflicts + routines.conflicts + logs.conflicts, resume, songIds };
 }
