@@ -18,6 +18,7 @@ import {
 import HarmonyStepRow from './HarmonyStepRow';
 import HarmonyExtensionsPicker from './HarmonyExtensionsPicker';
 import HarmonyCyclePicker, { type VoicedCycleStep } from './HarmonyCyclePicker';
+import HarmonyExercisePicker from './HarmonyExercisePicker';
 
 type HarmonicFunctionChoice = 'diatonic' | AppliedDominantKind | 'borrowed';
 
@@ -383,6 +384,17 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 leading={leading}
                 extensions={effectiveExtensions}
                 onAddCycle={addCycle}
+            />
+
+            <HarmonyExercisePicker
+                rootKey={rootKey}
+                mode={mode}
+                octave={octave}
+                sevenths={sevenths}
+                inversion={effectiveInversion}
+                leading={leading}
+                extensions={effectiveExtensions}
+                onAddSteps={addCycle}
             />
 
             {/* Sequencer List */}
