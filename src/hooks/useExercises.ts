@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { SetStateAction } from 'react';
 import { isDefaultPerformance, readExercises, type Exercise, type PracticeSettings } from '../state/exercise';
 import { usePersistentState } from './usePersistentState';
 import { useHarmonySettings } from './useHarmonySettings';
@@ -35,13 +36,21 @@ const isSavedSession = (value: unknown): value is SavedSession => {
 };
 
 /** Count the union of active focus and transport intervals, including the musical tail. */
-function usePracticeTime(active: string | null, title: string, playing: boolean, focus: boolean) {
-    const [items, setItems] = usePersistentState<Exercise[]>(KEY, [], { sanitize: readExercises });
+function usePracticeTime(selected: string | null, patternId: string, title: string, playing: boolean, focus: boolean) {
+    const [items, setItemsState] = usePersistentState<Exercise[]>(KEY, [], { sanitize: readExercises });
     const latest = useRef(items);
+    const setItems = useCallback((update: SetStateAction<Exercise[]>) => {
+        const nextItems = typeof update === 'function' ? update(latest.current) : update;
+        latest.current = nextItems;
+        setItemsState(nextItems);
+    }, [setItemsState]);
     const [savedSession, setSavedSession] = usePersistentState<SavedSession | null>(SESSION_KEY, null, value =>
         value === null || isSavedSession(value));
+    const active = items.some(item => item.id === selected && item.pattern.id === patternId) &&
+        savedSession?.exerciseId === selected ? selected : null;
     const latestSession = useRef(savedSession);
     const flushCurrent = useRef<() => void>(() => {});
+    const skipCleanupFlush = useRef<(() => void) | null>(null);
     useEffect(() => { latest.current = items; }, [items]);
     useEffect(() => { latestSession.current = savedSession; }, [savedSession]);
 
@@ -61,6 +70,7 @@ function usePracticeTime(active: string | null, title: string, playing: boolean,
         const nextItems = addPracticeTime(latest.current, id, delta, wasPlaying);
         latest.current = nextItems;
         setItems(nextItems);
+        if (latestSession.current && latestSession.current.exerciseId !== id) return;
         const previous = latestSession.current?.exerciseId === id ? latestSession.current.snapshot : emptySession(sessionTitle);
         const next: SavedSession = { exerciseId: id, snapshot: {
             title: sessionTitle,
@@ -92,7 +102,8 @@ function usePracticeTime(active: string | null, title: string, playing: boolean,
         return () => {
             clearInterval(timer);
             window.removeEventListener('pagehide', persist);
-            flush();
+            if (skipCleanupFlush.current === flush) skipCleanupFlush.current = null;
+            else flush();
             flushCurrent.current = () => {};
         };
     }, [active, title, playing, focus, commit]);
@@ -110,7 +121,23 @@ function usePracticeTime(active: string | null, title: string, playing: boolean,
         writeStored(SESSION_KEY, next);
         return closed;
     }
-    return { items, setItems, session, takeSession };
+    const activate = useCallback((id: string, sessionTitle: string) => {
+        const previous = latestSession.current?.exerciseId === id
+            ? latestSession.current.snapshot : emptySession(sessionTitle);
+        const next: SavedSession = { exerciseId: id, snapshot: { ...previous, title: sessionTitle } };
+        latestSession.current = next;
+        setSavedSession(next);
+    }, [setSavedSession]);
+    const deactivate = useCallback(() => {
+        const flush = flushCurrent.current;
+        skipCleanupFlush.current = flush;
+        flush();
+        flushCurrent.current = () => {};
+        latestSession.current = null;
+        setSavedSession(null);
+        writeStored(SESSION_KEY, null);
+    }, [setSavedSession]);
+    return { items, setItems, session, takeSession, activate, deactivate };
 }
 
 export function useExercises({ mixer, clock, restore, isPlaying, ...settings }: Inputs) {
@@ -119,10 +146,18 @@ export function useExercises({ mixer, clock, restore, isPlaying, ...settings }: 
     const [selected, setSelected] = useState<string | null>(() => storedSession?.exerciseId ?? null);
     const [sessionTitle, setSessionTitle] = useState(storedSession?.snapshot.title ?? '');
     const [recent, remember] = usePersistentState('study.recent', '', isString);
-    const { items, setItems, session, takeSession } = usePracticeTime(selected, sessionTitle, isPlaying,
-        clock.isActive && clock.mode === 'pomodoro');
+    const { items, setItems, session, takeSession, activate, deactivate } = usePracticeTime(
+        selected, settings.pattern.id, sessionTitle, isPlaying, clock.isActive && clock.mode === 'pomodoro',
+    );
     const last = items.find(item => item.id === recent) ?? items.at(-1);
-    const active = items.find(item => item.id === selected);
+    const selectedExercise = items.find(item => item.id === selected);
+    const isPatternMismatch = Boolean(selectedExercise && selectedExercise.pattern.id !== settings.pattern.id);
+    const active = !isPatternMismatch && session ? selectedExercise : undefined;
+
+    useEffect(() => {
+        if (!selected || !isPatternMismatch) return;
+        deactivate();
+    }, [selected, isPatternMismatch, deactivate]);
 
     function save(details: Details, existing?: Exercise) {
         const id = existing?.id ?? crypto.randomUUID();
@@ -143,6 +178,7 @@ export function useExercises({ mixer, clock, restore, isPlaying, ...settings }: 
             : [...list, { ...snapshot, elapsedMs: 0, playingMs: 0 }]);
         setSessionTitle(details.title);
         remember(id);
+        activate(id, details.title);
         setSelected(id);
         if (clock.focusMinutes !== details.minutes) clock.configureFocus(details.minutes);
     }
@@ -154,15 +190,20 @@ export function useExercises({ mixer, clock, restore, isPlaying, ...settings }: 
         clock.configureFocus(item.minutes);
         setSessionTitle(item.title);
         remember(item.id);
+        activate(item.id, item.title);
         setSelected(item.id);
     }
 
     function remove(id: string) {
-        if (id === selected) setSelected(null);
+        if (id === selected) {
+            deactivate();
+            setSelected(null);
+        }
         setItems(list => list.filter(item => item.id !== id));
     }
 
-    return { items, setItems, active, last, save, load, remove, harmony, session, takeSession, finish: () => setSelected(null),
+    return { items, setItems, active, last, save, load, remove, harmony, session, takeSession,
+        finish: () => { deactivate(); setSelected(null); },
         bpm: settings.bpm, rhythm: settings.pattern.name, clock };
 }
 export type ExerciseLibrary = ReturnType<typeof useExercises>;
