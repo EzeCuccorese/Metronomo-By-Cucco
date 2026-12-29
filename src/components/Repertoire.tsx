@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Button, Dialog, DialogTitle, DialogContent, Stack, TextField } from '@mui/material';
-import { arrange, type Song } from '../theory/setlist';
+import { arrange, isTempoRamp, type Song } from '../theory/setlist';
 import { getSongNavigation } from '../theory/setlistNavigation';
 import type { Setlist } from '../hooks/useSetlist';
+import { TempoRampFields } from './TempoRampFields';
 
 const empty: Song = { id: '', title: '', rhythm: 'zamba', bpm: 90, chart: '', shift: 0 };
 
@@ -13,6 +14,14 @@ export function Repertoire({ list }: { list: Setlist }) {
     function save() {
         try {
             arrange(song.chart, song.shift);
+            if (song.tempoRamp && !isTempoRamp(song.tempoRamp)) {
+                warn('Revisá los valores de la rampa: destino 30–300 BPM, cada 1–64 compases e incremento 1–50 BPM.');
+                return;
+            }
+            if (song.tempoRamp?.mode === 'resistance_loop' && song.tempoRamp.targetBpm <= song.bpm) {
+                warn('En modo Resistencia, el destino debe ser mayor que el BPM inicial.');
+                return;
+            }
             list.save({ ...song, id: song.id || crypto.randomUUID(), title: song.title.trim() });
             edit(empty);
             warn('');
@@ -21,9 +30,9 @@ export function Repertoire({ list }: { list: Setlist }) {
     }
     return <>
         <Button onClick={() => show(true)}>Repertorio</Button>
-        <Dialog open={open} onClose={() => show(false)} className="practice-dialog" fullWidth>
+        <Dialog open={open} onClose={() => show(false)} className="practice-dialog" fullWidth sx={{ '& .MuiDialog-paper': { maxHeight: 'calc(100dvh - 20px)' } }}>
             <DialogTitle className="desk-row">Repertorio<Button onClick={() => show(false)}>Cerrar</Button></DialogTitle>
-            <DialogContent><Stack spacing={2}>
+            <DialogContent data-testid="repertoire-content" sx={{ minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}><Stack spacing={2}>
                 {list.songs.map((item, index) => {
                     const uniqueId = list.songs.filter(song => song.id === item.id).length === 1;
                     return <article key={item.id} className="desk-row">
@@ -37,12 +46,18 @@ export function Repertoire({ list }: { list: Setlist }) {
                 </article>;
                 })}
                 <TextField label="Nombre del tema" value={song.title} onChange={e => edit({ ...song, title: e.target.value })}/>
-                <div className="desk-actions">
-                    <select aria-label="Arreglo" value={song.rhythm} onChange={e => edit({ ...song, rhythm: e.target.value as Song['rhythm'] })}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ minWidth: 0 }}>
+                    <select aria-label="Arreglo" value={song.rhythm} style={{ width: '100%', minWidth: 0, flex: '1 1 0' }} onChange={e => edit({ ...song, rhythm: e.target.value as Song['rhythm'] })}>
                         <option value="zamba">Zamba</option><option value="bossa_nova">Bossa nova</option>
                     </select>
-                    <TextField label="Tempo" type="number" value={song.bpm} onChange={e => edit({ ...song, bpm: Number(e.target.value) })}/>
-                </div>
+                    <TextField sx={{ flex: '1 1 0', minWidth: 0, width: '100%' }} label="Tempo" type="number" value={song.bpm} onChange={e => { edit({ ...song, bpm: Number(e.target.value) }); warn(''); }}/>
+                </Stack>
+                <TempoRampFields
+                    startBpm={song.bpm}
+                    value={song.tempoRamp}
+                    error={error && song.tempoRamp ? error : undefined}
+                    onChange={tempoRamp => { edit({ ...song, tempoRamp }); warn(''); }}
+                />
                 <TextField label="Cifrado" multiline minRows={3} value={song.chart} placeholder={'A | Am Dm E7 Am | 2\nB | C F G7 C | 1'}
                     helperText={error || 'Una línea por sección. Nombre | un acorde por compás | vueltas (1–8)'} error={!!error}
                     onChange={e => { edit({ ...song, chart: e.target.value }); warn(''); }}/>

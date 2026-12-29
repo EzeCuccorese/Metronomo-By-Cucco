@@ -153,6 +153,16 @@ describe('channelMigration', () => {
 });
 
 describe('backup 9-to-10 channel compatibility', () => {
+    it('round-trips ramped songs and continues to accept old songs without ramp metadata', () => {
+        const oldSong = { id: 'old-song', title: 'Tema anterior', chart: 'A | Am', rhythm: 'zamba', bpm: 72, shift: 0 };
+        const rampedSong = { ...oldSong, id: 'ramped-song', tempoRamp: {
+            targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'resistance_loop',
+        } };
+        const archive = parseArchive(JSON.stringify(makeArchive([], { songs: [oldSong, rampedSong] })));
+        expect(archive.songs).toEqual([oldSong, rampedSong]);
+        expect(mergeArchive(archive, archive).archive.songs).toEqual([oldSong, rampedSong]);
+    });
+
     it('parses a 9-channel backup, reconciles counters on re-import, and keeps zero duplicates', () => {
         const rawExercise = makeLegacyExercise('band_zamba', ['synth'], { volume: 0.4, pan: -0.2, isMuted: true });
         const legacyJson = JSON.stringify(makeArchive([rawExercise]));

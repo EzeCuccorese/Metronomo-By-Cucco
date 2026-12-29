@@ -1,12 +1,31 @@
 import { useEffect, useState } from 'react';
-import { arrange, isBarRange, isSong, type BarRange, type Song } from '../theory/setlist';
+import { arrange, isBarRange, isSong, isTempoRamp, type BarRange, type Song } from '../theory/setlist';
 import { isNumber, isPlainObject, isString } from '../state/storage';
 import { usePersistentState } from './usePersistentState';
 import type { ExerciseLibrary } from './useExercises';
 import type { Transport } from './useRoutines';
 
+function sanitizeSongs(value: unknown): Song[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const songs: Song[] = [];
+    for (const song of value) {
+        if (isSong(song)) songs.push(song);
+        else if (isPlainObject(song) && 'tempoRamp' in song && !isValidSongRamp(song)) {
+            const { tempoRamp: _invalidRamp, ...withoutRamp } = song;
+            if (isSong(withoutRamp)) songs.push(withoutRamp);
+        }
+    }
+    return songs;
+}
+
+function isValidSongRamp(song: Record<string, unknown>) {
+    if (!isTempoRamp(song.tempoRamp)) return false;
+    return song.tempoRamp.mode !== 'resistance_loop' ||
+        (isNumber(song.bpm) && song.tempoRamp.targetBpm > song.bpm);
+}
+
 export function useSetlist(library: ExerciseLibrary, transport: Transport, prepare: (song: Song) => void) {
-    const [songs, setSongs] = usePersistentState<Song[]>('songs.v1', [], (v): v is Song[] => Array.isArray(v) && v.every(isSong));
+    const [songs, setSongs] = usePersistentState<Song[]>('songs.v1', [], { sanitize: sanitizeSongs });
     const [selection, select] = usePersistentState('songs.selection', { id: '', loop: -1, range: undefined as BarRange | undefined },
         (v): v is { id: string; loop: number; range?: BarRange } => isPlainObject(v) && isString(v.id) &&
             isNumber(v.loop) && Number.isInteger(v.loop) &&
@@ -23,7 +42,7 @@ export function useSetlist(library: ExerciseLibrary, transport: Transport, prepa
         const wasPlaying = transport.isPlaying;
         transport.stop();
         library.finish();
-        const keepTempo = active?.id === song.id && active.bpm === song.bpm;
+        const keepTempo = !song.tempoRamp && active?.id === song.id && active.bpm === song.bpm;
         prepare(keepTempo ? { ...song, bpm: library.bpm } : song);
         library.harmony.restore({ ...library.harmony.settings, rootKey,
             sequence: sequence.map((step, i) => ({ ...step, id: `${song.id}-${(range ? range.start - 1 : 0) + i}` })),

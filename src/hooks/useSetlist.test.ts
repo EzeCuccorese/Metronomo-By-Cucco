@@ -36,6 +36,21 @@ describe('useSetlist bar range', () => {
         expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)!)).toMatchObject({ id: 'one', loop: -1, range: { start: 2, end: 5 } });
     });
 
+    it('restarts a ramped song from its saved BPM when loading a range or saving a transposition', () => {
+        const ramped = { ...song, tempoRamp: { targetBpm: 120, barsPerStep: 2, bpmIncrement: 5, mode: 'linear' as const } };
+        const { result, library, prepare } = setup();
+        act(() => result.current.save(ramped));
+        act(() => result.current.load(ramped, -1, { start: 2, end: 4 }));
+        expect(result.current.range).toEqual({ start: 2, end: 4 });
+        expect(prepare).toHaveBeenLastCalledWith(ramped);
+
+        library.bpm = 113;
+        act(() => result.current.save({ ...ramped, shift: 1 }));
+        expect(result.current.range).toEqual({ start: 2, end: 4 });
+        expect(prepare).toHaveBeenLastCalledWith({ ...ramped, shift: 1 });
+        expect(result.current.songs[0].bpm).toBe(song.bpm);
+    });
+
     it('clears the range when loading a different section or theme', () => {
         const { result } = setup();
         act(() => result.current.save(song));
@@ -54,6 +69,19 @@ describe('useSetlist bar range', () => {
         const { result } = setup();
         expect(result.current.loop).toBe(-1);
         expect(result.current.range).toBeUndefined();
+    });
+
+    it('recovers valid songs from mixed storage while dropping only malformed ramp metadata', () => {
+        const malformed = { ...second, tempoRamp: { targetBpm: 500, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' } };
+        const nonIncreasingResistance = { ...second, id: 'resistance', tempoRamp: { targetBpm: 90, barsPerStep: 4, bpmIncrement: 5, mode: 'resistance_loop' } };
+        const unrelated = { ...song, id: 'three', title: 'Tema tres', shift: 2 };
+        const stored = [song, malformed, nonIncreasingResistance, unrelated];
+        localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify(stored));
+
+        const { result } = setup();
+
+        expect(result.current.songs).toEqual([song, { ...second }, { ...second, id: 'resistance' }, unrelated]);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.v1`)!)).toEqual(stored);
     });
 
     it('rejects an impossible range before changing the loaded song', () => {

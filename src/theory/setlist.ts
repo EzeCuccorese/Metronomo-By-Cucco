@@ -3,8 +3,15 @@ import * as Note from '@tonaljs/note';
 import { isNumber, isPlainObject, isString } from '../state/storage';
 import { pitchClass } from '../audio/piano/notes';
 import { KEYS } from './harmony';
+import type { TrainerMode } from '../audio/Scheduler';
 
-export interface Song { id: string; title: string; chart: string; rhythm: 'zamba' | 'bossa_nova'; bpm: number; shift: number }
+export interface TempoRamp {
+    targetBpm: number;
+    barsPerStep: number;
+    bpmIncrement: number;
+    mode: TrainerMode;
+}
+export interface Song { id: string; title: string; chart: string; rhythm: 'zamba' | 'bossa_nova'; bpm: number; shift: number; tempoRamp?: TempoRamp }
 export type BarRange = { start: number; end: number };
 
 export function isBarRange(value: unknown): value is BarRange {
@@ -53,7 +60,24 @@ function validChart(chart: string) {
     try { arrange(chart); return true; } catch { return false; }
 }
 const validTempo = (bpm: unknown) => isNumber(bpm) && Number.isInteger(bpm) && bpm >= 30 && bpm <= 300;
+const integerInRange = (value: unknown, min: number, max: number) =>
+    isNumber(value) && Number.isInteger(value) && value >= min && value <= max;
+export function isTempoRamp(value: unknown): value is TempoRamp {
+    if (!isPlainObject(value)) return false;
+    const validMode = value.mode === 'linear' || value.mode === 'resistance_loop';
+    return validTempo(value.targetBpm) && integerInRange(value.barsPerStep, 1, 64) &&
+        integerInRange(value.bpmIncrement, 1, 50) && validMode;
+}
 const validShift = (shift: unknown) => isNumber(shift) && Number.isInteger(shift) && Math.abs(shift) <= 11;
-export const isSong = (v: unknown): v is Song =>
-    isPlainObject(v) && isString(v.id) && isString(v.title) && isString(v.chart) && validChart(v.chart) &&
-    (v.rhythm === 'zamba' || v.rhythm === 'bossa_nova') && validTempo(v.bpm) && validShift(v.shift);
+function validSongFields(value: Record<string, unknown>) {
+    return isString(value.id) && isString(value.title) && isString(value.chart) && validChart(value.chart) &&
+        (value.rhythm === 'zamba' || value.rhythm === 'bossa_nova') && validTempo(value.bpm) && validShift(value.shift);
+}
+function validSongRamp(value: Record<string, unknown>) {
+    if (value.tempoRamp === undefined) return true;
+    if (!isTempoRamp(value.tempoRamp)) return false;
+    return value.tempoRamp.mode !== 'resistance_loop' ||
+        (isNumber(value.bpm) && value.tempoRamp.targetBpm > value.bpm);
+}
+export const isSong = (value: unknown): value is Song =>
+    isPlainObject(value) && validSongFields(value) && validSongRamp(value);

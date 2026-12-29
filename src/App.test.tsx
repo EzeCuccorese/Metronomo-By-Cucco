@@ -244,6 +244,48 @@ describe('App (integration with a scripted engine)', () => {
         expect(bpmInput().value).toBe('65');
     });
 
+    it('loads each song ramp from its base BPM, disables it for a song without a ramp, and restores free-practice settings on exit', async () => {
+        const freeTrainer = { active: true, startBpm: 73, targetBpm: 103, barsPerStep: 3, bpmIncrement: 2, mode: 'linear' };
+        const songs = [
+            { id: 'ramp-song', title: 'Con rampa', chart: 'A | Am Dm E7 Am', rhythm: 'zamba', bpm: 60, shift: 0,
+                tempoRamp: { targetBpm: 120, barsPerStep: 2, bpmIncrement: 10, mode: 'linear', active: false, startBpm: 38 } },
+            { id: 'plain-song', title: 'Sin rampa', chart: 'A | Am Dm E7 Am', rhythm: 'bossa_nova', bpm: 92, shift: 0 },
+        ];
+        localStorage.setItem(`${STORAGE_PREFIX}trainer`, JSON.stringify(freeTrainer));
+        localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify(songs));
+        render(<App />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Con rampa · 60' }));
+        expect(scheduler().calls.configureTrainer.at(-1)?.[0]).toEqual({
+            active: true, startBpm: 60, targetBpm: 120, barsPerStep: 2, bpmIncrement: 10, mode: 'linear',
+        });
+        expect(bpmInput().value).toBe('60');
+
+        await waitForElementToBeRemoved(() => screen.queryByRole('dialog'));
+        openTab('Práctica y Estudio');
+        fireEvent.click(screen.getByTestId('panel-toggle-practice'));
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'BPM objetivo' }), { target: { value: '125' } });
+        expect(scheduler().calls.configureTrainer.at(-1)?.[0]).toEqual({
+            active: true, startBpm: 60, targetBpm: 125, barsPerStep: 2, bpmIncrement: 10, mode: 'linear',
+        });
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}trainer`)!)).toEqual(freeTrainer);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.v1`)!)[0].tempoRamp).toEqual({
+            targetBpm: 120, barsPerStep: 2, bpmIncrement: 10, mode: 'linear', active: false, startBpm: 38,
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Sin rampa · 92' }));
+        expect(scheduler().calls.configureTrainer.at(-1)?.[0]).toMatchObject({ active: false, startBpm: 92 });
+        expect(bpmInput().value).toBe('92');
+
+        await waitForElementToBeRemoved(() => screen.queryByRole('dialog'));
+        openTab('Armonía y Piano');
+        await choose('Estilo', 'Pad (Sostenido)');
+        expect(scheduler().calls.configureTrainer.at(-1)?.[0]).toEqual(freeTrainer);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}trainer`)!)).toEqual(freeTrainer);
+    });
+
     it('configures silence mode and folk forms, and shows the form progress', async () => {
         render(<App />);
         openTab('Práctica y Estudio');

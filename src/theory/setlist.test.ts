@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { arrange, isBarRange, isSong } from './setlist';
+import { arrange, isBarRange, isSong, isTempoRamp } from './setlist';
 import { chordSymbol } from './harmony';
 import { buildPianoSegment } from '../audio/piano/pianoAccompaniment';
 
@@ -22,6 +22,22 @@ describe('stand charts', () => {
         expect(arrange(chart, 0, -1, { start: 4, end: 4 }).sequence.map(s => chordSymbol(s.notes))).toEqual(['Am']);
         expect(isBarRange({ start: 1, end: 1 })).toBe(true);
         expect(isBarRange({ start: 0, end: 1 })).toBe(false);
+    });
+    it('validates optional tempo ramps and preserves legacy songs without one', () => {
+        const legacy = { id: 'old', title: 'Viejo', chart: 'A | Am', rhythm: 'zamba', bpm: 90, shift: 0 };
+        const ramp = { targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' };
+        expect(isSong(legacy)).toBe(true);
+        expect(isTempoRamp(ramp)).toBe(true);
+        expect(isSong({ ...legacy, tempoRamp: ramp })).toBe(true);
+        expect(isSong({ ...legacy, tempoRamp: { ...ramp, mode: 'resistance_loop' } })).toBe(true);
+        expect(isSong({ ...legacy, tempoRamp: { ...ramp, mode: 'resistance_loop', targetBpm: 90 } })).toBe(false);
+        expect(isSong({ ...legacy, tempoRamp: { ...ramp, mode: 'resistance_loop', targetBpm: 89 } })).toBe(false);
+        for (const invalid of [
+            { ...ramp, targetBpm: 29 }, { ...ramp, targetBpm: 301 },
+            { ...ramp, barsPerStep: 0 }, { ...ramp, barsPerStep: 65 },
+            { ...ramp, bpmIncrement: 0 }, { ...ramp, bpmIncrement: 51 },
+            { ...ramp, bpmIncrement: 2.5 }, { ...ramp, mode: 'other' },
+        ]) expect(isTempoRamp(invalid)).toBe(false);
     });
     it.each([
         [{ start: 0, end: 2 }],

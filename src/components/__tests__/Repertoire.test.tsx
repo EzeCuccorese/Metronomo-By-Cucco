@@ -146,3 +146,72 @@ describe('StandControls bar range', () => {
         expect(list.load).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('Repertoire tempo ramp', () => {
+    it('keeps every ramp control legible and the dialog content scrollable on short screens', () => {
+        const song: Song = { id: 'song-a', title: 'Prueba', chart: 'A | C | 1', rhythm: 'zamba', bpm: 90, shift: 0 };
+        const list = { songs: [song], save: vi.fn(), setSongs: vi.fn(), load: vi.fn(), moveSong: vi.fn() } as unknown as Setlist;
+        render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('switch', { name: 'Rampa de tempo' }));
+
+        expect(screen.getByLabelText('Destino (BPM)')).toBeInTheDocument();
+        expect(screen.getByLabelText('Cada (compases)')).toBeInTheDocument();
+        expect(screen.getByLabelText('Incremento (BPM)')).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Modo de rampa' })).toBeInTheDocument();
+        expect(screen.getByRole('combobox', { name: 'Arreglo' })).toHaveStyle({ width: '100%' });
+        expect(screen.getByTestId('repertoire-content')).toHaveStyle({ overflowY: 'auto' });
+        expect(screen.getByRole('button', { name: 'Cerrar' })).toBeVisible();
+    });
+
+    it('stores the selected ramp and displays the topic BPM as its start', () => {
+        const active: Song = { id: 'song-a', title: 'Prueba', chart: 'A | C G | 2', rhythm: 'zamba', bpm: 90, shift: 0 };
+        const list = { songs: [active], save: vi.fn(), setSongs: vi.fn(), load: vi.fn(), moveSong: vi.fn() } as unknown as Setlist;
+        render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.change(screen.getByLabelText('Nombre del tema'), { target: { value: 'Nuevo' } });
+        fireEvent.change(screen.getByLabelText('Cifrado'), { target: { value: 'A | C G | 2' } });
+        fireEvent.click(screen.getByRole('switch', { name: 'Rampa de tempo' }));
+        expect(screen.getByText('Inicio: 90 BPM')).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText('Destino (BPM)'), { target: { value: '150' } });
+        fireEvent.change(screen.getByLabelText('Cada (compases)'), { target: { value: '2' } });
+        fireEvent.change(screen.getByLabelText('Incremento (BPM)'), { target: { value: '10' } });
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Modo de rampa' }));
+        fireEvent.click(screen.getByRole('option', { name: 'Resistencia' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar y cargar' }));
+        expect(list.save).toHaveBeenCalledWith(expect.objectContaining({
+            tempoRamp: { targetBpm: 150, barsPerStep: 2, bpmIncrement: 10, mode: 'resistance_loop' },
+        }));
+    });
+
+    it('keeps the saved ramp while editing and reports invalid resistance targets', () => {
+        const song: Song = {
+            id: 'song-a', title: 'Prueba', chart: 'A | C G | 2', rhythm: 'zamba', bpm: 90, shift: 0,
+            tempoRamp: { targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' },
+        };
+        const list = { songs: [song], save: vi.fn(), setSongs: vi.fn(), load: vi.fn(), moveSong: vi.fn() } as unknown as Setlist;
+        render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+        expect(screen.getByRole('switch', { name: 'Rampa de tempo' })).toBeChecked();
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Modo de rampa' }));
+        fireEvent.click(screen.getByRole('option', { name: 'Resistencia' }));
+        fireEvent.change(screen.getByLabelText('Destino (BPM)'), { target: { value: '90' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Guardar y cargar' }));
+        expect(screen.getByRole('alert')).toHaveTextContent('destino debe ser mayor');
+        expect(list.save).not.toHaveBeenCalled();
+    });
+
+    it('removes ramp settings when starting a new topic', () => {
+        const song: Song = {
+            id: 'song-a', title: 'Prueba', chart: 'A | C G | 2', rhythm: 'zamba', bpm: 90, shift: 0,
+            tempoRamp: { targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' },
+        };
+        const list = { songs: [song], save: vi.fn(), setSongs: vi.fn(), load: vi.fn(), moveSong: vi.fn() } as unknown as Setlist;
+        render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Nuevo tema' }));
+        expect(screen.getByRole('switch', { name: 'Rampa de tempo' })).not.toBeChecked();
+    });
+});
