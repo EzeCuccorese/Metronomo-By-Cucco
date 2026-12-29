@@ -209,6 +209,9 @@ class Scheduler {
 
     // Timing variables
     private isPlaying: boolean = false;
+    private isPaused: boolean = false;
+    private pauseAtTime: number | null = null;
+    private pauseListener: ((state: 'pending' | 'paused' | 'idle') => void) | null = null;
     private nextNoteTime: number = 0.0;
     private tempo: number = 120.0;
     private readonly lookahead: number = 25.0; // ms
@@ -539,10 +542,58 @@ class Scheduler {
         return this.isPlaying;
     }
 
+    public getIsPaused(): boolean {
+        return this.isPaused;
+    }
+
+    public getPausePending(): boolean {
+        return this.pauseAtTime !== null;
+    }
+
+    public setPauseListener(listener: ((state: 'pending' | 'paused' | 'idle') => void) | null): void {
+        this.pauseListener = listener;
+    }
+
+    /** Requests a pause at the next bar line without discarding the current session. */
+    public pause(): void {
+        if (!this.isPlaying || this.pauseAtTime !== null || this.disposed || !this.currentPattern) return;
+
+        const pattern = this.currentPattern;
+        const barDuration = getBarDurationSeconds(this.tempo, pattern.timeSignature);
+        // Scheduling runs ahead of audible playback, so pin the pause to the
+        // bar currently heard instead of interpreting queued steps as position.
+        const now = this.audioContext.currentTime;
+        const boundary = !this.gridAnchored
+            ? this.currentBarStartTime + barDuration
+            : this.currentBarStartTime + (now < this.currentBarStartTime ? 0 : barDuration);
+        this.pauseAtTime = boundary;
+        // A step at the upcoming bar may already be inside the lookahead window.
+        // Remove those future attacks now so none can leak before pause confirmation.
+        this.cancelScheduledVoicesFrom(boundary);
+        this.pauseListener?.('pending');
+        this.scheduler();
+    }
+
+    /** Continues a paused session from its saved bar, harmony and trainer state. */
+    public resume(): void {
+        if (!this.isPaused || this.disposed) return;
+        this.isPaused = false;
+        this.isPlaying = true;
+        this.pauseAtTime = null;
+        this.nextNoteTime = this.audioContext.currentTime + 0.05;
+        this.currentBarStartTime = this.nextNoteTime;
+        this.currentBarHasScheduledCut = false;
+        this.futureBarStartState = null;
+        this.gridAnchored = false;
+        this.clockWorker?.postMessage({ action: 'start', interval: this.lookahead });
+        this.startVisualLoop();
+        this.pauseListener?.('idle');
+    }
+
     public setTempo(bpm: number) {
         if (!(bpm > 0)) return;
 
-        if (this.isPlaying && this.currentBarHasScheduledCut) {
+        if (this.isPlaying && (this.currentBarHasScheduledCut || this.pauseAtTime !== null)) {
             // Defer tempo changes until step 0 of the next bar so the scheduled cut/ending
             // window and pre-scheduled harmony attacks stay aligned with this bar's tempo.
             this.pendingTempo = bpm === this.tempo ? null : bpm;
@@ -753,7 +804,7 @@ class Scheduler {
     }
 
     public start() {
-        if (this.isPlaying || this.disposed) return;
+        if (this.isPlaying || this.isPaused || this.disposed) return;
 
         this.isPlaying = true;
         this.currentStepIndex = 0;
@@ -802,14 +853,24 @@ class Scheduler {
     }
 
     public stop() {
+        const shouldNotifyIdle = this.isPaused || this.pauseAtTime !== null;
+        this.pauseAtTime = null;
+        this.isPaused = false;
         this.endingCycle = false;
         this.cycleEndTime = null;
         this.currentBarIsFinal = false;
         this.currentBarHasScheduledCut = false;
         this.futureBarStartState = null;
         this.lastRecorderBarIndex = -1;
-        this.applyPendingTempo();
-        if (this.isPlaying) {
+        if (this.trainer.active) {
+            this.pendingTempo = null;
+            this.tempo = this.trainer.startBpm;
+        } else {
+            this.applyPendingTempo();
+        }
+        this.trainerCurrentBarCount = 0;
+        this.trainerHoldBars = 0;
+        if (this.isPlaying || shouldNotifyIdle) {
             this.synthesizer.silence();
             this.polySynth.silence();
             this.bassVoice.silence();
@@ -827,6 +888,10 @@ class Scheduler {
         this.visualQueue = [];
         this.pendingVisualChordEvents = [];
         this.formEndTime = null;
+        this.currentStepIndex = 0;
+        this.nextNoteTime = 0;
+        this.currentBarStartTime = 0;
+        this.barIndex = 0;
         if (this.queuedPattern) {
             // A queued switch that never reached its bar line becomes the active pattern.
             this.applyPattern(this.queuedPattern);
@@ -835,6 +900,7 @@ class Scheduler {
         this.lastChord = [];
         this.lastPianoVoicing = [];
         this.currentChordIndex = -1;
+        if (shouldNotifyIdle) this.pauseListener?.('idle');
     }
 
     /** Releases the worker, the animation loop and every audio node. The instance is unusable afterwards. */
@@ -847,6 +913,7 @@ class Scheduler {
         this.onPlaybackUpdate = null;
         this.onStopped = null;
         this.onMelodyRecorded = null;
+        this.pauseListener = null;
         this.liveVoices.clear();
         this.synthesizer.dispose();
         this.polySynth.dispose();
@@ -929,6 +996,10 @@ class Scheduler {
         }
 
         while (this.isPlaying && this.formEndTime === null && this.cycleEndTime === null && this.nextNoteTime < now + this.scheduleAheadTime) {
+            if (this.pauseAtTime !== null && this.nextNoteTime >= this.pauseAtTime - 1e-9) {
+                if (now >= this.pauseAtTime) this.confirmPause();
+                return;
+            }
             if (this.cycleComplete()) {
                 this.cycleEndTime = this.nextNoteTime;
                 return;
@@ -939,8 +1010,56 @@ class Scheduler {
             const missed = time < now - this.lateToleranceSeconds;
             this.scheduleNote(time, missed);
             this.nextStep(time, missed);
+            if (this.pauseAtTime !== null) this.cancelScheduledVoicesFrom(this.pauseAtTime);
             this.gridAnchored = true;
         }
+        if (this.pauseAtTime !== null && now >= this.pauseAtTime) this.confirmPause();
+    }
+
+    private confirmPause(): void {
+        if (!this.isPlaying || this.pauseAtTime === null) return;
+        const boundary = this.pauseAtTime;
+        this.pauseAtTime = null;
+
+        // The lookahead may already have queued step zero at the pause boundary.
+        // Restore its pre-step harmony snapshot so resume plays that chord once.
+        if (this.currentStepIndex > 0 && this.currentBarStartTime >= boundary - 1e-9 && this.futureBarStartState) {
+            this.harmonyPosition = this.futureBarStartState.harmonyPosition;
+            this.currentChordIndex = this.futureBarStartState.chordIndex;
+            this.lastChord = [...this.futureBarStartState.lastChord];
+            this.lastPianoVoicing = [...this.futureBarStartState.lastPianoVoicing];
+            this.currentStepIndex = 0;
+            this.nextNoteTime = boundary;
+        }
+
+        // Cancel attacks queued beyond the bar, then fade every sounding voice and held key.
+        this.cancelScheduledVoicesFrom(boundary);
+        this.synthesizer.silence();
+        this.polySynth.silence();
+        this.bassVoice.silence();
+        this.harmonyFallback.silence();
+        this.pianoFallback.silence();
+        this.melodyFallback.silence();
+        this.piano.silence(['harmony', 'melody', 'live']);
+        this.cancelMelodyRecording();
+        this.take = null;
+        this.isPlaying = false;
+        this.isPaused = true;
+        this.clockWorker?.postMessage({ action: 'stop' });
+        this.stopVisualLoop();
+        this.visualQueue = [];
+        this.pendingVisualChordEvents = [];
+        this.pauseListener?.('paused');
+    }
+
+    private cancelScheduledVoicesFrom(boundary: number): void {
+        this.synthesizer.cancelFrom(boundary);
+        this.bassVoice.cancelFrom(boundary);
+        this.piano.cancelFrom(boundary, ['harmony', 'melody', 'live']);
+        this.pianoFallback.cancelFrom(boundary);
+        this.melodyFallback.cancelFrom(boundary);
+        this.harmonyFallback.cancelFrom(boundary);
+        this.polySynth.cancelFrom(boundary);
     }
 
     private currentSection(): FormSection | null {

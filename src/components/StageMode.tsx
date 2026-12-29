@@ -6,6 +6,7 @@ import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import StopIcon from '@mui/icons-material/Stop';
+import PauseIcon from '@mui/icons-material/Pause';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
 import { usePlayback } from '../state/PlaybackContext';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
@@ -53,8 +54,14 @@ interface StageModeProps {
   pattern: RhythmPattern;
   bpm: number;
   isPlaying: boolean;
+  isPaused?: boolean;
+  pausePending?: boolean;
+  rehearsalActive?: boolean;
   tempoLocked?: boolean;
   onTogglePlay: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
+  onStop?: () => void;
   onNudgeBpm: (delta: number) => void;
 }
 
@@ -66,7 +73,7 @@ interface StageModeProps {
  * (ES) Modo escenario / atril: pulso y BPM gigantes. Pantalla completa solo donde existe.
  */
 /** The stage itself: only mounted while it is open, so the pulse subscriptions cost nothing the rest of the time. */
-const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClose, pattern, mixer, bpm, isPlaying, tempoLocked, onTogglePlay, onNudgeBpm }) => {
+const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClose, pattern, mixer, bpm, isPlaying, isPaused = false, pausePending = false, rehearsalActive = false, tempoLocked, onTogglePlay, onPause, onResume, onStop, onNudgeBpm }) => {
   const fullscreen = useFullscreen();
   const step = usePlayback(s => s.step);
   const reduceMotion = usePrefersReducedMotion();
@@ -156,8 +163,13 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
         </Box>
 
         <Box className="stage-transport" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'min(4vmin, 32px)' }}>
-          <BpmStepButton direction={-1} onStep={onNudgeBpm} disabled={tempoLocked} size={64} testId="stage-bpm-down" />
-          <Button
+          <BpmStepButton direction={-1} onStep={onNudgeBpm} disabled={tempoLocked} size={48} testId="stage-bpm-down" />
+          {rehearsalActive ? <Box className="stage-transport__rehearsal" sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1, minWidth: 0, maxWidth: 420 }}>
+            {isPaused ? <Button className="stage-transport__action" variant="contained" onClick={onResume} disabled={pausePending} aria-label="Reanudar ensayo" data-testid="stage-resume" startIcon={<PlayArrowIcon sx={{ fontSize: 32 }} />} sx={{ height: 72, flex: 1, minWidth: 0, borderRadius: 3, fontWeight: 900, fontSize: '1.1rem' }}><span className="stage-transport__action-label">REANUDAR</span></Button>
+              : isPlaying ? <Button className="stage-transport__action" variant="contained" onClick={onPause} disabled={pausePending} aria-label={pausePending ? 'Pausa al final del compás' : 'Pausar ensayo'} data-testid="stage-pause" startIcon={<PauseIcon sx={{ fontSize: 32 }} />} sx={{ height: 72, flex: 1, minWidth: 0, borderRadius: 3, fontWeight: 900, fontSize: '1.1rem', bgcolor: 'var(--skin-accent-strong)' }}><span className="stage-transport__action-label">{pausePending ? 'PAUSANDO' : 'PAUSAR'}</span></Button>
+                : <Button className="stage-transport__action" variant="contained" onClick={onTogglePlay} aria-label="Iniciar ensayo" data-testid="stage-play-toggle" startIcon={<PlayArrowIcon sx={{ fontSize: 32 }} />} sx={{ height: 72, flex: 1, minWidth: 0, borderRadius: 3, fontWeight: 900, fontSize: '1.1rem' }}><span className="stage-transport__action-label">INICIAR</span></Button>}
+            <Button variant="outlined" onClick={onStop} disabled={!isPlaying && !isPaused && !pausePending} aria-label="Detener ensayo" data-testid="stage-stop" sx={{ height: 72, minWidth: 64, px: 1, borderRadius: 3, color: '#ff7777', borderColor: 'rgba(255,100,100,.5)' }}><StopIcon sx={{ fontSize: 32 }} /></Button>
+          </Box> : <Button
             variant="contained"
             onClick={onTogglePlay}
             aria-pressed={isPlaying}
@@ -171,8 +183,8 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
             }}
           >
             {isPlaying ? 'DETENER' : 'INICIAR'}
-          </Button>
-          <BpmStepButton direction={1} onStep={onNudgeBpm} disabled={tempoLocked} size={64} testId="stage-bpm-up" />
+          </Button>}
+          <BpmStepButton direction={1} onStep={onNudgeBpm} disabled={tempoLocked} size={48} testId="stage-bpm-up" />
         </Box>
       </Box>
     </>

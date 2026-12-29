@@ -7,12 +7,12 @@ const stubDevice = (desktop: boolean) =>
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: desktop && q.includes('hover: hover'), media: q, addEventListener: () => {}, removeEventListener: () => {} }));
 const seen = () => JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}tips.seen`) ?? '[]');
 
-function Page() {
+function Page({ suspended = false }: { suspended?: boolean }) {
     return (
         <>
             <button type="button" data-testid="play-toggle">Iniciar</button>
             <section data-panel="piano"><span data-testid="key">do</span></section>
-            <FirstUseTips />
+            <FirstUseTips suspended={suspended} />
         </>
     );
 }
@@ -43,6 +43,17 @@ describe('FirstUseTips', () => {
         expect(screen.queryByText(/barra Espacio/)).toBeNull();
         fireEvent.click(screen.getByTestId('play-toggle'), { detail: 1 });
         expect(screen.queryByText(/barra Espacio/)).toBeNull();
+    });
+
+    it('keeps a triggered tip available while stage mode is covering the page', () => {
+        const { rerender } = render(<Page />);
+        fireEvent.click(screen.getByTestId('play-toggle'), { detail: 1 });
+        expect(screen.getByText(/barra Espacio/)).toBeInTheDocument();
+        rerender(<Page suspended />);
+        act(() => { vi.advanceTimersByTime(250); });
+        expect(screen.queryByTestId('first-use-tip')).toBeNull();
+        rerender(<Page />);
+        expect(screen.getByText(/barra Espacio/)).toBeInTheDocument();
     });
 
     it('does not show it for a keyboard activation or on a touch device', () => {

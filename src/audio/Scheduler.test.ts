@@ -2424,4 +2424,120 @@ describe('Scheduler', () => {
             expect(poly.playChord.mock.calls[1][7]).toBeUndefined();
         });
     });
+
+    describe('bar-aligned transport pause', () => {
+        it('confirms at the next bar line and resumes the A-B harmony and partial trainer interval', () => {
+            const states: string[] = [];
+            const events: PlaybackEvent[] = [];
+            scheduler.setPauseListener(state => states.push(state));
+            scheduler.setOnPlaybackUpdate(event => events.push(event));
+            scheduler.setPattern(makePattern());
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['F4', 'A4', 'C5'], ['G4', 'B4', 'D5']]);
+            scheduler.configureTrainer({ active: true, startBpm: 60, targetBpm: 80, barsPerStep: 2, bpmIncrement: 10, mode: 'linear' });
+            scheduler.start();
+
+            scheduler.pause();
+            expect(scheduler.getIsPlaying()).toBe(true);
+            expect(scheduler.getPausePending()).toBe(true);
+            expect(states).toEqual(['pending']);
+            run(scheduler, 4.2);
+
+            const pausedHarmonyPosition = (scheduler as unknown as { harmonyPosition: number }).harmonyPosition;
+            const pausedTrainerBars = (scheduler as unknown as { trainerCurrentBarCount: number }).trainerCurrentBarCount;
+            const pausedEvents = events.length;
+            expect(scheduler.getIsPlaying()).toBe(false);
+            expect(scheduler.getIsPaused()).toBe(true);
+            expect(scheduler.getTempo()).toBe(60);
+            expect(pausedTrainerBars).toBe(1);
+            expect(states).toEqual(['pending', 'paused']);
+            expect(drum.silence).toHaveBeenCalled();
+
+            run(scheduler, 8);
+            expect((scheduler as unknown as { harmonyPosition: number }).harmonyPosition).toBe(pausedHarmonyPosition);
+            expect((scheduler as unknown as { trainerCurrentBarCount: number }).trainerCurrentBarCount).toBe(1);
+            expect(scheduler.getTempo()).toBe(60);
+            expect(events).toHaveLength(pausedEvents);
+
+            scheduler.resume();
+            expect(scheduler.getIsPlaying()).toBe(true);
+            expect(scheduler.getIsPaused()).toBe(false);
+            expect(states).toEqual(['pending', 'paused', 'idle']);
+            const resumedAt = ctx.currentTime;
+            run(scheduler, 2.8);
+            expect((scheduler as unknown as { trainerCurrentBarCount: number }).trainerCurrentBarCount).toBe(1);
+            run(scheduler, 5.7);
+            const resumedClicks = playsOf('click').filter(click => click.time >= resumedAt + 0.049);
+            expect(resumedClicks[0].time).toBeCloseTo(resumedAt + 0.05, 6);
+            expect(resumedClicks[4].time - resumedClicks[0].time).toBeCloseTo(4, 5);
+            expect(resumedClicks[8].time - resumedClicks[4].time).toBeCloseTo(4 * 60 / 70, 5);
+            expect(scheduler.getTempo()).toBe(70);
+            expect((scheduler as unknown as { trainerCurrentBarCount: number }).trainerCurrentBarCount).toBe(1);
+            expect((scheduler as unknown as { harmonyPosition: number }).harmonyPosition).toBeGreaterThan(pausedHarmonyPosition);
+        });
+
+        it('cancels a next-bar step already queued in lookahead and plays the first pulse on resume', () => {
+            const states: string[] = [];
+            scheduler.setPauseListener(state => states.push(state));
+            scheduler.setPattern(makePattern({ steps: [{ step: 1, instrument: 'kick', velocity: 1 }] }));
+            scheduler.setHarmonyProgression([['C4', 'E4', 'G4'], ['F4', 'A4', 'C5'], ['G4', 'B4', 'D5']]);
+            scheduler.setTempo(120);
+            scheduler.start();
+            run(scheduler, 1.975);
+
+            scheduler.pause();
+            expect(states).toEqual(['pending']);
+            expect(drum.cancelFrom).toHaveBeenCalledWith(expect.closeTo(2.05, 2));
+            expect(bass.cancelFrom).toHaveBeenCalledWith(expect.closeTo(2.05, 2));
+            expect(piano.cancelFrom).toHaveBeenCalledWith(expect.closeTo(2.05, 2), ['harmony', 'melody', 'live']);
+            run(scheduler, 0.15);
+            expect(scheduler.getIsPaused()).toBe(true);
+            expect((scheduler as unknown as { harmonyPosition: number }).harmonyPosition).toBe(2);
+
+            const resumedAt = ctx.currentTime;
+            scheduler.resume();
+            run(scheduler, 0.15);
+            const kickTimes = playsOf('kick').map(hit => hit.time).filter(time => time >= resumedAt);
+            expect(kickTimes[0]).toBeCloseTo(resumedAt + 0.05, 6);
+            expect((scheduler as unknown as { harmonyPosition: number }).harmonyPosition).toBe(3);
+            expect(states).toEqual(['pending', 'paused', 'idle']);
+        });
+
+        it('stop cancels a pending pause and resets a paused trainer session', () => {
+            const states: string[] = [];
+            scheduler.setPauseListener(state => states.push(state));
+            scheduler.setPattern(makePattern());
+            scheduler.configureTrainer({ active: true, startBpm: 120, targetBpm: 140, barsPerStep: 1, bpmIncrement: 5, mode: 'linear' });
+            scheduler.start();
+            run(scheduler, 2.2);
+            expect(scheduler.getTempo()).toBe(125);
+
+            scheduler.pause();
+            expect(scheduler.getPausePending()).toBe(true);
+            scheduler.stop();
+            expect(scheduler.getIsPlaying()).toBe(false);
+            expect(scheduler.getIsPaused()).toBe(false);
+            expect(scheduler.getPausePending()).toBe(false);
+            expect(scheduler.getTempo()).toBe(120);
+            expect((scheduler as unknown as { trainerCurrentBarCount: number }).trainerCurrentBarCount).toBe(0);
+            expect((scheduler as unknown as { harmonyPosition: number }).harmonyPosition).toBe(0);
+            expect(states).toEqual(['pending', 'idle']);
+        });
+
+        it('stop from paused state resets position and reports idle', () => {
+            const states: string[] = [];
+            scheduler.setPauseListener(state => states.push(state));
+            scheduler.setPattern(makePattern());
+            scheduler.setTempo(120);
+            scheduler.start();
+            scheduler.pause();
+            run(scheduler, 2.2);
+            expect(scheduler.getIsPaused()).toBe(true);
+
+            scheduler.stop();
+            expect(scheduler.getIsPaused()).toBe(false);
+            expect((scheduler as unknown as { currentStepIndex: number }).currentStepIndex).toBe(0);
+            expect((scheduler as unknown as { harmonyPosition: number }).harmonyPosition).toBe(0);
+            expect(states).toEqual(['pending', 'paused', 'idle']);
+        });
+    });
 });

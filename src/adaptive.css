@@ -68,9 +68,21 @@ button, [role='button'], [role='slider'], [role='switch'], [role='tab'], .MuiSli
 @media (max-width: 399.98px) {
   .compact-transport { flex-wrap: wrap; gap: 6px; padding-inline: calc(8px + var(--safe-left, 0px)) calc(8px + var(--safe-right, 0px)); }
   .compact-transport__play.MuiButton-root { min-width: 112px !important; padding-inline: 10px !important; }
+  .compact-transport__rehearsal { flex-shrink: 1 !important; }
+  .compact-transport__rehearsal-action.MuiButton-root { width: 44px; min-width: 44px; padding-inline: 0; }
+  .compact-transport__rehearsal-action .MuiButton-startIcon { margin: 0; }
+  .compact-transport__rehearsal-action .transport-action-label { display: none; }
+  .header-rehearsal-actions .header-rehearsal-action.MuiButton-root { width: 44px; min-width: 44px; padding-inline: 0; }
+  .header-rehearsal-actions .header-rehearsal-action .MuiButton-startIcon { margin: 0; }
+  .header-rehearsal-actions .transport-action-label { display: none; }
   .compact-transport__tempo { gap: 4px !important; }
   .compact-transport__tap.MuiButton-root { min-width: 56px !important; min-height: 44px; padding-inline: 6px !important; }
   .compact-transport__leds { margin-left: auto; }
+  .stage-transport { gap: 8px !important; }
+  .stage-transport__rehearsal { gap: 4px !important; }
+  .stage-transport__action.MuiButton-root { width: 48px; min-width: 48px; padding-inline: 0; }
+  .stage-transport__action .MuiButton-startIcon { margin: 0; }
+  .stage-transport__action-label { display: none; }
 }
 
 /* L2: portrait phone. Tempo and play live in a bar fixed to the bottom, within the thumb's reach. */

@@ -68,7 +68,13 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
     const store = useMemo(() => createPlaybackStore(), []);
     const schedulerRef = useRef<Scheduler | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [isPaused, setIsPaused] = useState(false);
+    const [pausePending, setPausePending] = useState(false);
     const isPlayingRef = useRef(false);
+    const isPausedRef = useRef(false);
+    const pausePendingRef = useRef(false);
+    const resumeOperationRef = useRef(0);
+    const resumePendingRef = useRef(false);
     const startingRef = useRef(false);
 
     const settingsRef = useRef<EngineSettings>({
@@ -102,11 +108,24 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         setIsPlaying(value);
     }, []);
 
+    const setPauseState = useCallback((state: 'pending' | 'paused' | 'idle') => {
+        pausePendingRef.current = state === 'pending';
+        isPausedRef.current = state === 'paused';
+        setPausePending(pausePendingRef.current);
+        setIsPaused(isPausedRef.current);
+        if (state === 'paused') setPlaying(false);
+        if (state === 'idle') setPlaying(false);
+    }, [setPlaying]);
+
     // --- AudioContext replacement (iOS: stuck resume or muted context) ---
     useEffect(() => AudioContextManager.getInstance().onContextReplaced(() => {
+        resumeOperationRef.current++;
+        resumePendingRef.current = false;
+        // The new Scheduler cannot restore an in-memory paused snapshot.
+        if (isPausedRef.current || pausePendingRef.current) setPauseState('idle');
         restartAfterRebuildRef.current = isPlayingRef.current || startingRef.current;
         setContextGeneration(generation => generation + 1);
-    }), []);
+    }), [setPauseState]);
 
     // --- Scheduler lifecycle ---
     useEffect(() => {
@@ -174,6 +193,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             }
         });
         scheduler.setOnStopped(() => {
+            setPauseState('idle');
             const pending = pendingPatternRef.current;
             pendingPatternRef.current = null;
             pendingActivationGenerationRef.current = null;
@@ -186,6 +206,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             setPlaying(false);
             store.update({ chordIndex: -1, queuedPatternId: null, melodyState: 'idle' });
         });
+        scheduler.setPauseListener?.(setPauseState);
 
         schedulerRef.current = scheduler;
 
@@ -212,11 +233,12 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             unsubscribePiano();
             setPianoStatus('idle'); // the next scheduler starts with its own sampler
             scheduler.dispose();
+            scheduler.setPauseListener?.(null);
             if (schedulerRef.current === scheduler) schedulerRef.current = null;
             isPlayingRef.current = false;
         };
         // contextGeneration: a replaced AudioContext needs a whole new graph.
-    }, [store, setPlaying, contextGeneration]);
+    }, [store, setPlaying, setPauseState, contextGeneration]);
 
     // --- Pattern & tempo sync ---
     useEffect(() => {
@@ -240,6 +262,8 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
 
     const start = useCallback(async () => {
         if (isPlayingRef.current || startingRef.current) return;
+        resumeOperationRef.current++;
+        resumePendingRef.current = false;
         startingRef.current = true;
         stopRequestedRef.current = false;
         try {
@@ -259,6 +283,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             if (stopRequestedRef.current || isPlayingRef.current || restartAfterRebuildRef.current || !schedulerRef.current || schedulerRef.current !== scheduler) return;
             scheduler.resetPracticeStats();
             scheduler.start();
+            setPauseState('idle');
             store.update({ step: 0, totalBars: 0, trainerBar: 0, formState: null });
             setPlaying(true);
         } catch (error) {
@@ -267,13 +292,16 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         } finally {
             startingRef.current = false;
         }
-    }, [store, setPlaying]);
+    }, [store, setPlaying, setPauseState]);
 
     const stop = useCallback(() => {
+        resumeOperationRef.current++;
+        resumePendingRef.current = false;
         if (startingRef.current) stopRequestedRef.current = true;
         const scheduler = schedulerRef.current;
-        if (!scheduler || !isPlayingRef.current) return;
+        if (!scheduler || (!isPlayingRef.current && !isPausedRef.current && !pausePendingRef.current)) return;
         scheduler.stop();
+        setPauseState('idle');
         setPlaying(false);
         store.update({ chordIndex: -1, queuedPatternId: null, melodyState: 'idle' });
 
@@ -287,7 +315,35 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
                 callbacksRef.current.onBpmChange(pending.recommendedTempo);
             }
         }
-    }, [store, setPlaying]);
+    }, [store, setPlaying, setPauseState]);
+
+    const pause = useCallback(() => {
+        if (!isPlayingRef.current || isPausedRef.current || pausePendingRef.current) return;
+        resumeOperationRef.current++;
+        resumePendingRef.current = false;
+        const scheduler = schedulerRef.current;
+        if (!scheduler?.pause) return;
+        scheduler.pause();
+    }, []);
+
+    const resume = useCallback(async () => {
+        if (!isPausedRef.current || resumePendingRef.current) return;
+        const scheduler = schedulerRef.current;
+        if (!scheduler?.resume) return;
+        const operation = ++resumeOperationRef.current;
+        resumePendingRef.current = true;
+        try {
+            await AudioContextManager.getInstance().resume();
+            if (operation !== resumeOperationRef.current || schedulerRef.current !== scheduler || !isPausedRef.current) return;
+            scheduler.resume();
+            setPauseState('idle');
+            setPlaying(true);
+        } catch (error) {
+            console.error('Could not resume audio playback', error);
+        } finally {
+            if (operation === resumeOperationRef.current) resumePendingRef.current = false;
+        }
+    }, [setPauseState, setPlaying]);
 
     const finishCycle = useCallback(() => {
         if (isPlayingRef.current) schedulerRef.current?.finishCycle();
@@ -459,6 +515,10 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
     return {
         store,
         isPlaying,
+        isPaused,
+        pausePending,
+        pause,
+        resume,
         start,
         stop, finishCycle,
         toggle,

@@ -15,6 +15,7 @@ import {
 } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import StopIcon from '@mui/icons-material/Stop';
+import PauseIcon from '@mui/icons-material/Pause';
 import SpeedIcon from '@mui/icons-material/Speed';
 import LibraryMusicIcon from '@mui/icons-material/LibraryMusic';
 import type { RhythmPattern } from '../rhythms/RhythmPatterns';
@@ -28,10 +29,16 @@ import { usePianoGlobalMode } from '../shortcuts/dispatcher';
 
 export interface HeaderToolbarProps {
   isPlaying: boolean;
+  isPaused?: boolean;
+  pausePending?: boolean;
+  rehearsalActive?: boolean;
   bpm: number;
   timeSignature: TimeSignature;
   onBpmChange: (newBpm: number) => void;
   onTogglePlay: () => void;
+  onPause?: () => void;
+  onResume?: () => void;
+  onStop?: () => void;
   onTapTempo: () => void;
   onOpenLibrary: () => void;
   selectedPatternId: string;
@@ -97,10 +104,16 @@ const BpmInput: React.FC<{ bpm: number; disabled?: boolean; onCommit: (bpm: numb
 
 export const HeaderToolbar: React.FC<HeaderToolbarProps> = ({
   isPlaying,
+  isPaused = false,
+  pausePending = false,
+  rehearsalActive = false,
   bpm,
   timeSignature,
   onBpmChange,
   onTogglePlay,
+  onPause,
+  onResume,
+  onStop,
   onTapTempo,
   onOpenLibrary,
   selectedPatternId,
@@ -372,7 +385,12 @@ export const HeaderToolbar: React.FC<HeaderToolbarProps> = ({
       </Stack>
 
       {/* Main Play / Stop Button */}
-      <Button
+      {rehearsalActive ? <Stack className="header-rehearsal-actions" direction="row" spacing={0.75} sx={{ gridArea: 'play', alignItems: 'center', justifyContent: 'flex-end', minWidth: 0 }}>
+        {isPaused ? <Button className="header-rehearsal-action" variant="contained" onClick={onResume} disabled={pausePending} aria-label="Reanudar ensayo" data-testid="resume-button" startIcon={<PlayArrowIcon />} sx={{ height: 52, minWidth: 0, px: { xs: 1, sm: 2 }, fontWeight: 900, whiteSpace: 'nowrap' }}><span className="transport-action-label">REANUDAR</span></Button>
+          : isPlaying ? <Button className="header-rehearsal-action" variant="contained" onClick={onPause} disabled={pausePending} aria-label={pausePending ? 'Pausa al final del compás' : 'Pausar ensayo'} data-testid="pause-button" startIcon={<PauseIcon />} sx={{ height: 52, minWidth: 0, px: { xs: 1, sm: 2 }, fontWeight: 900, whiteSpace: 'nowrap', bgcolor: 'var(--skin-accent-strong)' }}><span className="transport-action-label">{pausePending ? 'PAUSANDO' : 'PAUSAR'}</span></Button>
+            : <Button className="header-rehearsal-action" variant="contained" onClick={onTogglePlay} aria-label="Iniciar ensayo" data-testid="play-toggle" startIcon={<PlayArrowIcon />} sx={{ height: 52, minWidth: 0, px: { xs: 1, sm: 2 }, fontWeight: 900, whiteSpace: 'nowrap' }}><span className="transport-action-label">INICIAR</span></Button>}
+        <Button variant="outlined" onClick={onStop} disabled={!isPlaying && !isPaused && !pausePending} aria-label="Detener ensayo" data-testid="stop-button" sx={{ height: 52, minWidth: 48, px: 1, color: '#ff7777', borderColor: 'rgba(255,100,100,.5)' }}><StopIcon /></Button>
+      </Stack> : <Button
         variant="contained"
         onClick={onTogglePlay}
         aria-pressed={isPlaying}
@@ -407,7 +425,7 @@ export const HeaderToolbar: React.FC<HeaderToolbarProps> = ({
         }}
       >
         {isPlaying ? 'DETENER' : 'INICIAR'}
-      </Button>
+      </Button>}
       </Box>
     </Paper>
   );
