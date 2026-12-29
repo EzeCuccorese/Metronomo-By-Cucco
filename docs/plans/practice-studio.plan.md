@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8 en curso (8.1–8.2, 8.3a PR #111, 8.3b PR #112 y 8.3c en rama en validación; 8.4+ pendientes) · 29 de diciembre de 2026**
+**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8: 8.1–8.8 integradas (PR #110–#118) · Fase 9: 9.1 A–B y 9.2 A integradas (PR #119–#121); 9.2 B en desarrollo (PR #122), CI pendiente; 9.3 en desarrollo, sin PR · 29 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -192,11 +192,11 @@ Siguen pendientes la revisión profesional del Pad, la evaluación de uso con m�
 
 **Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
 
-## Fase 8 — Laboratorio de armonía · 8.1–8.6 integradas (#110–#116); 8.7–8.8 en validación (#117–#118)
+## Fase 8 — Laboratorio de armonía · 8.1–8.8 integradas (#110–#118)
 
 Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tensiones, sustituciones, intercambio modal y dominantes secundarios. Agregar ciclos de quintas y terceras, ejercicios aleatorios con restricciones, diapasón junto al piano y opción de ocultar el acorde siguiente.
 
-**Entregas integradas en `main`.** Se verificó el estado de cada PR en GitHub: #110–#116 figuran como `MERGED` contra `main`.
+**Entregas integradas en `main`.** El historial de `main` incluye los merges de #110–#118. #117 oculta el próximo acorde durante la práctica y #118 integra armonía, piano y diapasón por compás.
 
 1. **8.1–8.2 · Modelo, inversiones y conducción (PR #110).** `voicing` representa función, cifrado, intervalos, bajo e inversión. Se puede elegir inversión y activar conducción opcional (`leading`): desactivada respeta las notas exactas y su orden; activada mantiene el bajo seleccionado y conduce las voces superiores por notas comunes y registro. Los pasos sin `voicing` conservan el comportamiento previo. En `band_zamba` y `band_bossa` el bajo alternado usa la quinta real de `voicing.root` (o la raíz si no hay quinta justa); en 7/8 usa el patrón neutral por pulso.
 2. **8.3a · Tensiones diatónicas (9, 11, 13; PR #111).** `voicing.extensions` es opcional, ascendente y sin repetidos; requiere séptimas y se omite si queda vacío. El cifrado expresa el intervalo real (`b9`, `#11`, `b13`, etc.) sin implicar extensiones omitidas.
@@ -210,28 +210,27 @@ Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tension
 6. **8.5 · Ejercicios aleatorios restringidos (PR #115).** El usuario puede configurar semilla, longitud, grados admitidos y evitar repetidos; la vista previa muestra la secuencia antes de agregarla.
 7. **8.6 · Diapasón junto al piano (PR #116).** El diapasón de guitarra en afinación estándar se abre desde `Piano`; comparte las notas del acorde y la raíz resaltada y permite tocar posiciones cuerda/traste.
 
-**En validación.** PR #117 (8.7, ocultar el próximo acorde durante la práctica) y #118 (8.8, integración de armonía, piano y diapasón por compás) siguen abiertos. No se consideran entregas integradas ni se da por aprobada CI.
-
 **Evidencia offline de 8.8 · 29 de diciembre de 2026.** Una sonda temporal en Chromium headless a través del servidor de desarrollo 4394 usó exclusivamente `OfflineAudioContext` de 48 kHz, en memoria; bloqueó el constructor `AudioContext` antes de cargar y observó cero intentos de crearlo. Con los acordes del test de integración —Imaj7 en primera inversión (`E4 G4 B4 C5`) y V7 en segunda (`D5 F5 G5 B5`)—, duración de un compás por acorde (`durationUnits: 2`, sin `pulses`) y dos vueltas, Scheduler agendó en orden Imaj7–V7–Imaj7–V7 en Pad y `band_bossa`. Los tiempos esperados/agendados fueron 0,05/2,05/4,05/6,05 s en 4/4; 0,05/1,55/3,05/4,55 s en 6/8; y 0,05/1,80/3,55/5,30 s en 7/8 con 2+2+3 y 3+2+2. `band_bossa` tocó E2 (MIDI 40), D2 (MIDI 38), E2 y D2 en las cuatro entradas; Pad no usa una voz `BassVoice` separada y conservó E4/D5 como notas más graves de esos voicings. Los máximos PCM medidos dentro de ventanas de 120 ms quedaron entre 0,5 y 13,4 ms después de cada marca esperada; los ocho renders fueron finitos. Esto acredita agendado y render digital, no una escucha humana, salida física, latencia acústica ni validación en dispositivos.
 
 **Salida.** Transportar una progresión a doce tonalidades conservando función, bajo e intervalos. Comparar las notas de piano, diapasón y reproducción en métricas simples, compuestas e irregulares.
 
-## Fase 9 — Repertorio y ensayo · 9.1 A en desarrollo; 9.1 B pendiente
+## Fase 9 — Repertorio y ensayo · 9.1 A–B y 9.2 A integradas (#119–#121); 9.2 B en desarrollo (#122); 9.3 en desarrollo, sin PR
 
 **Alcance completo.** Editar compases y secciones en una línea temporal común; conservar repeticiones y agregar primera/segunda casilla, introducción y coda; seleccionar loops inclusivos por rango de compases; programar aumento de BPM; ordenar la lista de temas; importar MIDI y MusicXML del usuario con avisos de compatibilidad; guardar PDFs locales en IndexedDB; y avanzar/retroceder con teclado o pedal MIDI, con una validación física aparte de pedales Bluetooth. La salida de fase seguirá siendo recorrer un tema con casillas y coda, ensayar un rango con aumento de tempo y pasar al siguiente tema desde el atril sin perder lugar ni partitura.
 
 **Ya disponible, no duplicar en estas entregas.** Hay una lista de temas persistida y selección/carga, tempo por tema y ajuste manual, transposición, recorrido de tema o sección, y repeticiones simples de 1–8 vueltas por sección. La importación existente es respaldo JSON. El loop de melodía del piano es independiente del rango de compases del tema. Ninguno de estos puntos cubre por sí solo el recorrido estructural completo, un loop A–B de compases, orden manual de lista, una rampa de tempo, MIDI/MusicXML o PDF por tema.
 
-**Entregas pequeñas.** El inventario que guía estos cortes está en `/tmp/cc9-inventario.md`; conserva todo el alcance de fase.
+**Entregas integradas en `main`.** El historial de `main` incluye #119 (loop A–B inclusivo por rango de compases), #120 (orden manual de la lista de temas) y #121 (rampas de tempo por tema, 9.2 A). El inventario que guía estos cortes está en `/tmp/cc9-inventario.md`; conserva todo el alcance de fase.
 
-1. **9.1 A · Loop A–B por rango (en desarrollo).** Seleccionar compases inicial y final inclusivos sobre el tema cargado; al terminar el final, volver al inicio sin interferir con las repeticiones simples existentes. Cubrir un compás, un rango normal, límites inválidos, retorno, cambio y limpieza; comprobar los controles accesibles.
-2. **9.1 B · Ordenar la lista de temas (pendiente).** Agregar mover arriba/abajo con teclado y nombres accesibles, persistir el orden en `songs.v1`, manejar los extremos y resolver el tema seleccionado por ID estable al recargar.
-3. **9.2 · Rampa de tempo (pendiente).** Definir inicio/fin y recorrido determinista por compases o vueltas; probar límites, pausa/reanudación sin deriva, cambio de tema y convivencia con ajustes manuales.
-4. **9.3 · Recorrido estructural (pendiente).** Modelar secciones, repeticiones, primera/segunda casilla, introducción y coda y resolverlas a una línea reproducible con mapa al compás fuente. Probar casillas, coda, vuelta y persistencia del cursor al avanzar de tema.
-5. **9.4 · Importación MIDI (pendiente).** Convertir lo admitido en borrador y listar explícitamente eventos omitidos o aproximados; no reemplazar el tema antes de confirmar. Probar archivos válido, corrupto e incompatible.
-6. **9.5 · Importación MusicXML (pendiente).** Importar compases, acordes y estructura en un borrador; documentar límites de partes/articulación y avisos, con fixtures válidos e inválidos.
-7. **9.6 · PDF local (pendiente).** Guardar y reemplazar adjuntos vinculados al tema en IndexedDB; definir borrado, cuota, errores y respaldo; probar persistencia y eliminación del tema.
-8. **9.7 · Pedal para avanzar y retroceder (pendiente).** Definir asignación configurable sin competir con CC64 sustain; probar mensajes simulados, rebote, desconexión y reproducción. Validar pedales Bluetooth compatibles en una prueba física posterior.
+1. **9.1 A · Loop A–B por rango (integrada, PR #119).** Seleccionar compases inicial y final inclusivos sobre el tema cargado; al terminar el final, volver al inicio sin interferir con las repeticiones simples existentes.
+2. **9.1 B · Ordenar la lista de temas (integrada, PR #120).** Mover temas en la lista y conservar el orden y la selección al recargar.
+3. **9.2 A · Rampa de tempo (integrada, PR #121).** Guardar rampas de tempo por tema.
+4. **9.2 B · Pausa al final del compás (en desarrollo, PR #122).** Se solicitó pausar 18 ms antes de la frontera del compás; la medición offline verificó que no se filtró un clic. Se informaron 1135 pruebas unitarias; CI sigue pendiente.
+5. **9.3 · Recorrido estructural (en desarrollo; sin PR).** Modelar secciones, repeticiones, primera/segunda casilla, introducción y coda y resolverlas a una línea reproducible con mapa al compás fuente. Ya cuenta con editor y compilador, con pruebas locales; el diseño contempla roles opcionales en el cifrado y un editor desplegable. Probar casillas, coda, vuelta y persistencia del cursor al avanzar de tema.
+6. **9.4 · Importación MIDI (pendiente).** Convertir lo admitido en borrador y listar explícitamente eventos omitidos o aproximados; no reemplazar el tema antes de confirmar. Probar archivos válido, corrupto e incompatible.
+7. **9.5 · Importación MusicXML (pendiente).** Importar compases, acordes y estructura en un borrador; documentar límites de partes/articulación y avisos, con fixtures válidos e inválidos.
+8. **9.6 · PDF local (pendiente).** Guardar y reemplazar adjuntos vinculados al tema en IndexedDB; definir borrado, cuota, errores y respaldo; probar persistencia y eliminación del tema.
+9. **9.7 · Pedal para avanzar y retroceder (pendiente).** Definir asignación configurable sin competir con CC64 sustain; probar mensajes simulados, rebote, desconexión y reproducción. Validar pedales Bluetooth compatibles en una prueba física posterior.
 
 ## Fase 10 — Seguimiento del estudio
 

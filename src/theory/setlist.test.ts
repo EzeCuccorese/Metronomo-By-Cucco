@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { arrange, isBarRange, isSong, isTempoRamp } from './setlist';
+import { arrange, compileChart, isBarRange, isSong, isTempoRamp, parseChart } from './setlist';
 import { chordSymbol } from './harmony';
 import { buildPianoSegment } from '../audio/piano/pianoAccompaniment';
 
@@ -48,6 +48,53 @@ describe('stand charts', () => {
     });
     it('rejects combining a section loop with an explicit bar range', () => {
         expect(() => arrange(chart, 0, 0, { start: 1, end: 1 })).toThrow(/Todo/);
+    });
+    it('compiles intro, two bodies with first and second endings, and coda with aligned source visits', () => {
+        const text = 'I | Am | 1 | intro\nA | C G | 2\nB | F | 1 | primera\nC | Dm | 1 | segunda\nD | E7\nO | Am | 1 | coda';
+        const result = arrange(text);
+        expect(result.sequence.map(step => chordSymbol(step.notes))).toEqual(['Am', 'C', 'G', 'F', 'C', 'G', 'Dm', 'E7', 'Am']);
+        expect(result.visits).toEqual([
+            { partIndex: 0, sourceBar: 1, pass: 1 },
+            { partIndex: 1, sourceBar: 2, pass: 1 }, { partIndex: 1, sourceBar: 3, pass: 1 },
+            { partIndex: 2, sourceBar: 4, pass: 1 },
+            { partIndex: 1, sourceBar: 2, pass: 2 }, { partIndex: 1, sourceBar: 3, pass: 2 },
+            { partIndex: 3, sourceBar: 5, pass: 2 }, { partIndex: 4, sourceBar: 6, pass: 1 },
+            { partIndex: 5, sourceBar: 7, pass: 1 },
+        ]);
+        expect(result.visits).toHaveLength(result.sequence.length);
+        expect(arrange(text, 1).sequence[0].notes[0]).toBe('Bb4');
+        expect(arrange(text, 0, -1, { start: 3, end: 6 }).visits).toEqual(result.visits.slice(2, 6));
+        expect(arrange(text, 0, 1).sequence.map(step => chordSymbol(step.notes))).toEqual(['C', 'G', 'C', 'G']);
+        expect(arrange(text, 0, 999).sequence.map(step => chordSymbol(step.notes))).toEqual(result.sequence.map(step => chordSymbol(step.notes)));
+    });
+    it('parses roles and rejects role placement, pairing, and repeat violations', () => {
+        expect(parseChart('A | Am | 1 | intro')[0].role).toBe('intro');
+        for (const invalid of [
+            'A | Am | 1 | bridge',
+            'A | Am | 2 | intro',
+            'A | Am\nB | C | 1 | intro',
+            'A | Am | 1 | coda\nB | C',
+            'A | Am | 2\nB | C | 1 | primera',
+            'A | Am | 2\nB | C | 1 | primera\nC | D',
+            'A | Am | 2\nB | C | 1 | segunda',
+        ]) expect(() => arrange(invalid)).toThrow();
+    });
+    it('keeps isolated section loops and enforces the compiled 512-bar ceiling', () => {
+        const twoPassPart = 'A | Am | 2';
+        expect(arrange(twoPassPart, 0, 0).visits).toEqual([
+            { partIndex: 0, sourceBar: 1, pass: 1 },
+            { partIndex: 0, sourceBar: 1, pass: 2 },
+        ]);
+        expect(arrange('A | Am | 2\nB | C | 1 | primera\nC | D | 1 | segunda', 0, 1).sequence)
+            .toHaveLength(1);
+        expect(() => arrange('A | ' + 'Am '.repeat(257) + '| 2')).toThrow(/512/);
+        expect(compileChart(parseChart('A | Am | 2')).visits.map(visit => visit.pass)).toEqual([1, 2]);
+    });
+    it('compiles multiple first and second ending groups independently', () => {
+        const text = 'A | C | 2\nB | Dm | 1 | primera\nC | Em | 1 | segunda\nD | F | 2\nE | G | 1 | primera\nF | Am | 1 | segunda';
+        const result = arrange(text);
+        expect(result.sequence.map(step => chordSymbol(step.notes))).toEqual(['C', 'Dm', 'C', 'Em', 'F', 'G', 'F', 'Am']);
+        expect(result.visits.filter(visit => visit.partIndex === 2 || visit.partIndex === 5).map(visit => visit.pass)).toEqual([2, 2]);
     });
     it.each(['A | Am | 0', 'A | ???', 'A | D | 9', 'B | ', 'A | C | 3 | 2', 'A | ' + 'C '.repeat(513)])('rejects invalid charts', text => {
         expect(() => arrange(text)).toThrow();

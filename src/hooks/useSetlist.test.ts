@@ -2,14 +2,22 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSetlist } from './useSetlist';
 import { STORAGE_PREFIX } from '../state/storage';
-import type { Song } from '../theory/setlist';
+import type { Song, arrange } from '../theory/setlist';
 
 const song: Song = { id: 'one', title: 'Tema uno', chart: 'A | Am Dm | 2\nB | C G | 1', rhythm: 'zamba', bpm: 88, shift: 0 };
 const second: Song = { ...song, id: 'two', title: 'Tema dos', bpm: 104 };
+const arrangedSong: Song = {
+    id: 'arranged',
+    title: 'Tema arreglado',
+    chart: 'Intro | C | 1 | intro\nA | Dm | 2\nFinal1 | G | 1 | primera\nFinal2 | Am | 1 | segunda\nCoda | C | 1 | coda',
+    rhythm: 'zamba',
+    bpm: 88,
+    shift: 0,
+};
 
 function setup(playing = false, activeMarker?: string) {
     const transport = { isPlaying: playing, stop: vi.fn(() => { transport.isPlaying = false; }), start: vi.fn(async () => {}) };
-    const harmony = { settings: { style: 'band_zamba', sequence: (activeMarker ? [{ id: activeMarker }] : []) as { id?: string }[], rootKey: 'C' }, restore: vi.fn((next: typeof harmony.settings) => { harmony.settings = next; }) };
+    const harmony = { settings: { style: 'band_zamba', sequence: (activeMarker ? [{ id: activeMarker }] : []) as (ReturnType<typeof arrange>['sequence'][number] & { id?: string })[], rootKey: 'C' }, restore: vi.fn((next: typeof harmony.settings) => { harmony.settings = next; }) };
     const library = { active: null, bpm: 92, finish: vi.fn(), harmony };
     const prepare = vi.fn();
     const hook = renderHook(() => useSetlist(library as never, transport as never, prepare));
@@ -192,5 +200,45 @@ describe('useSetlist bar range', () => {
 
         expect(result.current.songs.map(item => item.id)).toEqual(['two', 'one']);
         expect(result.current.active?.id).toBe('two');
+    });
+
+    it('saves and restores the arranged song by ID, keeps its range through transposition, and clears it for another song', () => {
+        const first = setup();
+        act(() => first.result.current.save(arrangedSong));
+        act(() => first.result.current.setSongs(current => [...current, second]));
+        act(() => first.result.current.load(arrangedSong));
+
+        expect(first.result.current.songs.map(item => item.id)).toEqual(['arranged', 'two']);
+        expect(first.library.harmony.settings.sequence.map(step => step.degree)).toEqual([
+            'Intro', 'A', 'Final1', 'A', 'Final2', 'Coda',
+        ]);
+
+        act(() => first.result.current.load(arrangedSong, -1, { start: 3, end: 5 }));
+        act(() => first.result.current.save({ ...arrangedSong, shift: 1 }));
+
+        expect(first.result.current.range).toEqual({ start: 3, end: 5 });
+        expect(first.prepare).toHaveBeenLastCalledWith({ ...arrangedSong, shift: 1, bpm: 92 });
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)!)).toMatchObject({
+            id: 'arranged', loop: -1, range: { start: 3, end: 5 },
+        });
+
+        first.unmount();
+        const restored = setup(false, 'arranged-2');
+        expect(restored.result.current.active?.id).toBe('arranged');
+        expect(restored.result.current.range).toEqual({ start: 3, end: 5 });
+        act(() => restored.result.current.load(
+            restored.result.current.active!, restored.result.current.loop, restored.result.current.range,
+        ));
+
+        expect(restored.library.harmony.settings.sequence.map(step => step.degree)).toEqual(['Final1', 'A', 'Final2']);
+        act(() => restored.result.current.load(restored.result.current.active!));
+        expect(restored.library.harmony.settings.sequence.map(step => step.degree)).toEqual([
+            'Intro', 'A', 'Final1', 'A', 'Final2', 'Coda',
+        ]);
+        act(() => restored.result.current.load(restored.result.current.active!, -1, { start: 3, end: 5 }));
+        act(() => restored.result.current.load(second));
+        expect(restored.result.current.active?.id).toBe('two');
+        expect(restored.result.current.range).toBeUndefined();
+        expect(restored.result.current.loop).toBe(-1);
     });
 });
