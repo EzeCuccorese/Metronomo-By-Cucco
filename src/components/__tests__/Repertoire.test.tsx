@@ -256,10 +256,14 @@ describe('Repertoire song form', () => {
     it('shows a readable, recoverable preview error for incomplete chart text', () => {
         openEditor('A | C | 9');
         fireEvent.click(screen.getByRole('button', { name: 'Forma del tema (opcional)' }));
+        expect(screen.getByRole('region', { name: 'Vista previa del recorrido' })).toBeInTheDocument();
         expect(screen.getByRole('alert')).toHaveTextContent('Usá sección | acordes | vueltas');
         expect(screen.getByRole('alert')).toHaveTextContent('Corregí el cifrado o las vueltas');
+        expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live');
         fireEvent.change(screen.getByLabelText('Cifrado'), { target: { value: 'A | C | 1' } });
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-        expect(screen.getByLabelText('Vista previa del recorrido')).toHaveTextContent('A · pasada 1');
+        const preview = screen.getByRole('region', { name: 'Vista previa del recorrido' });
+        expect(preview).toHaveTextContent('A · pasada 1');
+        expect(preview.querySelector('[aria-live="polite"]')).toHaveTextContent('A · pasada 1');
     });
 });
