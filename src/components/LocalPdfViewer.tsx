@@ -15,7 +15,17 @@ export function LocalPdfViewer({ blob }: { blob: Blob }) {
   const visiblePage = pageCount ? Math.min(pageNumber, pageCount) : 1;
 
   return <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, height: '100%', minHeight: 0 }}>
-    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
+    <Box sx={{
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      gap: 0.5,
+      '@media (min-width: 700px) and (max-height: 500px)': {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+      },
+    }}>
       <ButtonGroup size="small" aria-label="Controles de página del PDF">
         <Button sx={{ minHeight: 44 }} disabled={loading || visiblePage <= 1} onClick={() => setPageNumber(value => Math.max(1, Math.min(value, pageCount) - 1))}>Anterior</Button>
         <Button sx={{ minHeight: 44 }} disabled aria-live="polite">{pageCount ? `${visiblePage} / ${pageCount}` : '— / —'}</Button>
