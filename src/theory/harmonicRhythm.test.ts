@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { attackLength, harmonyGrid, isHarmonySequence, pulseCount } from './harmonicRhythm';
+import {
+    attackLength,
+    harmonyGrid,
+    isChordVoicing,
+    isHarmonySequence,
+    isHarmonyStep,
+    pulseCount,
+    type ChordVoicing,
+} from './harmonicRhythm';
 
 const bar = { degree: 'I', notes: ['C4'], durationUnits: 2 };
 const one = { ...bar, pulses: 1 };
@@ -96,5 +104,43 @@ describe('harmonic rhythm', () => {
         expect(isHarmonySequence([one, bar])).toBe(true);
         expect(isHarmonySequence([{ ...one, pulses: 0.5 }])).toBe(false);
         expect(isHarmonySequence([{ ...bar, durationUnits: 1e12 }])).toBe(false);
+    });
+
+    it('validates optional voicing metadata while preserving legacy steps and durations', () => {
+        const voicing: ChordVoicing = {
+            root: 'D',
+            inversion: 1,
+            degreeIndex: 1,
+            sevenths: true,
+            rootKey: 'C',
+            mode: 'major',
+            octave: 4,
+            leading: false,
+        };
+        const voiced = { degree: 'ii7', notes: ['F4', 'A4', 'C5', 'D5'], durationUnits: 2, pulses: 3, voicing };
+
+        expect(isChordVoicing(voicing)).toBe(true);
+        expect(isHarmonyStep(voiced)).toBe(true);
+        expect(isHarmonySequence([bar, voiced])).toBe(true);
+        expect(pulseCount(voiced, 4)).toBe(3);
+        expect(harmonyGrid([voiced], [4, 4]).indices).toEqual([0, 0, 0]);
+
+        expect(isHarmonyStep({ ...voiced, voicing: null })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, root: 'H' } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, rootKey: 'C4' } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, mode: 'invalid' } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, degreeIndex: 7 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, degreeIndex: 1.5 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, octave: 9 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, inversion: -1 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, sevenths: false, inversion: 3 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, sevenths: true, inversion: 4 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, leading: 'yes' } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, leading: undefined } })).toBe(false);
+        // Reject voicing whose root contradicts key, mode, and degreeIndex.
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, root: 'C' } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, degreeIndex: 0 } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, rootKey: 'G' } })).toBe(false);
+        expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, mode: 'locrian' } })).toBe(false);
     });
 });

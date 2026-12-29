@@ -157,6 +157,32 @@ describe('StageMode', () => {
         expect(screen.queryByTestId('stage-chord')).toBeNull();
     });
 
+    it('shows slash chord symbol with bass for voiced chords in inversion', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            {
+                degree: 'I',
+                durationUnits: 2,
+                notes: ['E4', 'G4', 'C5'],
+                voicing: {
+                    root: 'C',
+                    inversion: 1,
+                    degreeIndex: 0,
+                    sevenths: false,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+            { degree: 'V', durationUnits: 2, notes: ['G3', 'B3', 'D4'] },
+        ]));
+        const { store, rerenderWith } = setup({ isPlaying: true });
+        act(() => store.update({ chordIndex: 0 }));
+        rerenderWith({ isPlaying: true });
+        expect(screen.getByTestId('stage-chord')).toHaveTextContent('I · C/E');
+        expect(screen.getByTestId('stage-chord')).toHaveTextContent('Sigue V · Sol');
+    });
+
     describe('fullscreen', () => {
         it('hides the button where element fullscreen is not available', () => {
             stubFullscreen(false);

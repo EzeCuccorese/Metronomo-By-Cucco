@@ -16,6 +16,9 @@ import { chordPitchClasses, noteToMidi, pitchClass, scalePitchClasses, spanishNo
 import { COMPUTER_LAYOUTS } from '../audio/piano/notes';
 import type { PianoLayout, ScaleMode } from '../audio/piano/notes';
 import { chordSymbol } from '../theory/harmony';
+import { symbolForStep } from '../theory/chordVoicing';
+import { harmonyGrid, isHarmonySequence, type HarmonyStep } from '../theory/harmonicRhythm';
+import type { TimeSignature } from '../rhythms/meter';
 import type { PianoStatus } from '../audio/piano/PianoSampler';
 import PianoKeyboard from './piano/PianoKeyboard';
 import MelodyControls from './piano/MelodyControls';
@@ -30,6 +33,8 @@ interface PianoPanelProps {
     engine: PianoEngine;
     isPlaying: boolean;
     session: ReturnType<typeof usePianoSession>;
+    meter?: TimeSignature;
+    grouping?: readonly number[];
 }
 
 const STATUS_LABEL: Record<PianoStatus, string> = {
@@ -45,7 +50,7 @@ const STATUS_LABEL: Record<PianoStatus, string> = {
  *
  * (ES) Piano tocable con resaltado del acorde, guía de escala y grabación de melodías en loop.
  */
-export default function PianoPanel({ engine, isPlaying, session }: PianoPanelProps) {
+export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4], grouping }: PianoPanelProps) {
     const { pianoNoteOn, pianoNoteOff, setPianoSustain, releaseAllPianoKeys, preloadPiano, recordMelody, cancelMelodyRecording } = engine;
     const { settings, setSettings, melody, canUndo, replaceMelody, undo } = session;
     const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set());
@@ -136,13 +141,28 @@ export default function PianoPanel({ engine, isPlaying, session }: PianoPanelPro
     }, [engine.pianoStatus, preloadPiano]);
 
     // --- Sounding chord and scale ---
+    const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
     const chordIndex = usePlayback(s => s.chordIndex);
     const recordState = usePlayback(s => s.melodyState);
     const recordingBar = usePlayback(s => s.recordingBar);
     const chord = isPlaying && chordIndex >= 0 ? engine.harmonyProgression[chordIndex] : undefined;
     const chordKey = chord?.join(',') ?? '';
+    const grid = useMemo(
+        () => (sequence.length > 0 ? harmonyGrid(sequence, meter, grouping) : null),
+        [sequence, meter, grouping],
+    );
+    const activeStep = useMemo(() => {
+        if (!chord || !grid || chordIndex < 0) return undefined;
+        const stepIndex = grid.indices[chordIndex];
+        const candidate = stepIndex === undefined ? undefined : sequence[stepIndex];
+        if (!candidate) return undefined;
+        const matches = candidate.notes.length === chord.length && candidate.notes.every((n, i) => n === chord[i]);
+        return matches ? candidate : undefined;
+    }, [chord, grid, chordIndex, sequence]);
+    const chordLabel = chord ? (activeStep ? symbolForStep(activeStep) : chordSymbol(chord)) : '';
     const chordPcs = useMemo(() => chordPitchClasses(chordKey ? chordKey.split(',') : []), [chordKey]);
-    const rootMidi = chord?.[0] ? noteToMidi(chord[0]) : null;
+    const voicingRootMidi = activeStep?.voicing ? noteToMidi(`${activeStep.voicing.root}4`) : null;
+    const rootMidi = voicingRootMidi ?? (chord?.[0] ? noteToMidi(chord[0]) : null);
     const chordRootPc = rootMidi !== null ? pitchClass(rootMidi) : null;
     const scalePcs = useMemo(() => {
         if (settings.scale === 'none') return null;
@@ -174,7 +194,7 @@ export default function PianoPanel({ engine, isPlaying, session }: PianoPanelPro
                 />}
                 {chord && (
                     <Typography variant="caption" sx={{ color: 'var(--skin-accent)' }} data-testid="piano-chord">
-                        Acorde: {chordSymbol(chord)} ({chord.map(n => { const m = noteToMidi(n); return m === null ? n : spanishNoteName(m); }).join(' · ')})
+                        Acorde: {chordLabel} ({chord.map(n => { const m = noteToMidi(n); return m === null ? n : spanishNoteName(m); }).join(' · ')})
                     </Typography>
                 )}
             </Stack>

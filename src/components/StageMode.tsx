@@ -1,4 +1,4 @@
-import { chordSymbol } from '../theory/harmony';
+import { symbolForStep } from '../theory/chordVoicing';
 import React from 'react';
 import { Box, Button, Dialog, IconButton, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
@@ -20,6 +20,7 @@ import { getRhythmGroupIndexAtStep } from './rhythmGroupIndex';
 
 function label(step?: HarmonyStep) {
   if (!step) return null;
+  if (step.voicing) return `${step.degree} · ${symbolForStep(step)}`;
   const root = step.notes[0] ? noteToMidi(step.notes[0]) : null;
   return root === null ? step.degree : `${step.degree} · ${spanishNoteName(root)}`;
 }
@@ -61,7 +62,7 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
   const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
   const chordIndex = usePlayback(s => s.chordIndex);
   const active = harmonyGrid(sequence, pattern.timeSignature, pattern.grouping).indices[chordIndex];
-  const describe = (step?: HarmonyStep) => controls && step ? step.degree + ' · ' + chordSymbol(step.notes) : label(step);
+  const describe = (step?: HarmonyStep) => controls && step ? `${step.degree} · ${symbolForStep(step)}` : label(step);
   const chordLabel = controls ? describe(sequence[active ?? 0]) : isPlaying && label(sequence[active]);
   const upcoming = sequence.length > 1 ? describe(sequence[((active ?? 0) + 1) % sequence.length]) : null;
 

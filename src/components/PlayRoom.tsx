@@ -6,7 +6,7 @@ import { usePlayback } from '../state/PlaybackContext';
 import type { WorkspaceTabId } from '../state/workspaceTabs';
 import type { MixerApi } from '../hooks/useMixer';
 import { harmonyGrid } from '../theory/harmonicRhythm';
-import { chordSymbol } from '../theory/harmony';
+import { symbolForStep } from '../theory/chordVoicing';
 import type { ExerciseLibrary } from '../hooks/useExercises';
 import { getRhythmGroupIndexAtStep } from './rhythmGroupIndex';
 import './room.css';
@@ -50,7 +50,7 @@ function Chart({ pattern, library, playing, edit }: Pick<Props,'pattern'|'librar
         <div className="desk-row"><b>Progresión · {library.harmony.settings.rootKey}</b>
             <button onClick={() => edit('armonia')}>Editar</button></div>
         {sequence.length ? <div ref={strip} className="room-chords">{sequence.map((step, i) =>
-            <span key={step.id} aria-current={i === current}>{chordSymbol(step.notes)}<small>{step.degree}</small></span>)}</div> :
+            <span key={step.id} aria-current={i === current}>{symbolForStep(step)}<small>{step.degree}</small></span>)}</div> :
             <button className="empty-chart" onClick={() => edit('armonia')}>+ Agregar acordes</button>}
     </section>;
 }

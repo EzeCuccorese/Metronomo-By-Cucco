@@ -10,6 +10,7 @@ import { STORAGE_PREFIX } from '../../state/storage';
 import type { Melody } from '../../audio/piano/melody';
 import { FakeMidiAccess, stubRequestMidiAccess, unstubRequestMidiAccess } from '../../test/fakeMidi';
 import { useShortcutDispatcher } from '../../shortcuts/dispatcher';
+import type { TimeSignature } from '../../rhythms/meter';
 import { melodyStatusText, velocityFromPointer } from '../piano/pianoUi';
 
 type Listener = (m: Melody, late: boolean) => void;
@@ -42,19 +43,31 @@ function WithDispatcher({ children }: { children: React.ReactNode }) {
 }
 
 /** App wires the melody loop to the engine (so it survives a hidden card); the card only edits it. */
-const WithPianoSession = ({ engine, isPlaying, showPiano = true }: {
+const WithPianoSession = ({ engine, isPlaying, showPiano = true, meter, grouping }: {
     engine: ReturnType<typeof makeEngine>;
     isPlaying: boolean;
     showPiano?: boolean;
+    meter?: TimeSignature;
+    grouping?: readonly number[];
 }) => {
     const session = usePianoSession(engine);
-    return showPiano ? <PianoPanel engine={engine as never} isPlaying={isPlaying} session={session} /> : null;
+    return showPiano
+        ? <PianoPanel engine={engine as never} isPlaying={isPlaying} session={session} meter={meter} grouping={grouping} />
+        : null;
 };
 
-function renderPanel(engine = makeEngine(), isPlaying = false, store: PlaybackStore = createPlaybackStore()) {
+function renderPanel(
+    engine = makeEngine(),
+    isPlaying = false,
+    store: PlaybackStore = createPlaybackStore(),
+    meter?: TimeSignature,
+    grouping?: readonly number[],
+) {
     const utils = render(
         <PlaybackContext.Provider value={store}>
-            <WithDispatcher><WithPianoSession engine={engine} isPlaying={isPlaying} /></WithDispatcher>
+            <WithDispatcher>
+                <WithPianoSession engine={engine} isPlaying={isPlaying} meter={meter} grouping={grouping} />
+            </WithDispatcher>
         </PlaybackContext.Provider>
     );
     return { ...utils, engine, store };
@@ -309,6 +322,179 @@ describe('PianoPanel', () => {
         expect(keyEl(57)).toHaveAccessibleName('La 3, fundamental del acorde');
         expect(keyEl(60)).toHaveAccessibleName('Do 4, nota del acorde');
         expect(screen.getByTestId('piano-chord')).toHaveTextContent('La · Do · Mi');
+    });
+
+    it('shows slash symbol and highlights the theoretical root for a voiced inverted chord', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            {
+                id: 'inv1',
+                degree: 'I',
+                durationUnits: 2,
+                notes: ['E4', 'G4', 'C5'],
+                voicing: {
+                    root: 'C',
+                    inversion: 1,
+                    degreeIndex: 0,
+                    sevenths: false,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+        ]));
+        const store = createPlaybackStore();
+        const engine = makeEngine({ harmonyProgression: [['E4', 'G4', 'C5']] });
+        renderPanel(engine, true, store);
+        act(() => store.update({ chordIndex: 0 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: C/E (Mi · Sol · Do)');
+        expect(keyEl(60)).toHaveClass('is-root');
+        expect(keyEl(64)).not.toHaveClass('is-root');
+    });
+
+    it('distinguishes F6 and Dm7/F with identical notes by harmonyGrid index', () => {
+        const notes = ['F4', 'A4', 'C5', 'D5'];
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { id: 'f6', degree: 'IV', durationUnits: 1, pulses: 2, notes },
+            {
+                id: 'dm7f',
+                degree: 'ii7',
+                durationUnits: 1,
+                pulses: 2,
+                notes,
+                voicing: {
+                    root: 'D',
+                    inversion: 1,
+                    degreeIndex: 1,
+                    sevenths: true,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+        ]));
+        const store = createPlaybackStore();
+        const engine = makeEngine({ harmonyProgression: [notes, notes] });
+        renderPanel(engine, true, store, [4, 4]);
+
+        act(() => store.update({ chordIndex: 0 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: F6');
+        expect(keyEl(65)).toHaveClass('is-root');
+        expect(keyEl(62)).not.toHaveClass('is-root');
+
+        act(() => store.update({ chordIndex: 1 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: Dm7/F');
+        expect(keyEl(62)).toHaveClass('is-root');
+        expect(keyEl(65)).not.toHaveClass('is-root');
+    });
+
+    it('maps chordIndex through harmonyGrid for irregular 7/8 groupings', () => {
+        const sharedNotes = ['F4', 'A4', 'C5', 'D5'];
+        const cNotes = ['C4', 'E4', 'G4'];
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { id: 'f6', degree: 'IV', durationUnits: 1, pulses: 1, notes: sharedNotes },
+            {
+                id: 'dm7f',
+                degree: 'ii7',
+                durationUnits: 1,
+                pulses: 1,
+                notes: sharedNotes,
+                voicing: {
+                    root: 'D',
+                    inversion: 1,
+                    degreeIndex: 1,
+                    sevenths: true,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+            { id: 'c', degree: 'I', durationUnits: 1, pulses: 1, notes: cNotes },
+        ]));
+        const store = createPlaybackStore();
+        const engine = makeEngine({
+            harmonyProgression: [sharedNotes, sharedNotes, sharedNotes, sharedNotes, cNotes, cNotes, cNotes],
+        });
+        renderPanel(engine, true, store, [7, 8], [2, 2, 3]);
+
+        act(() => store.update({ chordIndex: 1 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: F6');
+        expect(keyEl(65)).toHaveClass('is-root');
+
+        act(() => store.update({ chordIndex: 2 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: Dm7/F');
+        expect(keyEl(62)).toHaveClass('is-root');
+
+        act(() => store.update({ chordIndex: 6 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: C');
+        expect(keyEl(60)).toHaveClass('is-root');
+    });
+
+    it('handles legacy sequences and ignores voicing when step context does not match', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { id: 'legacy', degree: 'I', durationUnits: 2, notes: ['C4', 'E4', 'G4'] },
+            {
+                id: 'mismatch',
+                degree: 'ii7',
+                durationUnits: 2,
+                notes: ['F4', 'A4', 'C5', 'D5'],
+                voicing: {
+                    root: 'D',
+                    inversion: 1,
+                    degreeIndex: 1,
+                    sevenths: true,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+        ]));
+        const store = createPlaybackStore();
+        const engine = makeEngine({
+            harmonyProgression: [['C4', 'E4', 'G4'], ['G4', 'B4', 'D5']],
+        });
+        renderPanel(engine, true, store, [4, 4]);
+
+        act(() => store.update({ chordIndex: 0 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: C');
+        expect(keyEl(60)).toHaveClass('is-root');
+
+        act(() => store.update({ chordIndex: 1 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: G');
+        expect(keyEl(67)).toHaveClass('is-root');
+        expect(keyEl(62)).not.toHaveClass('is-root');
+    });
+
+    it('resolves double-accidental voicing roots to the enharmonic piano key', () => {
+        const notes = ['G4', 'A#4', 'C#5'];
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            {
+                id: 'fsharp-sharp-dim',
+                degree: 'iv°',
+                durationUnits: 2,
+                notes,
+                voicing: {
+                    root: 'F##',
+                    inversion: 0,
+                    degreeIndex: 3,
+                    sevenths: false,
+                    rootKey: 'C#',
+                    mode: 'lydian',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+        ]));
+        const store = createPlaybackStore();
+        const engine = makeEngine({ harmonyProgression: [notes] });
+        renderPanel(engine, true, store, [4, 4]);
+
+        act(() => store.update({ chordIndex: 0 }));
+        expect(screen.getByTestId('piano-chord')).toHaveTextContent('Acorde: F##dim');
+        expect(keyEl(67)).toHaveClass('is-root');
     });
 
     it('shows no chord when stopped', () => {

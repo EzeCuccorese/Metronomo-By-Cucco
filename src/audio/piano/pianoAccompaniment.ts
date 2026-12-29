@@ -5,6 +5,8 @@
  * (ES) Patrones de acompañamiento de piano para un segmento armónico.
  */
 import { noteToMidi, voiceLead } from './notes';
+import type { ChordVoicing } from '../../theory/harmonicRhythm';
+import { resolveBassPitchForChord } from '../harmonyVoicing';
 import type { ScheduledNote } from './melody';
 import type { TimeSignature } from '../../rhythms/meter';
 import {
@@ -46,6 +48,8 @@ export interface PianoSegment {
     barIndex?: number;
     /** Active seed chosen by the Scheduler (overrides performance.seed when null/set). */
     performanceSeed?: number;
+    /** Optional inversion and voice-leading metadata from `HarmonyStep.voicing`. */
+    voicing?: ChordVoicing;
 }
 
 export interface PianoSegmentResult {
@@ -65,21 +69,15 @@ export function buildPianoSegment(style: PianoStyle, segment: PianoSegment): Pia
     const midis = segment.chord.map(noteToMidi).filter((m): m is number => m !== null);
     if (midis.length === 0) return { notes: [], voicing: [...segment.previous] };
 
-    const voicing = voiceLead(midis, segment.previous);
-    const bass = toBassRegister(midis[0]);
+    const voicing = segment.voicing && !segment.voicing.leading
+        ? [...midis]
+        : voiceLead(midis, segment.previous);
+    const { bass, fifth } = resolveBassPitchForChord(midis, segment.voicing);
 
     if (style === 'band_zamba' || style === 'band_bossa') {
-        return band(style, bass, voicing, segment);
+        return band(style, bass, fifth, voicing, segment);
     }
     return buildStandardPiano(style, bass, voicing, segment);
-}
-
-// Bass: the chord root in the octave below middle C's neighbourhood (C2..B2/C3 range).
-function toBassRegister(rootMidi: number): number {
-    let bass = rootMidi;
-    while (bass >= 48) bass -= 12;
-    while (bass < 36) bass += 12;
-    return bass;
 }
 
 function buildStandardPiano(
@@ -119,6 +117,7 @@ function buildStandardPiano(
 function band(
     style: 'band_zamba' | 'band_bossa',
     root: number,
+    fifth: number,
     voicing: number[],
     segment: PianoSegment,
 ): PianoSegmentResult {
@@ -127,7 +126,6 @@ function band(
     const barBeatOffset = segment.barBeatOffset ?? 0;
     const beats = segment.beats > 0 ? segment.beats : defaultBarBeats;
     const pattern = getBandBarPattern(style, barBeats, segment.timeSignature);
-    const fifth = root + (root > 41 ? -5 : 7);
     const isNativePattern = pattern === ZAMBA_BAR_PATTERN || pattern === BOSSA_BAR_PATTERN;
     const usePerformance = isNativePattern && !isDefaultBandPerformance(segment.performance);
 

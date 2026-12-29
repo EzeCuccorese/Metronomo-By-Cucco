@@ -101,7 +101,13 @@ const ArmoniaTab: React.FC<WorkspaceContentProps> = (p) => (
     {p.shown('piano') && (
       <Grid size={12}>
         <Panel id="piano" title="Piano" summary="Teclado y melodías">
-          <PianoPanel engine={p.engine} isPlaying={p.isPlaying} session={p.pianoSession} />
+          <PianoPanel
+            engine={p.engine}
+            isPlaying={p.isPlaying}
+            session={p.pianoSession}
+            meter={p.currentPattern.timeSignature}
+            grouping={p.currentPattern.grouping}
+          />
         </Panel>
       </Grid>
     )}

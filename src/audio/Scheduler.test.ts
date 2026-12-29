@@ -2345,4 +2345,83 @@ describe('Scheduler', () => {
             expect(scheduler.getTempo()).toBe(140);
         });
     });
+
+    describe('harmony voicing and 7/8 preservation (Fase 8.2)', () => {
+        const makeVoicedStep = (
+            degree: string,
+            notes: string[],
+            pulses: number,
+            voicing?: {
+                root: string;
+                inversion: number;
+                degreeIndex: number;
+                sevenths: boolean;
+                rootKey: string;
+                mode: 'major';
+                octave: number;
+                leading: boolean;
+            },
+        ) => ({ degree, notes, durationUnits: 2, pulses, ...(voicing ? { voicing } : {}) });
+
+        it('forwards voicing metadata to PolyphonicSynth and stores returned voiced notes as lastChord', () => {
+            const v1 = { root: 'F', inversion: 0, degreeIndex: 3, sevenths: false, rootKey: 'C', mode: 'major' as const, octave: 4, leading: false };
+            const v2 = { root: 'C', inversion: 1, degreeIndex: 0, sevenths: false, rootKey: 'C', mode: 'major' as const, octave: 4, leading: true };
+            poly.playChord.mockImplementationOnce(() => ['F4', 'A4', 'C5']);
+            poly.playChord.mockImplementationOnce(() => ['E3', 'G4', 'C5']);
+
+            scheduler.setPattern(makePattern({ timeSignature: [4, 4], subdivision: 4, steps: [] }));
+            scheduler.setTempo(120);
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setHarmonySequence([
+                makeVoicedStep('IV', ['F4', 'A4', 'C5'], 2, v1),
+                makeVoicedStep('I', ['E3', 'G5', 'C6'], 2, v2),
+            ]);
+            scheduler.start();
+            run(scheduler, 2.1);
+
+            expect(poly.playChord.mock.calls[0][7]).toEqual(v1);
+            expect(poly.playChord.mock.calls[1][7]).toEqual(v2);
+            expect(poly.playChord.mock.calls[1][4]).toEqual(['F4', 'A4', 'C5']);
+            expect(poly.playChord.mock.calls[2][4]).toEqual(['E3', 'G4', 'C5']);
+            poly.playChord.mockReset();
+        });
+
+        it('forwards voicing to buildPianoSegment in 7/8 [2, 2, 3] without losing any chord or bass attack', () => {
+            const spy = vi.spyOn(pianoAccompaniment, 'buildPianoSegment');
+            const v1 = { root: 'C', inversion: 1, degreeIndex: 0, sevenths: false, rootKey: 'C', mode: 'major' as const, octave: 4, leading: true };
+            const v2 = { root: 'G', inversion: 1, degreeIndex: 4, sevenths: false, rootKey: 'C', mode: 'major' as const, octave: 4, leading: true };
+            const v3 = { root: 'F', inversion: 1, degreeIndex: 3, sevenths: false, rootKey: 'C', mode: 'major' as const, octave: 4, leading: false };
+
+            scheduler.setPattern(makePattern({ timeSignature: [7, 8], grouping: [2, 2, 3], subdivision: 7, steps: [] }));
+            scheduler.setTempo(120);
+            scheduler.setAccompanimentStyle('band_zamba');
+            scheduler.setHarmonySequence([
+                makeVoicedStep('I', ['E4', 'G4', 'C5'], 1, v1),
+                makeVoicedStep('V', ['B3', 'D4', 'G4'], 1, v2),
+                makeVoicedStep('IV', ['A3', 'C4', 'F4'], 1, v3),
+            ]);
+            scheduler.start();
+            run(scheduler, 2.0);
+
+            expect(spy.mock.calls.slice(0, 3).map(c => c[1].voicing)).toEqual([v1, v2, v3]);
+            expect(spy.mock.calls.slice(0, 3).map(c => c[1].beats)).toEqual([2, 2, 3]);
+            expect(bass.playNote.mock.calls.slice(0, 7).map(c => c[0])).toEqual([40, 40, 47, 47, 45, 45, 45]);
+            spy.mockRestore();
+        });
+
+        it('keeps non-voicing steps passing undefined voicing unchanged', () => {
+            scheduler.setPattern(makePattern({ timeSignature: [4, 4], subdivision: 4, steps: [] }));
+            scheduler.setTempo(120);
+            scheduler.setAccompanimentStyle('pad');
+            scheduler.setHarmonySequence([
+                makeVoicedStep('I', ['C4', 'E4', 'G4'], 2),
+                makeVoicedStep('V', ['G4', 'B4', 'D5'], 2),
+            ]);
+            scheduler.start();
+            run(scheduler, 2.1);
+
+            expect(poly.playChord.mock.calls[0][7]).toBeUndefined();
+            expect(poly.playChord.mock.calls[1][7]).toBeUndefined();
+        });
+    });
 });

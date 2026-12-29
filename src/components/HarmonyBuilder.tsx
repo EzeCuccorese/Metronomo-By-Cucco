@@ -1,14 +1,28 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Box, Typography, Select, MenuItem, Stack, Slider, FormControl, FormControlLabel, InputLabel, Button, Divider, Chip, Switch } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
 import ReplayIcon from '@mui/icons-material/Replay';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
 import { useHarmonySettings, STYLES, OCTAVES, type ChordStep } from '../hooks/useHarmonySettings';
 import { usePlayback } from '../state/PlaybackContext';
-import { buildDiatonicChord, chordSymbol, KEYS, MODES } from '../theory/harmony';
-
+import { KEYS, MODES } from '../theory/harmony';
+import { createVoicedStep, symbolForStep } from '../theory/chordVoicing';
 import { getGroupCount, isCompoundMeter, type TimeSignature } from '../rhythms/meter';
 import { harmonyGrid, pulseCount } from '../theory/harmonicRhythm';
+import HarmonyStepRow from './HarmonyStepRow';
+
+const INVERSION_LABELS = ['Fundamental', '1ª inv.', '2ª inv.', '3ª inv.'] as const;
+const TOUCH_TARGET_SX = { '@media (pointer: coarse)': { minHeight: 44, minWidth: 44 } };
+const TOUCH_SELECT_SX = {
+    '@media (pointer: coarse)': {
+        '& .MuiSelect-select': {
+            minHeight: 44,
+            display: 'flex',
+            alignItems: 'center',
+            boxSizing: 'border-box',
+            py: 0,
+        },
+    },
+};
 
 interface HarmonyBuilderProps {
     meter?: TimeSignature;
@@ -19,31 +33,73 @@ interface HarmonyBuilderProps {
 export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grouping }: HarmonyBuilderProps) {
     const { settings, setRootKey, setMode, setOctave, setVolume, setStyle, setSevenths, setSequence } = useHarmonySettings();
     const { rootKey, mode, octave, volume, style, sevenths, sequence } = settings;
+    const [inversion, setInversion] = useState(0);
+    const [leading, setLeading] = useState(false);
     const chordIndex = usePlayback(s => s.chordIndex);
     const activeSlot = isPlaying ? chordIndex : -1;
+    const maxInversion = sevenths ? 3 : 2;
+    const effectiveInversion = Math.min(inversion, maxInversion);
 
     // The progression, style and volume reach the audio engine through `useHarmonySync` (in App),
     // so the sound does not depend on this card being on screen.
 
     const availableDegrees = useMemo(
-        () => [0, 1, 2, 3, 4, 5, 6].map(index => ({ index, chord: buildDiatonicChord(rootKey, mode, index, octave, sevenths) })),
-        [rootKey, mode, octave, sevenths],
+        () => [0, 1, 2, 3, 4, 5, 6].map(index => {
+            const voiced = createVoicedStep(rootKey, mode, index, octave, sevenths, effectiveInversion, leading);
+            return {
+                index,
+                voiced,
+                symbol: symbolForStep({ ...voiced, durationUnits: 2 }),
+            };
+        }),
+        [rootKey, mode, octave, sevenths, effectiveInversion, leading],
     );
 
     const addChord = useCallback((degreeIndex: number) => {
-        const { degree, notes } = availableDegrees[degreeIndex].chord;
+        const { degree, notes, voicing } = availableDegrees[degreeIndex].voiced;
         const newChord: ChordStep = {
             id: Math.random().toString(36).slice(2, 11),
             degree,
             durationUnits: 2, // Default to 1 Bar (2 half-bars)
             notes,
+            voicing,
         };
         setSequence(prev => [...prev, newChord]);
     }, [availableDegrees, setSequence]);
 
+    const changeInversion = useCallback((id: string, nextInversion: number) => {
+        setSequence(prev => prev.map(c => {
+            if (c.id !== id || !c.voicing) return c;
+            const updated = createVoicedStep(
+                c.voicing.rootKey,
+                c.voicing.mode,
+                c.voicing.degreeIndex,
+                c.voicing.octave,
+                c.voicing.sevenths,
+                nextInversion,
+                c.voicing.leading,
+            );
+            return {
+                ...c,
+                degree: updated.degree,
+                notes: updated.notes,
+                voicing: updated.voicing,
+            };
+        }));
+    }, [setSequence]);
+
+    const changeDuration = useCallback((id: string, units: number) => {
+        setSequence(prev => prev.map(c => c.id === id ? { ...c, durationUnits: units < 0 ? 2 : units, pulses: units < 0 ? -units : undefined } : c));
+    }, [setSequence]);
+
     const removeChord = useCallback((id: string) => {
         setSequence(prev => prev.filter(c => c.id !== id));
     }, [setSequence]);
+
+    const handleSeventhsChange = (checked: boolean) => {
+        setSevenths(checked);
+        if (!checked && inversion > 2) setInversion(2);
+    };
 
     const handleVolume = (_: Event, val: number | number[]) => {
         setVolume(val as number);
@@ -97,11 +153,36 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 </FormControl>
             </Box>
 
-            <FormControlLabel
-                sx={{ mb: 1, ml: 0 }}
-                control={<Switch size="small" checked={sevenths} onChange={(e) => setSevenths(e.target.checked)} />}
-                label={<Typography variant="body2">Séptimas</Typography>}
-            />
+            <Stack
+                direction="row"
+                sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 1, mb: 1.5 }}
+            >
+                <FormControlLabel
+                    sx={{ m: 0, '@media (pointer: coarse)': { minHeight: 44, minWidth: 44, pr: 0.5 } }}
+                    control={<Switch size="small" checked={sevenths} onChange={(e) => handleSeventhsChange(e.target.checked)} />}
+                    label={<Typography variant="body2">Séptimas</Typography>}
+                />
+
+                <FormControl size="small" sx={{ minWidth: 126, ...TOUCH_SELECT_SX }}>
+                    <InputLabel id="harmony-inversion-label">Inversión</InputLabel>
+                    <Select
+                        value={effectiveInversion}
+                        labelId="harmony-inversion-label"
+                        label="Inversión"
+                        onChange={(e) => setInversion(Number(e.target.value))}
+                    >
+                        {INVERSION_LABELS.slice(0, maxInversion + 1).map((label, inv) => (
+                            <MenuItem key={inv} value={inv}>{label}</MenuItem>
+                        ))}
+                    </Select>
+                </FormControl>
+
+                <FormControlLabel
+                    sx={{ m: 0, '@media (pointer: coarse)': { minHeight: 44, minWidth: 44, pr: 0.5 } }}
+                    control={<Switch size="small" checked={leading} onChange={(e) => setLeading(e.target.checked)} />}
+                    label={<Typography variant="body2">Conducción de voces</Typography>}
+                />
+            </Stack>
 
             <Divider sx={{ mb: 2, borderColor: '#333' }} />
 
@@ -127,11 +208,11 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                         key={d.index}
                         label={(
                             <Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.15 }}>
-                                <span>{d.chord.degree}</span>
-                                <Box component="span" sx={{ fontSize: '0.65rem', opacity: 0.7, fontWeight: 'normal' }}>{d.chord.symbol}</Box>
+                                <span>{d.voiced.degree}</span>
+                                <Box component="span" sx={{ fontSize: '0.65rem', opacity: 0.7, fontWeight: 'normal' }}>{d.symbol}</Box>
                             </Box>
                         )}
-                        sx={{ minWidth: 40, height: 'auto', py: 0.5, fontWeight: 'bold' }}
+                        sx={{ minWidth: 44, height: 'auto', py: 0.5, fontWeight: 'bold', '@media (pointer: coarse)': { minHeight: 44, minWidth: 44 } }}
                         onClick={() => addChord(d.index)}
                         clickable
                         color="primary"
@@ -156,67 +237,16 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
             </Typography>}
             <Stack spacing={1} sx={{ mb: 3 }}>
                 {sequence.map((step, idx) => (
-                    <Box key={step.id} data-testid="harmony-step" data-active={idx === activeSequenceIdx} sx={{
-                        p: 1, borderRadius: 1,
-                        bgcolor: idx === activeSequenceIdx ? 'rgba(var(--skin-accent-rgb), 0.15)' : 'background.paper',
-                        border: idx === activeSequenceIdx ? '1px solid var(--skin-accent)' : '1px solid transparent',
-                        boxShadow: idx === activeSequenceIdx ? '0 0 10px rgba(var(--skin-accent-rgb), 0.2)' : 'none',
-                        transition: 'all 0.2s ease-in-out',
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-                    }}>
-                        <Stack direction="row" spacing={2} sx={{
-                            alignItems: "center"
-                        }}>
-                            <Box sx={{
-                                width: 24, height: 24, borderRadius: '50%',
-                                bgcolor: 'secondary.main', color: 'white',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: '0.8rem', fontWeight: 'bold'
-                            }}>
-                                {idx + 1}
-                            </Box>
-                            <Typography variant="body1" sx={{
-                                fontWeight: "bold"
-                            }}>{step.degree}</Typography>
-                            <Typography variant="body2" data-testid="harmony-symbol" sx={{ color: 'var(--skin-accent)' }}>
-                                {chordSymbol(step.notes)}
-                            </Typography>
-                            <Typography variant="caption" sx={{
-                                color: "text.secondary"
-                            }}>
-                                {step.notes.join(', ')}
-                            </Typography>
-                        </Stack>
-
-                        <Stack direction="row" spacing={1} sx={{
-                            alignItems: "center"
-                        }}>
-                            <Select
-                                size="small" variant="standard"
-                                value={step.pulses || step.durationUnits === 1 ? -pulseCount(step, beats) : step.durationUnits}
-                                onChange={(e) => {
-                                    const units = Number(e.target.value);
-                                    setSequence(prev => prev.map(c => c.id === step.id ? { ...c, durationUnits: units < 0 ? 2 : units, pulses: units < 0 ? -units : undefined } : c));
-                                }}
-                                slotProps={{ input: { 'aria-label': `Duración de ${step.degree}` } }}
-                                sx={{ width: 100 }}
-                            >
-                                {Array.from({ length: Math.max(beats - 1, step.pulses ?? 0) }, (_, index) =>
-                                    <MenuItem key={index} value={-(index + 1)}>{index + 1} {index ? 'pulsos' : 'pulso'}</MenuItem>)}
-                                <MenuItem value={2}>1 Compás</MenuItem>
-                                <MenuItem value={4}>2 Compases</MenuItem>
-                                <MenuItem value={8}>4 Compases</MenuItem>
-                            </Select>
-
-                            <Button
-                                size="small" sx={{ minWidth: 30, p: 0.5, color: 'error.main' }}
-                                onClick={() => removeChord(step.id)}
-                                aria-label={`Quitar ${step.degree}`}
-                            >
-                                <DeleteIcon sx={{ fontSize: 16 }} />
-                            </Button>
-                        </Stack>
-                    </Box>
+                    <HarmonyStepRow
+                        key={step.id}
+                        step={step}
+                        index={idx}
+                        beats={beats}
+                        active={idx === activeSequenceIdx}
+                        onInversionChange={changeInversion}
+                        onDurationChange={changeDuration}
+                        onRemove={removeChord}
+                    />
                 ))}
 
                 {sequence.length === 0 && (
@@ -252,7 +282,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
             <Button
                 startIcon={<ReplayIcon sx={{ fontSize: 16 }} />}
                 fullWidth variant="outlined"
-                size="small" sx={{ mt: 2 }}
+                size="small" sx={{ mt: 2, ...TOUCH_TARGET_SX }}
                 onClick={() => setSequence([])}
             >
                 Limpiar Secuencia
