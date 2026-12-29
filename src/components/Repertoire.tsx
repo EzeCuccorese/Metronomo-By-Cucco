@@ -1,17 +1,50 @@
 import { useState } from 'react';
 import { Button, Dialog, DialogTitle, DialogContent, Stack, TextField } from '@mui/material';
-import { arrange, isTempoRamp, type Song } from '../theory/setlist';
+import { arrange, isSong, isTempoRamp, type Song } from '../theory/setlist';
 import { getSongNavigation } from '../theory/setlistNavigation';
 import type { Setlist } from '../hooks/useSetlist';
 import { TempoRampFields } from './TempoRampFields';
 import { SongFormFields } from './SongFormFields';
+import { MidiImportDialog } from './MidiImportDialog';
+import type { MidiImportDraft } from '../theory/midiImport';
 
 const empty: Song = { id: '', title: '', rhythm: 'zamba', bpm: 90, chart: '', shift: 0 };
+
+function validateMidiDraftBasics(draft: MidiImportDraft) {
+    if (!draft.title.trim()) return 'Ingresá un título para el tema.';
+    if (!Number.isInteger(draft.bpm) || draft.bpm < 30 || draft.bpm > 300) return 'El BPM debe ser un número entero entre 30 y 300.';
+    return undefined;
+}
+
+function createMidiSong(draft: MidiImportDraft, songs: Song[]): Song | string {
+    const basicsError = validateMidiDraftBasics(draft);
+    if (basicsError) return basicsError;
+    try {
+        const arrangement = arrange(draft.chart, draft.shift);
+        if (!arrangement.sequence.length || arrangement.sequence.length > 512) return 'El cifrado debe producir entre 1 y 512 compases.';
+        const imported: Song = { id: crypto.randomUUID(), title: draft.title.trim(), rhythm: draft.rhythm, bpm: draft.bpm, chart: draft.chart, shift: draft.shift };
+        if (songs.some(existing => existing.id === imported.id)) return 'No se pudo crear un ID nuevo. Intentá confirmar otra vez.';
+        return isSong(imported) ? imported : 'El tema importado no pasó la validación.';
+    } catch (cause) {
+        return cause instanceof Error ? `Revisá el cifrado: ${cause.message}` : 'No se pudo validar el cifrado.';
+    }
+}
 
 export function Repertoire({ list }: { list: Setlist }) {
     const [open, show] = useState(false);
     const [song, edit] = useState(empty);
     const [error, warn] = useState('');
+    const [midiOpen, setMidiOpen] = useState(false);
+    function addMidiDraft(draft: MidiImportDraft): string | undefined {
+        const imported = createMidiSong(draft, list.songs);
+        if (typeof imported === 'string') return imported;
+        try {
+            list.save(imported);
+            return undefined;
+        } catch (cause) {
+            return cause instanceof Error ? `No se pudo guardar el tema: ${cause.message}` : 'No se pudo guardar el tema.';
+        }
+    }
     function save() {
         try {
             arrange(song.chart, song.shift);
@@ -46,6 +79,7 @@ export function Repertoire({ list }: { list: Setlist }) {
                     <Button onClick={() => list.setSongs(all => all.filter(s => s.id !== item.id))}>Quitar</Button>
                 </article>;
                 })}
+                <Button variant="outlined" onClick={() => setMidiOpen(true)} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>Importar MIDI</Button>
                 <TextField label="Nombre del tema" value={song.title} onChange={e => edit({ ...song, title: e.target.value })}/>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ minWidth: 0 }}>
                     <select aria-label="Arreglo" value={song.rhythm} style={{ width: '100%', minWidth: 0, flex: '1 1 0' }} onChange={e => edit({ ...song, rhythm: e.target.value as Song['rhythm'] })}>
@@ -67,6 +101,7 @@ export function Repertoire({ list }: { list: Setlist }) {
                 {song.id && <Button onClick={() => edit(empty)}>Nuevo tema</Button>}
             </Stack></DialogContent>
         </Dialog>
+        <MidiImportDialog open={midiOpen} onClose={() => setMidiOpen(false)} onConfirm={addMidiDraft}/>
     </>;
 }
 
