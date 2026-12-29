@@ -112,4 +112,25 @@ describe('PolyphonicSynth (real Web Audio, offline render)', () => {
         expect(tailL).toBeLessThan(0.005);
         expect(tailR).toBeLessThan(0.005);
     });
+
+    it.each([
+        { label: 'Dm7/F (4 voices)', notes: ['F4', 'A4', 'C5', 'D5'], style: 'pad' as const, minPeak: 0.4 },
+        { label: 'Dm9/F (5 voices)', notes: ['F4', 'A4', 'C5', 'D5', 'E5'], style: 'pad' as const, minPeak: 0.4 },
+        { label: 'Dm11/F (6 voices)', notes: ['F4', 'A4', 'C5', 'D5', 'E5', 'G5'], style: 'pad' as const, minPeak: 0.35 },
+        { label: 'Dm13/F (7 voices)', notes: ['F4', 'A4', 'C5', 'D5', 'E5', 'G5', 'B5'], style: 'pad' as const, minPeak: 0.3 },
+        { label: 'Dm7/F quarters (4 voices)', notes: ['F4', 'A4', 'C5', 'D5'], style: 'quarters' as const, minPeak: 0.3 },
+        { label: 'Dm9/F quarters (5 voices)', notes: ['F4', 'A4', 'C5', 'D5', 'E5'], style: 'quarters' as const, minPeak: 0.25 },
+        { label: 'Dm11/F quarters (6 voices)', notes: ['F4', 'A4', 'C5', 'D5', 'E5', 'G5'], style: 'quarters' as const, minPeak: 0.25 },
+        { label: 'Dm13/F quarters (7 voices)', notes: ['F4', 'A4', 'C5', 'D5', 'E5', 'G5', 'B5'], style: 'quarters' as const, minPeak: 0.25 },
+    ])('keeps $label at volume 1.0 dynamic and unclipped (< 1.0)', async ({ notes, style, minPeak }) => {
+        const ctx = createOfflineContext(1.6);
+        const synth = new PolyphonicSynth();
+        synth.setVolume(1.0);
+        synth.playChord(notes, 1.2, 0.1, style);
+        const audio = await render(ctx);
+        synth.dispose();
+
+        expect(audio.maxPeak).toBeGreaterThan(minPeak);
+        expect(audio.maxPeak).toBeLessThan(1.0);
+    });
 });

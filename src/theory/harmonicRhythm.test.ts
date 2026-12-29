@@ -143,4 +143,32 @@ describe('harmonic rhythm', () => {
         expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, rootKey: 'G' } })).toBe(false);
         expect(isHarmonyStep({ ...voiced, voicing: { ...voicing, mode: 'locrian' } })).toBe(false);
     });
+
+    it('validates optional diatonic extensions in voicing metadata', () => {
+        const base: ChordVoicing = {
+            root: 'D',
+            inversion: 1,
+            degreeIndex: 1,
+            sevenths: true,
+            rootKey: 'C',
+            mode: 'major',
+            octave: 4,
+            leading: false,
+        };
+        const validSets = [[9], [11], [13], [9, 11], [9, 13], [11, 13], [9, 11, 13]] as const;
+        for (const extensions of validSets) {
+            expect(isChordVoicing({ ...base, extensions })).toBe(true);
+        }
+
+        // Legacy without extensions stays valid.
+        expect(isChordVoicing(base)).toBe(true);
+
+        // Reject empty, unsorted, duplicate, out-of-set, non-array, and extensions without sevenths.
+        expect(isChordVoicing({ ...base, extensions: [] })).toBe(false);
+        expect(isChordVoicing({ ...base, extensions: [11, 9] })).toBe(false);
+        expect(isChordVoicing({ ...base, extensions: [9, 9] })).toBe(false);
+        expect(isChordVoicing({ ...base, extensions: [7] })).toBe(false);
+        expect(isChordVoicing({ ...base, extensions: '9' })).toBe(false);
+        expect(isChordVoicing({ ...base, sevenths: false, extensions: [9] })).toBe(false);
+    });
 });

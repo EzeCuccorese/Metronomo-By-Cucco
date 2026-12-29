@@ -213,4 +213,89 @@ describe('HarmonyBuilder (Tonal.js)', () => {
             notes: ['G3', 'B3', 'D4'],
         });
     });
+
+    it('shows a collapsible tensions selector only when Séptimas is active and clears tensions when disabled', () => {
+        renderBuilder();
+        expect(screen.queryByRole('button', { name: /Tensiones de nuevo acorde/ })).toBeNull();
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        const toggle = screen.getByRole('button', { name: 'Tensiones de nuevo acorde' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('button', { name: '9ª tensión de nuevo acorde' })).toBeNull();
+
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(screen.getByRole('button', { name: '13ª tensión de nuevo acorde' }));
+        fireEvent.click(screen.getByRole('button', { name: '9ª tensión de nuevo acorde' }));
+        expect(screen.getByRole('button', { name: 'Tensiones (9, 13) de nuevo acorde' })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        expect(screen.queryByRole('button', { name: /Tensiones/ })).toBeNull();
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        expect(screen.getByRole('button', { name: 'Tensiones de nuevo acorde' })).toBeInTheDocument();
+    });
+
+    it('adds a seventh chord with sorted unique extensions, preserves them on inversion change, and lets users edit them on the step', async () => {
+        renderBuilder();
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Tensiones de nuevo acorde' }));
+        fireEvent.click(screen.getByRole('button', { name: '13ª tensión de nuevo acorde' }));
+        fireEvent.click(screen.getByRole('button', { name: '9ª tensión de nuevo acorde' }));
+
+        fireEvent.click(screen.getByText('ii7'));
+        const [step] = screen.getAllByTestId('harmony-step');
+        const initialSaved = stored('harmony.sequence');
+        expect(initialSaved[0].voicing.extensions).toEqual([9, 13]);
+
+        // Change duration so we confirm inversion/extension edits preserve id and duration.
+        fireEvent.mouseDown(within(step).getByRole('combobox', { name: 'Duración de ii7' }));
+        fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: '2 Compases' }));
+
+        // Change inversion and confirm extensions are preserved.
+        fireEvent.mouseDown(within(step).getByRole('combobox', { name: 'Inversión de ii7' }));
+        fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: '1ª inv.' }));
+        const afterInv = stored('harmony.sequence');
+        expect(afterInv[0].id).toBe(initialSaved[0].id);
+        expect(afterInv[0].durationUnits).toBe(4);
+        expect(afterInv[0].voicing.inversion).toBe(1);
+        expect(afterInv[0].voicing.extensions).toEqual([9, 13]);
+
+        // Edit extensions on the added step: remove 9 and 13 -> voicing.extensions is omitted.
+        fireEvent.click(within(step).getByRole('button', { name: 'Tensiones (9, 13) de ii7' }));
+        fireEvent.click(within(step).getByRole('button', { name: '9ª tensión de ii7' }));
+        expect(stored('harmony.sequence')[0].voicing.extensions).toEqual([13]);
+
+        fireEvent.click(within(step).getByRole('button', { name: '13ª tensión de ii7' }));
+        expect('extensions' in stored('harmony.sequence')[0].voicing).toBe(false);
+    });
+
+    it('hides the step tensions selector for triads and legacy chords', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            {
+                id: 'triad',
+                degree: 'I',
+                durationUnits: 2,
+                notes: ['C4', 'E4', 'G4'],
+                voicing: {
+                    root: 'C',
+                    inversion: 0,
+                    degreeIndex: 0,
+                    sevenths: false,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+            {
+                id: 'legacy',
+                degree: 'V',
+                durationUnits: 2,
+                notes: ['G3', 'B3', 'D4'],
+            },
+        ]));
+        renderBuilder();
+        expect(screen.queryByRole('button', { name: /Tensiones de/ })).toBeNull();
+    });
 });

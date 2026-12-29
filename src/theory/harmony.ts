@@ -8,6 +8,7 @@
 import * as Chord from '@tonaljs/chord';
 import * as Note from '@tonaljs/note';
 import * as Scale from '@tonaljs/scale';
+import type { DiatonicExtension } from './harmonicRhythm';
 
 export type ModeId =
     | 'major' | 'minor' | 'dorian' | 'phrygian' | 'lydian' | 'mixolydian' | 'locrian'
@@ -189,6 +190,8 @@ export interface BuildDiatonicChordOptions {
     sevenths?: boolean;
     /** Inversion index (0 = root, 1..2 for triads, 1..3 for sevenths). Defaults to 0. */
     inversion?: number;
+    /** Optional diatonic upper tensions (9, 11, 13). Applied only when `sevenths` is true. */
+    extensions?: readonly DiatonicExtension[];
 }
 
 export interface DiatonicChord extends BuiltChord {
@@ -200,6 +203,8 @@ export interface DiatonicChord extends BuiltChord {
     degreeIndex: number;
     /** Whether the chord includes the seventh. */
     sevenths: boolean;
+    /** Optional diatonic upper tensions (sorted, unique) when present on a seventh chord. */
+    extensions?: readonly DiatonicExtension[];
     /** Reference octave of the key tonic (not necessarily the chord root when degree > 0). */
     octave: number;
     /** Mode-aware functional role: tonic, subdominant, dominant, or modal (contextual). */
@@ -258,6 +263,61 @@ const THIRD_INTERVAL: Record<number, string> = { 3: '3m', 4: '3M' };
 const FIFTH_INTERVAL: Record<number, string> = { 6: '5d', 7: '5P', 8: '5A' };
 const SEVENTH_INTERVAL: Record<number, string> = { 9: '7d', 10: '7m', 11: '7M' };
 
+const EXTENSION_ORDER: readonly DiatonicExtension[] = [9, 11, 13];
+const EXTENSION_STEP: Record<DiatonicExtension, number> = { 9: 8, 11: 10, 13: 12 };
+const EXTENSION_INTERVAL_LABELS: Record<DiatonicExtension, Record<number, string>> = {
+    9: { 13: '9m', 14: '9M', 15: '9A' },
+    11: { 16: '11d', 17: '11P', 18: '11A' },
+    13: { 20: '13m', 21: '13M', 22: '13A' },
+};
+const EXTENSION_SYMBOL_LABELS: Record<DiatonicExtension, Record<number, string>> = {
+    9: { 13: 'b9', 14: '9', 15: '#9' },
+    11: { 16: 'b11', 17: '11', 18: '#11' },
+    13: { 20: 'b13', 21: '13', 22: '#13' },
+};
+const NATURAL_EXTENSION_SEMITONES: Record<DiatonicExtension, number> = { 9: 14, 11: 17, 13: 21 };
+const SEVENTH_TO_EXTENSION_SUFFIX: Record<string, string> = {
+    maj7: 'maj',
+    '7': '',
+    m7: 'm',
+    mMaj7: 'mMaj',
+};
+
+function normalizeExtensions(
+    extensions: readonly DiatonicExtension[] | undefined,
+    sevenths: boolean,
+): DiatonicExtension[] {
+    if (!sevenths || !extensions || extensions.length === 0) return [];
+    const selected = new Set(extensions);
+    return EXTENSION_ORDER.filter(ext => selected.has(ext));
+}
+
+function isContiguousNaturalStack(
+    extensions: readonly DiatonicExtension[],
+    extSemitones: readonly number[],
+): boolean {
+    return extensions.every((ext, idx) =>
+        ext === EXTENSION_ORDER[idx] && extSemitones[idx] === NATURAL_EXTENSION_SEMITONES[ext],
+    );
+}
+
+function formatExtendedBaseSymbol(
+    root: string,
+    seventhSuffix: string,
+    extensions: readonly DiatonicExtension[],
+    extSemitones: readonly number[],
+): string {
+    if (extensions.length === 0) return `${root}${seventhSuffix}`;
+    const extPrefix = SEVENTH_TO_EXTENSION_SUFFIX[seventhSuffix];
+    if (extPrefix !== undefined && isContiguousNaturalStack(extensions, extSemitones)) {
+        return `${root}${extPrefix}${extensions[extensions.length - 1]}`;
+    }
+    const labels = extensions.map((ext, idx) =>
+        EXTENSION_SYMBOL_LABELS[ext][extSemitones[idx]] ?? String(ext),
+    );
+    return `${root}${seventhSuffix}(${labels.join(',')})`;
+}
+
 const SHARP_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 const FLAT_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
 
@@ -290,17 +350,64 @@ function invertNotes(notes: readonly string[], inversion: number): { notes: stri
     return { notes: [...head, ...tail], inversion: clamped };
 }
 
+function placeExtensionsAboveCore(
+    coreSpelled: readonly string[],
+    coreEngine: readonly string[],
+    extSpelled: readonly string[],
+    extEngine: readonly string[],
+): { spelledNotes: string[]; notes: string[] } {
+    if (extEngine.length === 0 || coreEngine.length === 0) {
+        return {
+            spelledNotes: [...coreSpelled, ...extSpelled],
+            notes: [...coreEngine, ...extEngine],
+        };
+    }
+    const coreTopMidi = Note.midi(coreEngine[coreEngine.length - 1]);
+    const firstExtMidi = Note.midi(extEngine[0]);
+    const needed = (coreTopMidi !== null && firstExtMidi !== null && firstExtMidi <= coreTopMidi)
+        ? Math.floor((coreTopMidi - firstExtMidi) / 12) + 1
+        : 0;
+    const liftedExtSpelled = extSpelled.map(note => shiftNoteOctave(note, needed));
+    const liftedExtEngine = extEngine.map(note => shiftNoteOctave(note, needed));
+
+    const maxMidi = Note.midi(liftedExtEngine[liftedExtEngine.length - 1]);
+    const dropOctaves = (maxMidi !== null && maxMidi > 119)
+        ? Math.ceil((maxMidi - 119) / 12)
+        : 0;
+    const minCoreMidi = Note.midi(coreEngine[0]);
+    const safeDrop = minCoreMidi !== null
+        ? Math.min(dropOctaves, Math.max(0, Math.floor((minCoreMidi - 12) / 12)))
+        : dropOctaves;
+
+    const shift = (note: string) => safeDrop > 0 ? shiftNoteOctave(note, -safeDrop) : note;
+    return {
+        spelledNotes: [...coreSpelled.map(shift), ...liftedExtSpelled.map(shift)],
+        notes: [...coreEngine.map(shift), ...liftedExtEngine.map(shift)],
+    };
+}
+
 function chordIntervals(
     third: number,
     fifth: number,
     seventh: number | null,
+    extensions: readonly DiatonicExtension[] = [],
+    extSemitones: readonly number[] = [],
 ): { intervals: string[]; semitones: number[] } {
-    const semitones = seventh === null ? [0, third, fifth] : [0, third, fifth, seventh];
+    const semitones = [
+        0,
+        third,
+        fifth,
+        ...(seventh === null ? [] : [seventh]),
+        ...extSemitones,
+    ];
     const intervals = [
         '1P',
         THIRD_INTERVAL[third] ?? `${third}st`,
         FIFTH_INTERVAL[fifth] ?? `${fifth}st`,
         ...(seventh === null ? [] : [SEVENTH_INTERVAL[seventh] ?? `${seventh}st`]),
+        ...extensions.map((ext, idx) =>
+            EXTENSION_INTERVAL_LABELS[ext][extSemitones[idx]] ?? `${extSemitones[idx]}st`,
+        ),
     ];
     return { intervals, semitones };
 }
@@ -310,17 +417,42 @@ function formatTone(name: string, targetMidi: number): string {
     return `${name}${4 + Math.round((targetMidi - reference) / 12)}`;
 }
 
+function formatStepTone(
+    scale: readonly string[],
+    offsets: readonly number[],
+    normalizedDegree: number,
+    safeOctave: number,
+    rootChroma: number,
+    step: number,
+): { spelled: string; engine: string; semitoneOffset: number } {
+    const theoreticalName = scale[(normalizedDegree + step) % 7];
+    const engineName = /(##|bb)/.test(theoreticalName)
+        ? Note.simplify(theoreticalName)
+        : theoreticalName;
+    const semitoneOffset = offsets[(normalizedDegree + step) % 7] + 12 * Math.floor((normalizedDegree + step) / 7);
+    const midi = (safeOctave + 1) * 12 + rootChroma + semitoneOffset;
+    return {
+        spelled: formatTone(theoreticalName, midi),
+        engine: formatTone(engineName, midi),
+        semitoneOffset,
+    };
+}
+
 function spellChordNotes(
     rootKey: string,
     mode: ModeId,
     degreeIndex: number,
     octave: number,
     sevenths: boolean,
+    extensions: readonly DiatonicExtension[] = [],
 ): {
     key: string;
     degreeIndex: number;
     spelledNotes: string[];
     notes: string[];
+    extSpelledNotes: string[];
+    extNotes: string[];
+    extSemitones: number[];
     third: number;
     fifth: number;
     seventh: number | null;
@@ -330,30 +462,26 @@ function spellChordNotes(
     const { key, scale } = resolveKeyScale(rootKey, mode);
     const rootChroma = Note.chroma(key);
     const offsets = scale.map(n => wrap(Note.chroma(n) - rootChroma, 12));
-    const steps = sevenths ? [0, 2, 4, 6] : [0, 2, 4];
-    const offsetOf = (step: number) =>
-        offsets[(normalizedDegree + step) % 7] + 12 * Math.floor((normalizedDegree + step) / 7);
-    const base = offsetOf(0);
-    const spelledNotes: string[] = [];
-    const notes: string[] = [];
-    for (const step of steps) {
-        const theoreticalName = scale[(normalizedDegree + step) % 7];
-        const engineName = /(##|bb)/.test(theoreticalName)
-            ? Note.simplify(theoreticalName)
-            : theoreticalName;
-        const midi = (safeOctave + 1) * 12 + rootChroma + offsetOf(step);
-        spelledNotes.push(formatTone(theoreticalName, midi));
-        notes.push(formatTone(engineName, midi));
-    }
+    const coreSteps = sevenths ? [0, 2, 4, 6] : [0, 2, 4];
+    const coreTones = coreSteps.map(step =>
+        formatStepTone(scale, offsets, normalizedDegree, safeOctave, rootChroma, step),
+    );
+    const base = coreTones[0].semitoneOffset;
+    const extTones = extensions.map(ext =>
+        formatStepTone(scale, offsets, normalizedDegree, safeOctave, rootChroma, EXTENSION_STEP[ext]),
+    );
 
     return {
         key,
         degreeIndex: normalizedDegree,
-        spelledNotes,
-        notes,
-        third: offsetOf(2) - base,
-        fifth: offsetOf(4) - base,
-        seventh: sevenths ? offsetOf(6) - base : null,
+        spelledNotes: coreTones.map(t => t.spelled),
+        notes: coreTones.map(t => t.engine),
+        extSpelledNotes: extTones.map(t => t.spelled),
+        extNotes: extTones.map(t => t.engine),
+        extSemitones: extTones.map(t => t.semitoneOffset - base),
+        third: coreTones[1].semitoneOffset - base,
+        fifth: coreTones[2].semitoneOffset - base,
+        seventh: sevenths ? coreTones[3].semitoneOffset - base : null,
     };
 }
 
@@ -394,13 +522,31 @@ export function buildDiatonicChordModel(
     const safeOctave = normalizeInt(octave, 4);
     const sevenths = options?.sevenths ?? false;
     const requestedInversion = options?.inversion ?? 0;
-    const built = spellChordNotes(rootKey, mode, degreeIndex, safeOctave, sevenths);
-    const { intervals, semitones } = chordIntervals(built.third, built.fifth, built.seventh);
+    const extensions = normalizeExtensions(options?.extensions, sevenths);
+    const built = spellChordNotes(rootKey, mode, degreeIndex, safeOctave, sevenths, extensions);
+    const { intervals, semitones } = chordIntervals(
+        built.third,
+        built.fifth,
+        built.seventh,
+        extensions,
+        built.extSemitones,
+    );
     const degree = romanNumeral(built.degreeIndex, built.third, built.fifth, built.seventh);
     const root = Note.pitchClass(built.spelledNotes[0]);
-    const baseSymbol = chordSymbol(built.spelledNotes, root);
+    const coreSuffix = sevenths
+        ? (SUFFIXES[`${built.third},${built.fifth},${built.seventh}`] ?? '')
+        : (SUFFIXES[`${built.third},${built.fifth}`] ?? '');
+    const baseSymbol = extensions.length > 0
+        ? formatExtendedBaseSymbol(root, coreSuffix, extensions, built.extSemitones)
+        : chordSymbol(built.spelledNotes, root);
     const invertedSpelled = invertNotes(built.spelledNotes, requestedInversion);
     const invertedEngine = invertNotes(built.notes, requestedInversion);
+    const placed = placeExtensionsAboveCore(
+        invertedSpelled.notes,
+        invertedEngine.notes,
+        built.extSpelledNotes,
+        built.extNotes,
+    );
     const bass = Note.pitchClass(invertedSpelled.notes[0]) || root;
     const symbol = invertedSpelled.inversion > 0 ? `${baseSymbol}/${bass}` : baseSymbol;
 
@@ -409,6 +555,7 @@ export function buildDiatonicChordModel(
         mode,
         degreeIndex: built.degreeIndex,
         sevenths,
+        ...(extensions.length > 0 ? { extensions } : {}),
         octave: safeOctave,
         degree,
         function: harmonicFunction(built.degreeIndex, mode),
@@ -419,8 +566,8 @@ export function buildDiatonicChordModel(
         semitones,
         baseSymbol,
         symbol,
-        spelledNotes: invertedSpelled.notes,
-        notes: invertedEngine.notes,
+        spelledNotes: placed.spelledNotes,
+        notes: placed.notes,
     };
 }
 

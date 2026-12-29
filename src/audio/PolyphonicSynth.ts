@@ -15,6 +15,9 @@ const getFrequency = (noteStr: string): number => {
 /** Fade-out ramp applied at the end of a fallback piano note so short notes cut cleanly. */
 const FALLBACK_NOTE_RELEASE = 0.022;
 const CUTOFF_EPS = 1e-6;
+/** Keeps 1–3 simultaneous voices untouched and caps 4+ voices at the 3-voice energy ceiling. */
+const chordVoiceVelocity = (voiceCount: number): number | undefined =>
+    voiceCount > 3 ? 3 / voiceCount : undefined;
 
 /** Synth styles are played here; piano styles are routed by the Scheduler to the PianoSampler. */
 export type AccompanimentStyle = 'pad' | 'quarters' | 'offbeats' | 'arpeggio_8' | 'zamba_base' | PianoStyle;
@@ -133,12 +136,13 @@ export class PolyphonicSynth {
 
     private playPad(notes: string[], duration: number, time: number, isClipped: boolean) {
         const fadeOutSeconds = isClipped ? FALLBACK_NOTE_RELEASE : undefined;
-        notes.forEach(note => this.playVoice(note, { duration, time, type: 'long', fadeOutSeconds }));
+        const velocity = chordVoiceVelocity(notes.length);
+        notes.forEach(note => this.playVoice(note, { duration, time, type: 'long', velocity, fadeOutSeconds }));
     }
 
     private playClippedVoice(
         note: string,
-        spec: { startTime: number; offset: number; noteLen: number; cutoff: number; type: 'long' | 'short' | 'pluck' },
+        spec: { startTime: number; offset: number; noteLen: number; cutoff: number; type: 'long' | 'short' | 'pluck'; velocity?: number },
     ) {
         const remaining = spec.cutoff - spec.offset;
         if (remaining <= CUTOFF_EPS) return;
@@ -147,14 +151,16 @@ export class PolyphonicSynth {
             duration: isClipped ? remaining : spec.noteLen,
             time: spec.startTime + spec.offset,
             type: spec.type,
+            velocity: spec.velocity,
             fadeOutSeconds: isClipped ? FALLBACK_NOTE_RELEASE : undefined,
         });
     }
 
     private playRhythmic(notes: string[], cutoff: number, startTime: number, offsets: number[], noteLen: number) {
+        const velocity = chordVoiceVelocity(notes.length);
         offsets.forEach(offset => {
             if (offset < cutoff - CUTOFF_EPS) {
-                notes.forEach(note => this.playClippedVoice(note, { startTime, offset, noteLen, cutoff, type: 'short' }));
+                notes.forEach(note => this.playClippedVoice(note, { startTime, offset, noteLen, cutoff, type: 'short', velocity }));
             }
         });
     }
@@ -175,9 +181,10 @@ export class PolyphonicSynth {
         const bass = root.replace(/(\d)$/, d => String(Math.max(1, Number(d) - 1)));
         this.playClippedVoice(bass, { startTime: time, offset: 0, noteLen: beat * 0.9, cutoff, type: 'short' });
         const chordTimes = onBeats.length > 1 ? onBeats.slice(1) : [beat / 2];
+        const upperVelocity = chordVoiceVelocity(upper.length);
         chordTimes.forEach(offset => {
             if (offset < cutoff - CUTOFF_EPS) {
-                upper.forEach(n => this.playClippedVoice(n, { startTime: time, offset, noteLen: beat * 0.8, cutoff, type: 'short' }));
+                upper.forEach(n => this.playClippedVoice(n, { startTime: time, offset, noteLen: beat * 0.8, cutoff, type: 'short', velocity: upperVelocity }));
             }
         });
     }

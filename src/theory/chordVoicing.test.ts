@@ -90,4 +90,28 @@ describe('chordVoicing', () => {
             chordSymbol(['G4', 'B4', 'D5', 'E5'], 'D'),
         );
     });
+
+    it('creates and formats voiced steps with optional diatonic extensions without adding empty arrays', () => {
+        const withoutExt = createVoicedStep('C', 'major', 1, 4, true, 1, false);
+        expect('extensions' in withoutExt.voicing!).toBe(false);
+
+        const emptyExt = createVoicedStep('C', 'major', 1, 4, true, 1, false, []);
+        expect('extensions' in emptyExt.voicing!).toBe(false);
+
+        const dm9F = createVoicedStep('C', 'major', 1, 4, true, 1, true, [9]);
+        const step: HarmonyStep = { ...dm9F, durationUnits: 2, pulses: 3 };
+        expect(step.voicing?.extensions).toEqual([9]);
+        expect(step.notes).toEqual(['F4', 'A4', 'C5', 'D5', 'E5']);
+        expect(isHarmonyStep(step)).toBe(true);
+        expect(symbolForStep(step)).toBe('Dm9/F');
+
+        const fmaj7Sharp11 = createVoicedStep('C', 'major', 3, 4, true, 1, false, [11]);
+        expect(symbolForStep({ ...fmaj7Sharp11, durationUnits: 2 })).toBe('Fmaj7(#11)/A');
+
+        const em7b9 = createVoicedStep('C', 'major', 2, 4, true, 1, false, [9]);
+        expect(symbolForStep({ ...em7b9, durationUnits: 2 })).toBe('Em7(b9)/G');
+
+        const gapped = createVoicedStep('C', 'major', 1, 4, true, 1, false, [9, 13]);
+        expect(symbolForStep({ ...gapped, durationUnits: 2 })).toBe('Dm7(9,13)/F');
+    });
 });

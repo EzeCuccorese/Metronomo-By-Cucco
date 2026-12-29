@@ -104,5 +104,29 @@ describe('harmonyVoicing helpers', () => {
             expect(voiced.length).toBeGreaterThan(1);
             voiced.slice(1).forEach(m => expect(m).toBeGreaterThan(84));
         });
+
+        it('keeps fixed bass and places extensions above the 4-note core in pad leading', () => {
+            const dm13 = ['F4', 'A4', 'C5', 'D5', 'E5', 'G5', 'B5'];
+            const dm13Voiced = resolveChordNoteStrings(
+                dm13,
+                ['C4', 'E4', 'G4'],
+                makeVoicing({ root: 'D', degreeIndex: 1, sevenths: true, inversion: 1, leading: true }),
+            );
+            expect(dm13Voiced[0]).toBe('F4');
+            expect(dm13Voiced).toEqual(['F4', 'A4', 'C5', 'D5', 'E5', 'G5', 'B5']);
+
+            const g13 = ['B4', 'D5', 'F5', 'G5', 'A5', 'C6', 'E6'];
+            const g13Voiced = resolveChordNoteStrings(
+                g13,
+                dm13Voiced,
+                makeVoicing({ root: 'G', degreeIndex: 4, sevenths: true, inversion: 1, leading: true }),
+            );
+            expect(g13Voiced[0]).toBe('B4');
+            const g13Midis = g13Voiced.map(n => noteToMidi(n)!);
+            expect(g13Midis).toEqual([71, 74, 77, 79, 81, 84, 88]);
+            for (let i = 1; i < g13Midis.length; i++) {
+                expect(g13Midis[i] - g13Midis[i - 1]).toBeGreaterThan(1);
+            }
+        });
     });
 });

@@ -182,4 +182,78 @@ describe('transpose', () => {
         expect(isHarmonyStep(moved.sequence[1])).toBe(true);
         expect(symbolForStep(moved.sequence[1])).toBe('Em7/G');
     });
+
+    it('transposes extended voiced steps coherently across all 12 keys and round-trips', () => {
+        const dm9OverF: ChordStep = {
+            id: 'step-dm9-f',
+            ...createVoicedStep('C', 'major', 1, 4, true, 1, true, [9, 13]),
+            durationUnits: 2,
+            pulses: 3,
+        };
+        const source = makeSettings([dm9OverF]);
+        const snapshot = structuredClone(source);
+
+        const up = transpose(source, 2);
+        const step = up.sequence[0];
+        expect(source).toEqual(snapshot);
+        expect(step.id).toBe('step-dm9-f');
+        expect(step.durationUnits).toBe(2);
+        expect(step.pulses).toBe(3);
+        expect(step.voicing).toEqual({
+            root: 'E',
+            inversion: 1,
+            degreeIndex: 1,
+            sevenths: true,
+            rootKey: 'D',
+            mode: 'major',
+            octave: 4,
+            leading: true,
+            extensions: [9, 13],
+        });
+        expect(isHarmonyStep(step)).toBe(true);
+        expect(symbolForStep(step)).toBe('Em7(9,13)/G');
+
+        for (let semitones = 0; semitones < 12; semitones++) {
+            const moved = transpose(source, semitones);
+            const movedStep = moved.sequence[0];
+            expect(isHarmonyStep(movedStep)).toBe(true);
+            expect(movedStep.voicing?.extensions).toEqual([9, 13]);
+            expect(symbolForStep(movedStep)).toContain('(9,13)/');
+            const back = transpose(moved, -semitones);
+            expect(back.sequence[0].voicing?.extensions).toEqual([9, 13]);
+            expect(symbolForStep(back.sequence[0])).toBe('Dm7(9,13)/F');
+        }
+    });
+
+    it('transposes 2nd and 3rd inversions with full extensions keeping ascending order', () => {
+        const dm13A: ChordStep = {
+            id: 'step-dm13-a',
+            ...createVoicedStep('C', 'major', 1, 4, true, 2, false, [9, 11, 13]),
+            durationUnits: 2,
+        };
+        const cmaj13B: ChordStep = {
+            id: 'step-cmaj13-b',
+            ...createVoicedStep('C', 'major', 0, 4, true, 3, false, [9, 11, 13]),
+            durationUnits: 2,
+        };
+        const source = makeSettings([dm13A, cmaj13B]);
+
+        for (let semitones = 0; semitones < 12; semitones++) {
+            const moved = transpose(source, semitones);
+            for (const step of moved.sequence) {
+                const midis = step.notes.map(note => noteToMidi(note)!);
+                expect(midis).toHaveLength(7);
+                expect(midis.every((midi, i) => i === 0 || midi > midis[i - 1])).toBe(true);
+                expect(isHarmonyStep(step)).toBe(true);
+            }
+            const back = transpose(moved, -semitones);
+            if (semitones !== 6) {
+                expect(back.sequence[0].notes).toEqual(dm13A.notes);
+                expect(back.sequence[1].notes).toEqual(cmaj13B.notes);
+            } else {
+                expect(symbolForStep(back.sequence[0])).toBe('Dm13/A');
+                expect(symbolForStep(back.sequence[1])).toBe('Cmaj13/B');
+            }
+        }
+    });
 });
