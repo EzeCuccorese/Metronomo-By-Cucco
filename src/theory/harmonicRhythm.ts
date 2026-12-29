@@ -1,10 +1,18 @@
 import { getGroupCount, getMeterGrouping, type TimeSignature } from '../rhythms/meter';
 import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
-import { buildDiatonicChordModel, isModeId, type ModeId } from './harmony';
+import { buildDiatonicChordModel, canApplyDominant, isModeId, type ModeId } from './harmony';
 
 export type DiatonicExtension = 9 | 11 | 13;
 
 export const DIATONIC_EXTENSIONS: readonly DiatonicExtension[] = [9, 11, 13];
+
+export type AppliedDominantKind = 'secondary' | 'tritone';
+
+export interface AppliedDominant {
+    kind: AppliedDominantKind;
+    /** Target diatonic degree index (0..6) within (rootKey, mode). */
+    targetDegreeIndex: number;
+}
 
 export interface ChordVoicing {
     root: string;
@@ -17,6 +25,8 @@ export interface ChordVoicing {
     leading: boolean;
     /** Optional diatonic upper tensions in strictly ascending unique order (requires sevenths: true). */
     extensions?: readonly DiatonicExtension[];
+    /** Optional applied dominant targeting a non-diminished diatonic degree (requires sevenths: true). */
+    applied?: AppliedDominant;
 }
 
 export interface HarmonyStep {
@@ -60,6 +70,21 @@ const hasValidExtensions = (
     return true;
 };
 
+const hasValidAppliedDominant = (
+    applied: unknown,
+    sevenths: boolean,
+    degreeIndex: number,
+    rootKey: string,
+    mode: ModeId,
+): applied is AppliedDominant | undefined => {
+    if (applied === undefined) return true;
+    if (!sevenths || !isPlainObject(applied)) return false;
+    if (applied.kind !== 'secondary' && applied.kind !== 'tritone') return false;
+    if (!isIntInRange(applied.targetDegreeIndex, 0, 6)) return false;
+    if (applied.targetDegreeIndex !== degreeIndex) return false;
+    return canApplyDominant(rootKey, mode, applied.targetDegreeIndex);
+};
+
 const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknown> & ChordVoicing =>
     isPitchClass(v.root) &&
     isPitchClass(v.rootKey) &&
@@ -69,6 +94,7 @@ const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknow
     isIntInRange(v.octave, 0, 8) &&
     hasValidInversion(v.inversion, v.sevenths) &&
     hasValidExtensions(v.extensions, v.sevenths) &&
+    hasValidAppliedDominant(v.applied, v.sevenths, v.degreeIndex, v.rootKey, v.mode) &&
     isBoolean(v.leading);
 
 const matchesDiatonicRoot = (voicing: ChordVoicing): boolean =>
@@ -76,6 +102,7 @@ const matchesDiatonicRoot = (voicing: ChordVoicing): boolean =>
         sevenths: voicing.sevenths,
         inversion: voicing.inversion,
         extensions: voicing.extensions,
+        applied: voicing.applied,
     }).root === voicing.root;
 
 export const isChordVoicing = (v: unknown): v is ChordVoicing =>

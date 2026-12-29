@@ -298,4 +298,78 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         renderBuilder();
         expect(screen.queryByRole('button', { name: /Tensiones de/ })).toBeNull();
     });
+
+    it('shows the compact Función selector only with Séptimas and resets it when disabled', async () => {
+        renderBuilder();
+        expect(screen.queryByRole('combobox', { name: 'Función' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Diatónico');
+
+        await choose('Función', 'Dominante');
+        expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Dominante');
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        expect(screen.queryByRole('combobox', { name: 'Función' })).toBeNull();
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Diatónico');
+    });
+
+    it('filters invalid targets in Dominante and Sustituto tritonal modes and shows real symbols', async () => {
+        renderBuilder();
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+
+        await choose('Función', 'Dominante');
+        expect(screen.getByText('V7/ii')).toBeInTheDocument();
+        expect(screen.getByText('A7')).toBeInTheDocument();
+        expect(screen.getByText('V7/V')).toBeInTheDocument();
+        expect(screen.getByText('D7')).toBeInTheDocument();
+        expect(screen.queryByText(/vii°/)).toBeNull();
+
+        await choose('Modo', 'Menor (Natural)');
+        expect(screen.queryByText(/ii°/)).toBeNull();
+        expect(screen.getByText('V7/iv')).toBeInTheDocument();
+
+        await choose('Modo', 'Mayor (Natural)');
+        await choose('Función', 'Sustituto tritonal');
+        expect(screen.getByText('subV7/I')).toBeInTheDocument();
+        expect(screen.getByText('Db7')).toBeInTheDocument();
+        expect(screen.getByText('subV7/V')).toBeInTheDocument();
+        expect(screen.getByText('Ab7')).toBeInTheDocument();
+        expect(screen.queryByText(/vii°/)).toBeNull();
+    });
+
+    it('adds a secondary dominant and preserves applied when editing inversion and extensions', async () => {
+        renderBuilder();
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        await choose('Función', 'Dominante');
+
+        fireEvent.click(screen.getByText('V7/ii'));
+        const [step] = screen.getAllByTestId('harmony-step');
+        expect(within(step).getByText('V7/ii')).toBeInTheDocument();
+        expect(within(step).getByTestId('harmony-symbol')).toHaveTextContent('A7');
+        expect(stored('harmony.sequence')[0].voicing.applied).toEqual({
+            kind: 'secondary',
+            targetDegreeIndex: 1,
+        });
+
+        fireEvent.mouseDown(within(step).getByRole('combobox', { name: 'Inversión de V7/ii' }));
+        fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: '1ª inv.' }));
+        expect(within(step).getByTestId('harmony-symbol')).toHaveTextContent('A7/C#');
+        expect(stored('harmony.sequence')[0].voicing.applied).toEqual({
+            kind: 'secondary',
+            targetDegreeIndex: 1,
+        });
+
+        fireEvent.click(within(step).getByRole('button', { name: 'Tensiones de V7/ii' }));
+        fireEvent.click(within(step).getByRole('button', { name: '9ª tensión de V7/ii' }));
+        const saved = stored('harmony.sequence')[0];
+        expect(saved.voicing.applied).toEqual({
+            kind: 'secondary',
+            targetDegreeIndex: 1,
+        });
+        expect(saved.voicing.extensions).toEqual([9]);
+        expect(saved.voicing.inversion).toBe(1);
+    });
 });

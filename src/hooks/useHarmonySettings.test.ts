@@ -134,4 +134,52 @@ describe('useHarmonySettings voicing persistence', () => {
             expect(isHarmonySettings({ ...baseSettings, sequence: [badStep] })).toBe(false);
         }
     });
+
+    it('restores, imports, and rejects invalid applied dominant metadata while keeping legacy sequences', () => {
+        const applied: ChordStep = {
+            id: 'step-v7-ii',
+            ...createVoicedStep('C', 'major', 1, 4, true, 1, false, {
+                extensions: [9],
+                applied: { kind: 'secondary', targetDegreeIndex: 1 },
+            }),
+            durationUnits: 2,
+            pulses: 4,
+        };
+        const saved = makeSettings([applied, legacyStep()]);
+        expect(isSequence([applied, legacyStep()])).toBe(true);
+        expect(isHarmonySettings(saved)).toBe(true);
+
+        const { result } = renderHook(() => useHarmonySettings());
+        act(() => {
+            result.current.restore(saved);
+        });
+        const stored = JSON.parse(
+            window.localStorage.getItem(`${STORAGE_PREFIX}harmony.sequence`)!,
+        ) as ChordStep[];
+        expect(stored[0].voicing?.applied).toEqual({ kind: 'secondary', targetDegreeIndex: 1 });
+        expect(stored[1].voicing).toBeUndefined();
+
+        // Functional enharmonic roots in sharp keys survive import and restore.
+        const vOfIiiInE: ChordStep = {
+            id: 'step-e-v7-iii',
+            ...createVoicedStep('E', 'major', 2, 4, true, 0, false, {
+                applied: { kind: 'secondary', targetDegreeIndex: 2 },
+            }),
+            durationUnits: 2,
+        };
+        expect(isSequence([vOfIiiInE])).toBe(true);
+        expect(vOfIiiInE.voicing?.root).toBe('D#');
+
+        const baseSettings = makeSettings([applied]);
+        const invalidCases = [
+            { ...applied, voicing: { ...applied.voicing!, sevenths: false } },
+            { ...applied, voicing: { ...applied.voicing!, applied: { kind: 'other', targetDegreeIndex: 1 } } },
+            { ...applied, voicing: { ...applied.voicing!, applied: { kind: 'secondary', targetDegreeIndex: 2 } } },
+            { ...applied, voicing: { ...applied.voicing!, root: 'D' } },
+        ];
+        for (const badStep of invalidCases) {
+            expect(isSequence([badStep])).toBe(false);
+            expect(isHarmonySettings({ ...baseSettings, sequence: [badStep] })).toBe(false);
+        }
+    });
 });

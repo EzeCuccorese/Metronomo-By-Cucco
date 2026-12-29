@@ -37,7 +37,7 @@ function transposeStep(chord: ChordStep, shift: number): ChordStep {
         voicing.sevenths,
         voicing.inversion,
         voicing.leading,
-        voicing.extensions,
+        { extensions: voicing.extensions, applied: voicing.applied },
     );
     return { ...chord, ...transposed };
 }

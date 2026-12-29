@@ -171,4 +171,40 @@ describe('harmonic rhythm', () => {
         expect(isChordVoicing({ ...base, extensions: '9' })).toBe(false);
         expect(isChordVoicing({ ...base, sevenths: false, extensions: [9] })).toBe(false);
     });
+
+    it('validates optional applied dominant metadata and preserves legacy steps', () => {
+        const vOfIi: ChordVoicing = {
+            root: 'A',
+            inversion: 1,
+            degreeIndex: 1,
+            sevenths: true,
+            rootKey: 'C',
+            mode: 'major',
+            octave: 4,
+            leading: false,
+            applied: { kind: 'secondary', targetDegreeIndex: 1 },
+        };
+        const subVOfI: ChordVoicing = {
+            root: 'Db',
+            inversion: 0,
+            degreeIndex: 0,
+            sevenths: true,
+            rootKey: 'C',
+            mode: 'major',
+            octave: 4,
+            leading: true,
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        };
+
+        expect(isChordVoicing(vOfIi)).toBe(true);
+        expect(isChordVoicing(subVOfI)).toBe(true);
+        expect(isHarmonyStep(bar)).toBe(true); // legacy without voicing/applied
+
+        expect(isChordVoicing({ ...vOfIi, sevenths: false })).toBe(false);
+        expect(isChordVoicing({ ...vOfIi, applied: { kind: 'other', targetDegreeIndex: 1 } })).toBe(false);
+        expect(isChordVoicing({ ...vOfIi, applied: { kind: 'secondary', targetDegreeIndex: 2 } })).toBe(false);
+        expect(isChordVoicing({ ...vOfIi, applied: { kind: 'secondary', targetDegreeIndex: 7 } })).toBe(false);
+        expect(isChordVoicing({ ...vOfIi, degreeIndex: 6, root: 'F#', applied: { kind: 'secondary', targetDegreeIndex: 6 } })).toBe(false);
+        expect(isChordVoicing({ ...vOfIi, root: 'D' })).toBe(false); // contradicts V7/ii root A
+    });
 });
