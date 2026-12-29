@@ -12,6 +12,7 @@ import { STORAGE_PREFIX } from '../../state/storage';
 import { createVoicedStep } from '../../theory/chordVoicing';
 import { harmonyGrid } from '../../theory/harmonicRhythm';
 import type { TimeSignature } from '../../rhythms/meter';
+import type { MidiInputView } from '../../hooks/useMidiInput';
 
 const chordNotes = ['F4', 'A4', 'C5', 'D5'];
 const inversionStep = createVoicedStep('C', 'major', 1, 4, true, 1, false);
@@ -52,7 +53,9 @@ function TestStudio({ meter, grouping, store, onPianoNoteOn }: { meter: TimeSign
     return (
         <PlaybackContext.Provider value={store}>
             <HarmonyBuilder meter={meter} grouping={grouping} isPlaying />
-            <PianoPanel engine={engine as never} isPlaying session={session} meter={meter} grouping={grouping} />
+            <PianoPanel engine={engine as never} isPlaying session={session} meter={meter} grouping={grouping}
+                midiInput={{ support: { kind: 'available' }, status: 'idle', devices: [], selected: 'all', bindings: { previous: null, next: null }, select: () => {}, connect: async () => {}, setBinding: () => {} } as MidiInputView}
+                registerPianoMidiRoute={() => {}} />
         </PlaybackContext.Provider>
     );
 }

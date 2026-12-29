@@ -24,7 +24,7 @@ import PianoKeyboard from './piano/PianoKeyboard';
 import Fretboard from './piano/Fretboard';
 import MelodyControls from './piano/MelodyControls';
 import MidiControls from './piano/MidiControls';
-import { useMidiInput } from '../hooks/useMidiInput';
+import type { MidiInputView, PianoMidiRoute } from '../hooks/useMidiInput';
 
 type PianoEngine = Pick<MetronomeEngine,
     'harmonyProgression' | 'pianoStatus' | 'pianoNoteOn' | 'pianoNoteOff' | 'setPianoSustain' | 'releaseAllPianoKeys' | 'preloadPiano' |
@@ -36,6 +36,8 @@ interface PianoPanelProps {
     session: ReturnType<typeof usePianoSession>;
     meter?: TimeSignature;
     grouping?: readonly number[];
+    midiInput: MidiInputView;
+    registerPianoMidiRoute: (route: PianoMidiRoute | null) => void;
 }
 
 const STATUS_LABEL: Record<PianoStatus, string> = {
@@ -51,7 +53,7 @@ const STATUS_LABEL: Record<PianoStatus, string> = {
  *
  * (ES) Piano tocable con resaltado del acorde, guía de escala y grabación de melodías en loop.
  */
-export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4], grouping }: PianoPanelProps) {
+export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4], grouping, midiInput, registerPianoMidiRoute }: PianoPanelProps) {
     const { pianoNoteOn, pianoNoteOff, setPianoSustain, releaseAllPianoKeys, preloadPiano, recordMelody, cancelMelodyRecording } = engine;
     const { settings, setSettings, melody, canUndo, replaceMelody, undo } = session;
     const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set());
@@ -119,7 +121,15 @@ export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4],
 
     // --- MIDI keyboard (Chrome/Android): same noteOn / noteOff / pedal as the other sources ---
     const [midiNoticeDismissed, setMidiNoticeDismissed] = usePersistentState('piano.midiNoticeDismissed', false, isBoolean);
-    const midi = useMidiInput({ onNoteOn: noteOn, onNoteOff: noteOff, onSustain: setMidiPedal });
+    const pianoMidiRoute = useMemo<PianoMidiRoute>(() => ({
+        onNoteOn: noteOn,
+        onNoteOff: noteOff,
+        onSustain: setMidiPedal,
+    }), [noteOn, noteOff]);
+    useEffect(() => {
+        registerPianoMidiRoute(pianoMidiRoute);
+        return () => registerPianoMidiRoute(null);
+    }, [pianoMidiRoute, registerPianoMidiRoute]);
 
     usePianoComputerKeyboard({
         globalEnabled: settings.computerKeys,
@@ -331,12 +341,7 @@ export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4],
             </Box>
 
             <MidiControls
-                support={midi.support}
-                status={midi.status}
-                devices={midi.devices}
-                selected={midi.selected}
-                onSelect={midi.select}
-                onConnect={() => { void midi.connect(); }}
+                midi={midiInput}
                 noticeDismissed={midiNoticeDismissed}
                 onDismissNotice={() => setMidiNoticeDismissed(true)}
             />

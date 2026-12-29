@@ -9,6 +9,7 @@ import type { StudySessionState } from '../hooks/useStudySession';
 import type { usePianoSession } from '../hooks/usePianoSession';
 import type { useMetronomeEngine } from '../hooks/useMetronomeEngine';
 import type { useMixer } from '../hooks/useMixer';
+import type { MidiInputView, PianoMidiRoute } from '../hooks/useMidiInput';
 import { Panel } from './Panel';
 import ConductorVisual from './ConductorVisual';
 import InteractiveInstrumentVisual from './InteractiveInstrumentVisual';
@@ -43,6 +44,8 @@ export interface WorkspaceContentProps {
   studySession: StudySessionState;
   studyPinned: boolean;
   onToggleStudyPin: () => void;
+  midiInput: MidiInputView;
+  registerPianoMidiRoute: (route: PianoMidiRoute | null) => void;
 }
 
 const formatMixerSummary = (mixer: ReturnType<typeof useMixer>): string => {
@@ -107,6 +110,8 @@ const ArmoniaTab: React.FC<WorkspaceContentProps> = (p) => (
             session={p.pianoSession}
             meter={p.currentPattern.timeSignature}
             grouping={p.currentPattern.grouping}
+            midiInput={p.midiInput}
+            registerPianoMidiRoute={p.registerPianoMidiRoute}
           />
         </Panel>
       </Grid>

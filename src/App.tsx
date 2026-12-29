@@ -49,6 +49,8 @@ import { useLayout } from './hooks/useLayout';
 import { useMixer } from './hooks/useMixer';
 import { useHarmonySync } from './hooks/useEngineSync';
 import { usePianoSession } from './hooks/usePianoSession';
+import { useMidiInput } from './hooks/useMidiInput';
+import type { PianoMidiRoute } from './hooks/useMidiInput';
 import { LayoutContext } from './state/LayoutContext';
 import { PANEL_IDS, PANEL_LABELS, PANEL_PRESET_ORDER, PRESET_LABELS } from './state/layout';
 import type { LayoutPreset, PanelId, PanelState } from './state/layout';
@@ -75,6 +77,7 @@ import { BluetoothNotice } from './components/BluetoothNotice';
 import { PlaybackContext } from './state/PlaybackContext';
 import { isBoolean } from './state/storage';
 import { isTempoRamp, type Song } from './theory/setlist';
+import { getSongNavigation } from './theory/setlistNavigation';
 
 const DEFAULT_TRAINER: TrainerConfig = { active: false, startBpm: 60, targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' };
 const DEFAULT_SILENCE: SilenceSettings = { active: false, chance: 0.3 };
@@ -305,6 +308,28 @@ function App() {
     setSelectedPatternId(song.rhythm);
     setBpm(song.bpm);
   });
+  const listRef = useRef(list);
+  useEffect(() => { listRef.current = list; }, [list]);
+  const [pianoMidiRoute, setPianoMidiRoute] = useState<PianoMidiRoute | null>(null);
+  const registerPianoMidiRoute = useCallback((route: PianoMidiRoute | null) => {
+    setPianoMidiRoute(current => current === route ? current : route);
+  }, []);
+  const onNavigatePrevious = useCallback(() => {
+    const current = listRef.current;
+    const destination = current.active && getSongNavigation(current.songs, current.active.id)?.previous;
+    if (destination) current.load(destination);
+  }, []);
+  const onNavigateNext = useCallback(() => {
+    const current = listRef.current;
+    const destination = current.active && getSongNavigation(current.songs, current.active.id)?.next;
+    if (destination) current.load(destination);
+  }, []);
+  const midiInput = useMidiInput({
+    pianoEnabled: shown('piano'),
+    pianoRoute: pianoMidiRoute,
+    onNavigatePrevious,
+    onNavigateNext,
+  });
   useEffect(() => {
     endIfInactive(!!list.active);
   }, [list.active, endIfInactive]);
@@ -399,6 +424,8 @@ function App() {
 
             <WorkspaceContent
               activeTab={activeTab}
+              midiInput={midiInput}
+              registerPianoMidiRoute={registerPianoMidiRoute}
               shown={shown}
               onRestoreTabPanels={(tab) => rawLayout.openPanels(WORKSPACE_TAB_PANELS[tab])}
               skin={skinState.skin}
