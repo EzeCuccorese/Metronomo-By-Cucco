@@ -56,11 +56,14 @@ export function scaleChromas(rootPc: number, mode: ModeId): number[] {
 const MODE_OFFSETS = new Map<ModeId, number[]>();
 
 export interface BuiltChord {
-    /** Roman-numeral degree, e.g. "ii", "vii°", "V7", "Imaj7". */
+    /**
+     * Mode-relative roman-numeral degree (I/i .. VII/vii with quality modifiers such as
+     * `°`, `+`, `ø7`, `maj7`, `7`; no modal alteration prefixes like `bII` or `#iv°`).
+     */
     degree: string;
     /** Chord symbol, e.g. "Dm", "G7", "Cmaj7". */
     symbol: string;
-    /** Note names with octave, root first, ascending ("C4", "E4", "G4"). */
+    /** Engine-compatible note names with octave, root first (double accidentals simplified). */
     notes: string[];
 }
 
@@ -85,54 +88,439 @@ const SUFFIXES: Record<string, string> = {
     '3,6,10': 'm7b5', '3,6,9': 'dim7', '4,8,11': 'maj7#5', '4,8,10': '7#5',
 };
 
+const wrap = (value: number, mod: number): number => ((value % mod) + mod) % mod;
+
+function normalizeInt(value: number, fallback = 0): number {
+    return Number.isFinite(value) ? Math.trunc(value) : fallback;
+}
+
+function normalizeKeyName(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const stripped = trimmed.replace(/-?\d+$/, '');
+    const parsed = Note.get(stripped);
+    if (parsed.empty || !parsed.pc || !Number.isFinite(parsed.chroma)) return null;
+    return parsed.pc;
+}
+
+function uniquePitchClasses(notes: readonly string[]): { names: string[]; chromas: number[] } {
+    const names: string[] = [];
+    const chromas: number[] = [];
+    const seen = new Set<number>();
+    for (const note of notes) {
+        const name = Note.pitchClass(note);
+        if (!name) continue;
+        const chroma = Note.chroma(name);
+        if (!Number.isFinite(chroma) || seen.has(chroma)) continue;
+        seen.add(chroma);
+        names.push(name);
+        chromas.push(chroma);
+    }
+    return { names, chromas };
+}
+
+function sortedRelativeIntervals(chromas: readonly number[], rootChroma: number): string {
+    return chromas
+        .map(c => wrap(c - rootChroma, 12))
+        .filter(interval => interval > 0)
+        .sort((a, b) => a - b)
+        .join(',');
+}
+
+function symbolForKnownRoot(
+    names: readonly string[],
+    chromas: readonly number[],
+    root: string,
+): string | null {
+    const rootPc = normalizeKeyName(root);
+    if (!rootPc) return null;
+    const rootChroma = Note.chroma(rootPc);
+    if (!Number.isFinite(rootChroma) || !chromas.includes(rootChroma)) return null;
+    const suffix = SUFFIXES[sortedRelativeIntervals(chromas, rootChroma)];
+    if (suffix === undefined) return null;
+    return chromas[0] !== rootChroma ? `${rootPc}${suffix}/${names[0]}` : `${rootPc}${suffix}`;
+}
+
 /**
- * Chord symbol for notes given root first ("D4","F4","A4","C5" -> "Dm7"). Stacked-thirds
- * triads and sevenths use the table above; anything else is named by Tonal's detector.
+ * Chord symbol for `notes` (bass first). Repeated pitch classes are deduplicated.
+ * When `root` is provided, stacked-thirds matching is anchored to that known root so
+ * inversions keep their functional symbol (e.g. `['F4','A4','C5','D5']` with root `'D'`
+ * returns `'Dm7/F'` instead of `'F6'`). Without `root`, ambiguous inversions fall back to
+ * Tonal's detector without heuristic guessing.
  */
-export function chordSymbol(notes: readonly string[]): string {
-    const names = notes.map(n => Note.pitchClass(n)).filter(Boolean);
+export function chordSymbol(notes: readonly string[], root?: string): string {
+    const { names, chromas } = uniquePitchClasses(notes);
     if (names.length === 0) return '';
-    const chromas = names.map(n => Note.chroma(n));
-    const suffix = SUFFIXES[chromas.slice(1).map(c => (c - chromas[0] + 12) % 12).join(',')];
-    if (suffix !== undefined && names.length >= 3) return names[0] + suffix;
+
+    if (root && names.length >= 3) {
+        const anchored = symbolForKnownRoot(names, chromas, root);
+        if (anchored !== null) return anchored;
+    }
+
+    if (names.length >= 3) {
+        const suffix = SUFFIXES[sortedRelativeIntervals(chromas, chromas[0])];
+        if (suffix !== undefined) return names[0] + suffix;
+    }
     return Chord.detect(names)[0] ?? names[0];
 }
 
 /**
  * Diatonic chord on `degreeIndex` (0-6) of `rootKey` in `mode`, voiced upwards from `octave`.
  * Triad by default, with the seventh when `sevenths` is set.
+ * Note: `octave` is the reference octave of the key tonic.
  */
 export function buildDiatonicChord(
     rootKey: string, mode: ModeId, degreeIndex: number, octave: number, sevenths = false,
 ): BuiltChord {
-    let scale = Scale.get(`${rootKey} ${modeInfo(mode).tonal}`).notes;
-    if (scale.length < 7) {
-        // Unknown tonic: fall back to C so the builder never emits "undefined4".
-        rootKey = 'C';
-        scale = Scale.get(`C ${modeInfo(mode).tonal}`).notes;
-    }
-    const rootChroma = Note.chroma(rootKey);
-    // Semitones above the tonic of every scale degree (always ascending within one octave).
-    const offsets = scale.map(n => (Note.chroma(n) - rootChroma + 12) % 12);
-    const steps = sevenths ? [0, 2, 4, 6] : [0, 2, 4];
-    const offsetOf = (step: number) => offsets[(degreeIndex + step) % 7] + 12 * Math.floor((degreeIndex + step) / 7);
-    const base = offsetOf(0);
-
-    const notes = steps.map(step => {
-        let name = scale[(degreeIndex + step) % 7];
-        // Double accidentals (F## ...) are respelled; the sounding pitch never changes.
-        if (/(##|bb)/.test(name)) name = Note.simplify(name);
-        const midi = (octave + 1) * 12 + rootChroma + offsetOf(step);
-        const reference = Note.midi(`${name}4`) ?? 60;
-        return `${name}${4 + Math.round((midi - reference) / 12)}`;
-    });
-
-    const third = offsetOf(2) - base;
-    const fifth = offsetOf(4) - base;
-    const seventh = sevenths ? offsetOf(6) - base : null;
+    const safeDegree = wrap(normalizeInt(degreeIndex, 0), 7);
+    const safeOctave = normalizeInt(octave, 4);
+    const built = spellChordNotes(rootKey, mode, safeDegree, safeOctave, sevenths);
     return {
-        degree: romanNumeral(degreeIndex, third, fifth, seventh),
-        symbol: chordSymbol(notes),
-        notes,
+        degree: romanNumeral(built.degreeIndex, built.third, built.fifth, built.seventh),
+        symbol: chordSymbol(built.notes, Note.pitchClass(built.notes[0])),
+        notes: built.notes,
     };
+}
+
+export type HarmonicFunction = 'tonic' | 'subdominant' | 'dominant' | 'modal';
+
+export interface BuildDiatonicChordOptions {
+    /** Include the diatonic seventh. Defaults to false. */
+    sevenths?: boolean;
+    /** Inversion index (0 = root, 1..2 for triads, 1..3 for sevenths). Defaults to 0. */
+    inversion?: number;
+}
+
+export interface DiatonicChord extends BuiltChord {
+    /** Normalized key tonic the chord is spelled in (e.g. "C", "Eb", "F#"). */
+    rootKey: string;
+    /** Mode id the chord is built from. */
+    mode: ModeId;
+    /** Diatonic degree index (0 = I/i .. 6 = VII/vii). */
+    degreeIndex: number;
+    /** Whether the chord includes the seventh. */
+    sevenths: boolean;
+    /** Reference octave of the key tonic (not necessarily the chord root when degree > 0). */
+    octave: number;
+    /** Mode-aware functional role: tonic, subdominant, dominant, or modal (contextual). */
+    function: HarmonicFunction;
+    /** Theoretical root pitch class (without octave), preserving double accidentals. */
+    root: string;
+    /** Theoretical bass pitch class (without octave). Equals `root` in root position. */
+    bass: string;
+    /** Effective inversion index (clamped to valid chord tones). */
+    inversion: number;
+    /** Intervals above the chord root in root position (e.g. ["1P", "3m", "5P", "7m"]). */
+    intervals: readonly string[];
+    /** Semitone offsets above the chord root in root position (e.g. [0, 3, 7, 10]). */
+    semitones: readonly number[];
+    /** Chord symbol in root position without slash bass, using theoretical spelling. */
+    baseSymbol: string;
+    /** Theoretical diatonic chord tones with original accidentals (may include `##` or `bb`). */
+    spelledNotes: readonly string[];
+}
+
+export interface DiatonicChordSpec {
+    /** Diatonic degree index (0..6). */
+    degreeIndex: number;
+    /** Include the diatonic seventh. Defaults to false. */
+    sevenths?: boolean;
+    /** Inversion index (0 = root, 1..2 for triads, 1..3 for sevenths). Defaults to 0. */
+    inversion?: number;
+    /** Reference octave of the key tonic. Defaults to the progression octave. */
+    octave?: number;
+}
+
+export interface DiatonicProgression {
+    /** Normalized key tonic the progression is spelled in. */
+    rootKey: string;
+    /** Mode id of the progression. */
+    mode: ModeId;
+    /** Default reference octave of the key tonic for chords that do not specify one. */
+    octave: number;
+    /** Ordered chords of the progression. */
+    chords: readonly DiatonicChord[];
+}
+
+const MODE_FUNCTIONS: Record<ModeId, readonly HarmonicFunction[]> = {
+    major: ['tonic', 'subdominant', 'tonic', 'subdominant', 'dominant', 'tonic', 'dominant'],
+    minor: ['tonic', 'subdominant', 'tonic', 'subdominant', 'modal', 'tonic', 'modal'],
+    harmonic_minor: ['tonic', 'subdominant', 'modal', 'subdominant', 'dominant', 'tonic', 'dominant'],
+    melodic_minor: ['tonic', 'subdominant', 'modal', 'subdominant', 'dominant', 'modal', 'dominant'],
+    dorian: ['tonic', 'modal', 'modal', 'subdominant', 'modal', 'modal', 'modal'],
+    phrygian: ['tonic', 'modal', 'modal', 'modal', 'modal', 'modal', 'modal'],
+    lydian: ['tonic', 'modal', 'modal', 'modal', 'modal', 'modal', 'modal'],
+    mixolydian: ['tonic', 'modal', 'modal', 'subdominant', 'modal', 'modal', 'modal'],
+    locrian: ['modal', 'modal', 'modal', 'modal', 'modal', 'modal', 'modal'],
+};
+
+const THIRD_INTERVAL: Record<number, string> = { 3: '3m', 4: '3M' };
+const FIFTH_INTERVAL: Record<number, string> = { 6: '5d', 7: '5P', 8: '5A' };
+const SEVENTH_INTERVAL: Record<number, string> = { 9: '7d', 10: '7m', 11: '7M' };
+
+const SHARP_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
+const FLAT_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+
+function resolveKeyScale(rootKey: string, mode: ModeId): { key: string; scale: string[] } {
+    const tonalMode = modeInfo(mode).tonal;
+    const normalized = normalizeKeyName(rootKey);
+    if (normalized) {
+        const scale = Scale.get(`${normalized} ${tonalMode}`).notes;
+        if (scale.length >= 7) {
+            return { key: normalized, scale };
+        }
+    }
+    return { key: 'C', scale: Scale.get(`C ${tonalMode}`).notes };
+}
+
+function shiftNoteOctave(note: string, octaves: number): string {
+    const parsed = Note.get(note);
+    if (!parsed.pc || parsed.oct === undefined) return note;
+    return `${parsed.pc}${parsed.oct + octaves}`;
+}
+
+function invertNotes(notes: readonly string[], inversion: number): { notes: string[]; inversion: number } {
+    const count = notes.length;
+    if (count === 0) return { notes: [], inversion: 0 };
+    const safeInversion = normalizeInt(inversion, 0);
+    const clamped = Math.max(0, Math.min(count - 1, safeInversion));
+    if (clamped === 0) return { notes: [...notes], inversion: 0 };
+    const head = notes.slice(clamped);
+    const tail = notes.slice(0, clamped).map(n => shiftNoteOctave(n, 1));
+    return { notes: [...head, ...tail], inversion: clamped };
+}
+
+function chordIntervals(
+    third: number,
+    fifth: number,
+    seventh: number | null,
+): { intervals: string[]; semitones: number[] } {
+    const semitones = seventh === null ? [0, third, fifth] : [0, third, fifth, seventh];
+    const intervals = [
+        '1P',
+        THIRD_INTERVAL[third] ?? `${third}st`,
+        FIFTH_INTERVAL[fifth] ?? `${fifth}st`,
+        ...(seventh === null ? [] : [SEVENTH_INTERVAL[seventh] ?? `${seventh}st`]),
+    ];
+    return { intervals, semitones };
+}
+
+function formatTone(name: string, targetMidi: number): string {
+    const reference = Note.midi(`${name}4`) ?? 60;
+    return `${name}${4 + Math.round((targetMidi - reference) / 12)}`;
+}
+
+function spellChordNotes(
+    rootKey: string,
+    mode: ModeId,
+    degreeIndex: number,
+    octave: number,
+    sevenths: boolean,
+): {
+    key: string;
+    degreeIndex: number;
+    spelledNotes: string[];
+    notes: string[];
+    third: number;
+    fifth: number;
+    seventh: number | null;
+} {
+    const normalizedDegree = wrap(normalizeInt(degreeIndex, 0), 7);
+    const safeOctave = normalizeInt(octave, 4);
+    const { key, scale } = resolveKeyScale(rootKey, mode);
+    const rootChroma = Note.chroma(key);
+    const offsets = scale.map(n => wrap(Note.chroma(n) - rootChroma, 12));
+    const steps = sevenths ? [0, 2, 4, 6] : [0, 2, 4];
+    const offsetOf = (step: number) =>
+        offsets[(normalizedDegree + step) % 7] + 12 * Math.floor((normalizedDegree + step) / 7);
+    const base = offsetOf(0);
+    const spelledNotes: string[] = [];
+    const notes: string[] = [];
+    for (const step of steps) {
+        const theoreticalName = scale[(normalizedDegree + step) % 7];
+        const engineName = /(##|bb)/.test(theoreticalName)
+            ? Note.simplify(theoreticalName)
+            : theoreticalName;
+        const midi = (safeOctave + 1) * 12 + rootChroma + offsetOf(step);
+        spelledNotes.push(formatTone(theoreticalName, midi));
+        notes.push(formatTone(engineName, midi));
+    }
+
+    return {
+        key,
+        degreeIndex: normalizedDegree,
+        spelledNotes,
+        notes,
+        third: offsetOf(2) - base,
+        fifth: offsetOf(4) - base,
+        seventh: sevenths ? offsetOf(6) - base : null,
+    };
+}
+
+function shiftedOctave(rootKey: string, octave: number, semitones: number): number {
+    const safeOctave = normalizeInt(octave, 4);
+    const safeShift = normalizeInt(semitones, 0);
+    const normalized = normalizeKeyName(rootKey);
+    if (!normalized) return safeOctave;
+    const chroma = Note.chroma(normalized);
+    if (!Number.isFinite(chroma)) return safeOctave;
+    return Math.floor(((safeOctave + 1) * 12 + chroma + safeShift) / 12) - 1;
+}
+
+/**
+ * Harmonic function of a diatonic degree index (0..6). Defaults to `major` when `mode` is
+ * omitted; non-functional or ambiguous modal degrees return `'modal'`. Non-finite indices
+ * return `'modal'`.
+ */
+export function harmonicFunction(degreeIndex: number, mode: ModeId = 'major'): HarmonicFunction {
+    if (!Number.isFinite(degreeIndex)) return 'modal';
+    const table = MODE_FUNCTIONS[mode] ?? MODE_FUNCTIONS.major;
+    return table[wrap(Math.trunc(degreeIndex), 7)];
+}
+
+/**
+ * Full transportable diatonic chord model on `degreeIndex` (0-6) of `rootKey` in `mode`.
+ * Preserves theoretical diatonic spelling (including double accidentals) in `spelledNotes`,
+ * `root`, `bass`, `baseSymbol` and `symbol`, while keeping `notes` simplified for the engine
+ * with identical MIDI pitches.
+ */
+export function buildDiatonicChordModel(
+    rootKey: string,
+    mode: ModeId,
+    degreeIndex: number,
+    octave: number,
+    options?: BuildDiatonicChordOptions,
+): DiatonicChord {
+    const safeOctave = normalizeInt(octave, 4);
+    const sevenths = options?.sevenths ?? false;
+    const requestedInversion = options?.inversion ?? 0;
+    const built = spellChordNotes(rootKey, mode, degreeIndex, safeOctave, sevenths);
+    const { intervals, semitones } = chordIntervals(built.third, built.fifth, built.seventh);
+    const degree = romanNumeral(built.degreeIndex, built.third, built.fifth, built.seventh);
+    const root = Note.pitchClass(built.spelledNotes[0]);
+    const baseSymbol = chordSymbol(built.spelledNotes, root);
+    const invertedSpelled = invertNotes(built.spelledNotes, requestedInversion);
+    const invertedEngine = invertNotes(built.notes, requestedInversion);
+    const bass = Note.pitchClass(invertedSpelled.notes[0]) || root;
+    const symbol = invertedSpelled.inversion > 0 ? `${baseSymbol}/${bass}` : baseSymbol;
+
+    return {
+        rootKey: built.key,
+        mode,
+        degreeIndex: built.degreeIndex,
+        sevenths,
+        octave: safeOctave,
+        degree,
+        function: harmonicFunction(built.degreeIndex, mode),
+        root,
+        bass,
+        inversion: invertedSpelled.inversion,
+        intervals,
+        semitones,
+        baseSymbol,
+        symbol,
+        spelledNotes: invertedSpelled.notes,
+        notes: invertedEngine.notes,
+    };
+}
+
+/** Build a pure, transportable diatonic progression from degree specs. */
+export function buildDiatonicProgression(
+    rootKey: string,
+    mode: ModeId,
+    specs: readonly DiatonicChordSpec[],
+    octave = 4,
+): DiatonicProgression {
+    const safeOctave = normalizeInt(octave, 4);
+    const { key } = resolveKeyScale(rootKey, mode);
+    const chords = specs.map(spec =>
+        buildDiatonicChordModel(key, mode, spec.degreeIndex, spec.octave ?? safeOctave, {
+            sevenths: spec.sevenths,
+            inversion: spec.inversion,
+        }),
+    );
+    return { rootKey: key, mode, octave: safeOctave, chords };
+}
+
+/**
+ * Transpose a key name by `semitones`. Returns the normalized key (or raw input if invalid)
+ * for 0 or octave shifts. Uses `KEYS` by default to match the app's canonical key spelling,
+ * or explicit flat/sharp tables when `preferFlats` is provided.
+ */
+export function transposeKey(
+    rootKey: string,
+    semitones: number,
+    options?: { preferFlats?: boolean },
+): string {
+    const finiteShift = normalizeInt(semitones, 0);
+    const shift = wrap(finiteShift, 12);
+    const normalized = normalizeKeyName(rootKey);
+    if (shift === 0) return normalized ?? rootKey;
+    if (!normalized) return rootKey;
+    const chroma = Note.chroma(normalized);
+    if (!Number.isFinite(chroma)) return rootKey;
+    const table = options?.preferFlats === true
+        ? FLAT_KEYS
+        : options?.preferFlats === false
+            ? SHARP_KEYS
+            : KEYS;
+    return table[wrap(chroma + shift, 12)];
+}
+
+/** Transpose a single `DiatonicChord` to `targetKey` without mutating the source chord. */
+export function transposeChord(
+    chord: DiatonicChord,
+    targetKey: string,
+    options?: { mode?: ModeId; octave?: number },
+): DiatonicChord {
+    return buildDiatonicChordModel(
+        targetKey,
+        options?.mode ?? chord.mode,
+        chord.degreeIndex,
+        options?.octave ?? chord.octave,
+        { sevenths: chord.sevenths, inversion: chord.inversion },
+    );
+}
+
+/** Transpose a `DiatonicProgression` to `targetKey` without mutating the source. */
+export function transposeProgression(
+    progression: DiatonicProgression,
+    targetKey: string,
+    options?: { mode?: ModeId; octave?: number },
+): DiatonicProgression {
+    const mode = options?.mode ?? progression.mode;
+    const octave = normalizeInt(options?.octave ?? progression.octave, 4);
+    const { key } = resolveKeyScale(targetKey, mode);
+    const chords = progression.chords.map(chord =>
+        transposeChord(chord, key, { mode, octave: options?.octave ?? chord.octave }),
+    );
+    return { rootKey: key, mode, octave, chords };
+}
+
+/**
+ * Transpose a `DiatonicProgression` by a number of semitones without mutating the source.
+ * When `options.octave` is omitted, each chord and bass voice shifts by the exact MIDI delta
+ * (including octave wraps like B3 +1 -> C4, C4 -1 -> B3, and shifts of +/-12, +/-13).
+ */
+export function transposeProgressionBySemitones(
+    progression: DiatonicProgression,
+    semitones: number,
+    options?: { preferFlats?: boolean; octave?: number },
+): DiatonicProgression {
+    const exactShift = normalizeInt(semitones, 0);
+    const targetKey = transposeKey(progression.rootKey, exactShift, {
+        preferFlats: options?.preferFlats,
+    });
+    if (options?.octave !== undefined) {
+        return transposeProgression(progression, targetKey, { octave: normalizeInt(options.octave, 4) });
+    }
+    const { key } = resolveKeyScale(targetKey, progression.mode);
+    const octave = shiftedOctave(progression.rootKey, progression.octave, exactShift);
+    const chords = progression.chords.map(chord =>
+        transposeChord(chord, key, {
+            mode: chord.mode,
+            octave: shiftedOctave(chord.rootKey, chord.octave, exactShift),
+        }),
+    );
+    return { rootKey: key, mode: progression.mode, octave, chords };
 }

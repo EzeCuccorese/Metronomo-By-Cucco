@@ -261,4 +261,51 @@ describe('PolyphonicSynth', () => {
             expect(withoutArg).toEqual([0, 0.5, 1, 1.5]);
         });
     });
+
+    describe('voicing and inversion bass', () => {
+        const sineFundamentals = () => {
+            const sines = mockAudioContext.createOscillator.mock.results
+                .map(r => r.value as any)
+                .filter(o => o.type === 'sine' && o.frequency.value > 20)
+                .map(o => o.frequency.value as number);
+            const fundamentals: number[] = [];
+            for (let i = 0; i < sines.length; i += 3) fundamentals.push(sines[i]);
+            return fundamentals;
+        };
+
+        const makeVoicing = (leading: boolean, inversion = 1) => ({
+            root: 'C',
+            inversion,
+            degreeIndex: 0,
+            sevenths: false,
+            rootKey: 'C',
+            mode: 'major' as const,
+            octave: 4,
+            leading,
+        });
+
+        it('respects exact notes and order when leading is false', () => {
+            const res = synth.playChord(['E4', 'G4', 'C5'], 2.0, 0, 'pad', ['F4', 'A4', 'C5'], 2, undefined, makeVoicing(false));
+            expect(res).toEqual(['E4', 'G4', 'C5']);
+            const freqs = sineFundamentals();
+            expect(freqs[0]).toBeCloseTo(329.63, 1); // E4
+            expect(freqs[1]).toBeCloseTo(392.0, 1); // G4
+            expect(freqs[2]).toBeCloseTo(523.25, 1); // C5
+        });
+
+        it('keeps the selected inversion bass and voice-leads upper voices when leading is true', () => {
+            const res = synth.playChord(['E3', 'G5', 'C6'], 2.0, 0, 'pad', ['F4', 'A4', 'C5'], 2, undefined, makeVoicing(true));
+            expect(res).toEqual(['E3', 'G4', 'C5']);
+            const freqs = sineFundamentals();
+            expect(freqs[0]).toBeCloseTo(164.81, 1); // E3 (fixed bass)
+            expect(freqs[1]).toBeCloseTo(392.0, 1); // G4
+            expect(freqs[2]).toBeCloseTo(523.25, 1); // C5 (common tone)
+        });
+
+        it('uses the selected inversion bass on beat 1 in zamba_base', () => {
+            synth.playChord(['E4', 'G4', 'C5'], 1.5, 0, 'zamba_base', [], 3, undefined, makeVoicing(false));
+            const freqs = sineFundamentals();
+            expect(freqs[0]).toBeCloseTo(164.81, 1); // E3 (E4 dropped one octave)
+        });
+    });
 });

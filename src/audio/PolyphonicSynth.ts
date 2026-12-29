@@ -1,6 +1,8 @@
 
 import AudioContextManager from './AudioContextManager';
 import { VoiceTracker } from './VoiceTracker';
+import type { ChordVoicing } from '../theory/harmonicRhythm';
+import { resolveChordNoteStrings } from './harmonyVoicing';
 import { midiToFrequency, noteToMidi } from './piano/notes';
 import type { PianoStyle } from './piano/pianoAccompaniment';
 
@@ -68,6 +70,7 @@ export class PolyphonicSynth {
      * @param duration original length of the harmonic segment (seconds), used for attack spacing
      * @param beats counted beats inside the segment, so rhythmic styles land on the pulse in any meter
      * @param effectiveDuration optional cut length (seconds) to silence tails and drop later attacks without compressing the rhythm
+     * @param voicing optional inversion and voice-leading metadata from `HarmonyStep.voicing`
      */
     public playChord(
         notes: string[],
@@ -77,9 +80,10 @@ export class PolyphonicSynth {
         prevNotes: string[] = [],
         beats: number = 2,
         effectiveDuration?: number,
+        voicing?: ChordVoicing,
     ) {
-        // 1. VOICE LEADING: Optimize inversions
-        const optimizedNotes = this.applyVoiceLeading(notes, prevNotes);
+        // 1. VOICE LEADING: Respect exact notes when leading=false, or keep selected bass and lead upper voices when leading=true
+        const optimizedNotes = this.applyVoiceLeading(notes, prevNotes, voicing);
         const cutoff = this.resolveCutoff(duration, effectiveDuration);
         if (cutoff <= CUTOFF_EPS || duration <= CUTOFF_EPS) return optimizedNotes;
 
@@ -123,19 +127,8 @@ export class PolyphonicSynth {
         return Math.max(0, Math.min(duration, effectiveDuration));
     }
 
-    private applyVoiceLeading(currentNotes: string[], prevNotes: string[]): string[] {
-        if (!prevNotes || prevNotes.length === 0) return currentNotes;
-
-        // Simple algorithm: Minimize total MIDI distance
-        // For each note in current chord, find octave that is closest to ANY note in prev chord? 
-        // Better: Find closest voicing for the whole chord.
-
-        // This is a complex topic. Basic heuristic:
-        // Keep the bass note (root) fixed or logical.
-        // Move upper voices to nearest neighbor.
-
-        // Simplified implementation: Center voicings around C4-C5 range
-        return currentNotes; // Placeholder for robust logic later if requested
+    private applyVoiceLeading(currentNotes: string[], prevNotes: string[], voicing?: ChordVoicing): string[] {
+        return resolveChordNoteStrings(currentNotes, prevNotes, voicing);
     }
 
     private playPad(notes: string[], duration: number, time: number, isClipped: boolean) {

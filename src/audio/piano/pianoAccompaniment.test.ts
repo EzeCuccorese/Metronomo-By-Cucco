@@ -267,4 +267,139 @@ describe('piano accompaniment', () => {
             }
         });
     });
+
+    describe('voicing and inversion bass', () => {
+        const cFirstInv = {
+            root: 'C',
+            inversion: 1,
+            degreeIndex: 0,
+            sevenths: false,
+            rootKey: 'C',
+            mode: 'major' as const,
+            octave: 4,
+            leading: false,
+        };
+
+        it('respects exact notes without reordering when leading is false (piano and piano_arpeggio)', () => {
+            const unsorted = ['E4', 'C5', 'G4'];
+            const p = buildPianoSegment('piano', {
+                chord: unsorted,
+                previous: [53, 57, 60],
+                duration: 1,
+                beats: 2,
+                pulsesPerBeat: 2,
+                voicing: { ...cFirstInv, leading: false },
+            });
+            expect(p.voicing).toEqual([64, 72, 67]); // exact E4, C5, G4 order
+            expect(p.notes[0].midi).toBe(40); // E2 inversion bass
+
+            const arp = buildPianoSegment('piano_arpeggio', {
+                chord: unsorted,
+                previous: [53, 57, 60],
+                duration: 1,
+                beats: 2,
+                pulsesPerBeat: 2,
+                voicing: { ...cFirstInv, leading: false },
+            });
+            expect(arp.notes.map(n => n.midi)).toEqual([40, 64, 72, 67]);
+        });
+
+        it('keeps the selected inversion bass while voice-leading upper voices when leading is true', () => {
+            const res = buildPianoSegment('piano', {
+                chord: ['E4', 'G4', 'C5'],
+                previous: [60, 64, 67],
+                duration: 1,
+                beats: 2,
+                pulsesPerBeat: 2,
+                voicing: { ...cFirstInv, leading: true },
+            });
+            expect(res.notes[0].midi).toBe(40); // E2 inversion bass kept
+            expect(res.voicing).toEqual([60, 64, 67]); // voice-led common tones kept
+        });
+
+        it('band styles play inversion bass on beat 1 and the chord real fifth (not bass fifth) when inverted', () => {
+            const zamba = buildPianoSegment('band_zamba', {
+                chord: ['E4', 'G4', 'C5'], // C/E
+                previous: [],
+                duration: 3,
+                beats: 3,
+                barBeats: 3,
+                barBeatOffset: 0,
+                timeSignature: [3, 4],
+                pulsesPerBeat: 2,
+                voicing: { ...cFirstInv, leading: false },
+            });
+            expect(zamba.bassLine!.map(n => n.midi)).toEqual([40, 40, 43]); // E2, E2, G2 (NOT B2=47)
+            expect(zamba.voicing).toEqual([64, 67, 72]);
+
+            const bossa = buildPianoSegment('band_bossa', {
+                chord: ['E4', 'G4', 'C5'], // C/E
+                previous: [],
+                duration: 4,
+                beats: 4,
+                barBeats: 4,
+                barBeatOffset: 0,
+                timeSignature: [4, 4],
+                pulsesPerBeat: 2,
+                voicing: { ...cFirstInv, leading: false },
+            });
+            expect(bossa.bassLine!.map(n => n.midi)).toEqual([40, 40, 43, 43]); // E2, E2, G2, G2
+        });
+
+        it('keeps all 7 attacks and inversion bass across a 7/8 bar (split 2+2+3 and full bar)', () => {
+            for (const style of ['band_zamba', 'band_bossa'] as const) {
+                const whole = buildPianoSegment(style, {
+                    chord: ['E4', 'G4', 'C5'],
+                    previous: [],
+                    duration: 3.5,
+                    beats: 7,
+                    barBeats: 7,
+                    barBeatOffset: 0,
+                    timeSignature: [7, 8],
+                    pulsesPerBeat: 2,
+                    voicing: { ...cFirstInv, leading: false },
+                });
+                expect(whole.bassLine!.map(n => n.midi)).toEqual([40, 40, 40, 40, 40, 40, 40]);
+                expect(Array.from(new Set(whole.notes.map(n => n.offset))).length).toBe(7);
+
+                const s1 = buildPianoSegment(style, {
+                    chord: ['E4', 'G4', 'C5'],
+                    previous: [],
+                    duration: 1.0,
+                    beats: 2,
+                    barBeats: 7,
+                    barBeatOffset: 0,
+                    timeSignature: [7, 8],
+                    pulsesPerBeat: 2,
+                    voicing: { ...cFirstInv, leading: true },
+                });
+                const s2 = buildPianoSegment(style, {
+                    chord: ['B3', 'D4', 'G4'],
+                    previous: s1.voicing,
+                    duration: 1.0,
+                    beats: 2,
+                    barBeats: 7,
+                    barBeatOffset: 2,
+                    timeSignature: [7, 8],
+                    pulsesPerBeat: 2,
+                    voicing: { ...cFirstInv, root: 'G', degreeIndex: 4, leading: true },
+                });
+                const s3 = buildPianoSegment(style, {
+                    chord: ['A3', 'C4', 'F4'],
+                    previous: s2.voicing,
+                    duration: 1.5,
+                    beats: 3,
+                    barBeats: 7,
+                    barBeatOffset: 4,
+                    timeSignature: [7, 8],
+                    pulsesPerBeat: 2,
+                    voicing: { ...cFirstInv, root: 'F', degreeIndex: 3, leading: false },
+                });
+                expect([...s1.bassLine!, ...s2.bassLine!, ...s3.bassLine!].map(n => n.midi)).toEqual([
+                    40, 40, 47, 47, 45, 45, 45,
+                ]);
+                expect(s3.voicing).toEqual([57, 60, 65]);
+            }
+        });
+    });
 });

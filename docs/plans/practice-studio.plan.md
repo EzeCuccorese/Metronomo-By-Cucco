@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fases 6B y 7 base integradas en `main` (PR #105–#107) · Fase 7 de 7/8 en rama local · 27 de diciembre de 2026**
+**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8 en curso (8.1 y 8.2 en rama en validación) · 29 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -186,26 +186,29 @@ Introducir variaciones reproducibles con semilla, densidad y articulación, con 
 
 Distinguir una base de percusión de un arreglo con acompañamiento. Revisar primero los 20 patrones existentes y sus imágenes. Incorporar por tandas folclore argentino, jazz, música brasileña y latina, rock, pop, funk, blues, reggae, tango, milonga y candombe. Cada ficha indica métrica, agrupación, tempo sugerido, instrumentos y variantes. Definir explícitamente las agrupaciones irregulares, por ejemplo 2+2+3 y 3+2+2.
 
-**Estado integrado y local · 27 de diciembre de 2026.** Los PR #106 y #107 están integrados en `main`, donde el catálogo conserva 25 fichas: los 20 patrones anteriores y cinco ejercicios de estudio (`jazz_swing`, `pop_straight`, `funk_sixteenths`, `reggae_one_drop`, `tango_marcato`). La rama local `feat/practice-irregular-meter-7` añade `seven_223` (2+2+3) y `seven_322` (3+2+2), reutiliza portadas existentes y llega a 27 fichas. La prueba PWA local de las 27 fichas pasó al abrirlas offline y reproducir funk y 7/8. Pasaron 1003 pruebas Vitest; la revisión visual decodificó 27/27 imágenes en 320, 390, 844 y 1440 px, sin overflow horizontal ni errores de accesibilidad, búsqueda o selección táctil. El editor móvil se verificó en Chromium y WebKit. Una sonda digital confirmó continuidad del Pad sin reataque en 2+2+3 y 3+2+2; esto no sustituye una revisión profesional. La rama de 7/8 continúa en curso; estas validaciones locales no implican que esos dos ejercicios estén integrados en `main`.
+**Estado integrado · 29 de diciembre de 2026.** Los PR #106, #107 y #108 están integrados en `main`, donde el catálogo reúne 27 fichas: los 20 patrones anteriores, cinco ejercicios de estudio (`jazz_swing`, `pop_straight`, `funk_sixteenths`, `reggae_one_drop`, `tango_marcato`) y los dos de 7/8 (`seven_223` 2+2+3 y `seven_322` 3+2+2), reutilizando portadas existentes. La continuidad del Pad quedó comprobada digitalmente para ambas agrupaciones de 7/8; esto no sustituye una revisión profesional.
 
-Siguen pendientes la revisión profesional del Pad, la evaluación de uso con músicos, las pruebas en dispositivos físicos y la revisión de agrupaciones irregulares con intérpretes, además de confirmar la procedencia y licencias de imágenes y muestras. Las portadas reutilizadas de los ejercicios de estudio y de 7/8 son provisionales; la prueba PWA no acredita su pertinencia musical ni sus derechos.
+Siguen pendientes la revisión profesional del Pad, la evaluación de uso con músicos, las pruebas en dispositivos físicos y la revisión de agrupaciones irregulares con intérpretes, además de confirmar la procedencia y licencias de imágenes y muestras. Las portadas reutilizadas de los ejercicios de estudio y de 7/8 son provisionales.
 
 **Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
 
-## Fase 8 — Laboratorio de armonía · Pendiente
+## Fase 8 — Laboratorio de armonía · En curso (8.1 y 8.2 en rama en validación)
 
 Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tensiones, sustituciones, intercambio modal y dominantes secundarios. Agregar ciclos de quintas y terceras, ejercicios aleatorios con restricciones, diapasón junto al piano y opción de ocultar el acorde siguiente.
 
 **Entregas pequeñas.** Cada entrega agrega sus pruebas antes de pasar a la siguiente:
 
-1. **Modelo de acorde transportable** — `src/theory/harmony.ts` y `harmony.test.ts`: representar función, cifrado, intervalos, bajo e inversión; cubrir escritura enarmónica y acordes en las doce tonalidades.
-2. **Inversiones y conducción** — `src/audio/piano/notes.ts`, acompañamiento y `HarmonyBuilder`: probar inversiones, notas comunes, registro y bajo; verificar visualmente la inversión elegida y escuchar en render offline que coincida con el teclado.
-3. **Vocabulario no diatónico** — teoría, estado persistido y `HarmonyBuilder`: incorporar por separado tensiones, dominantes secundarios/sustituciones e intercambio modal; probar cifrado, función y transposición, mostrar cada tipo sin perder secuencias anteriores y comparar las notas dibujadas con audio offline.
-4. **Ciclos de quintas y terceras** — módulo puro de ciclos y editor: definir dirección y recorrido, probar cobertura y retorno, revisar controles accesibles y confirmar raíces, bajos y ataques en una reproducción de prueba.
-5. **Ejercicios aleatorios restringidos** — generador puro, estado y vista de práctica: probar repetibilidad con semilla, restricciones satisfechas e imposibles; verificar controles y estados accesibles, y que la secuencia reproducida sea la mostrada.
-6. **Diapasón junto al piano** — componente de diapasón y `PianoPanel`: definir afinación y mapa cuerda/traste; probar alturas y rangos, cotejar visualmente las notas resaltadas en ambas vistas a 320, 390, 844 y 1440 px, y escuchar que ambas disparen el mismo MIDI.
-7. **Ocultar acorde siguiente** — estado, `HarmonyBuilder`, `StageMode` y `PlayRoom`: probar que el control oculte también cualquier anuncio accesible del próximo acorde sin alterar la progresión; comparar vistas visible/oculta y verificar que audio y tiempos no cambien.
-8. **Integración por métrica** — grilla, sincronización, scheduler y pruebas de componentes/audio: verificar posiciones de ataque y reinicio en métricas simples, compuestas y agrupaciones irregulares; comprobar que piano y diapasón resalten el acorde correcto y que el render offline conserve notas, bajo y tiempos.
+1. **Modelo de acorde transportable** *(implementada en rama, en validación)* — `src/theory/harmony.ts`, `src/theory/harmonicRhythm.ts` y pruebas unitarias: representa función, cifrado, intervalos, bajo e inversión; cubre escritura enarmónica y acordes en las doce tonalidades.
+2. **Inversiones y conducción** *(implementada en rama, en validación)* — `src/audio/harmonyVoicing.ts`, `src/audio/piano/notes.ts`, `PolyphonicSynth`, `pianoAccompaniment`, `Scheduler` y `HarmonyBuilder`:
+   - Los pasos con `voicing` permiten elegir inversión y conducción opcional (`leading`). Con `leading: false` se respetan las notas y el orden exactos; con `leading: true` se mantiene fijo el bajo seleccionado y se conducen las voces superiores por notas comunes y registro. Sin `voicing`, se conserva el comportamiento previo.
+   - En `band_zamba` y `band_bossa` invertidos el bajo alternado usa la quinta real de `voicing.root` (o la raíz si no hay quinta justa); en 7/8 aplica el patrón neutral por pulso preservando los 7 ataques y sus voicings.
+   - Incluye prueba permanente `src/audio/harmonyVoicing.browser.test.ts` (`OfflineAudioContext` real) pendiente de ejecución en CI; sin escucha humana ni CI verde prometidos todavía.
+3. **Vocabulario no diatónico** *(pendiente)* — teoría, estado persistido y `HarmonyBuilder`: incorporar por separado tensiones, dominantes secundarios/sustituciones e intercambio modal; probar cifrado, función y transposición, mostrar cada tipo sin perder secuencias anteriores y comparar las notas dibujadas con audio offline.
+4. **Ciclos de quintas y terceras** *(pendiente)* — módulo puro de ciclos y editor: definir dirección y recorrido, probar cobertura y retorno, revisar controles accesibles y confirmar raíces, bajos y ataques en una reproducción de prueba.
+5. **Ejercicios aleatorios restringidos** *(pendiente)* — generador puro, estado y vista de práctica: probar repetibilidad con semilla, restricciones satisfechas e imposibles; verificar controles y estados accesibles, y que la secuencia reproducida sea la mostrada.
+6. **Diapasón junto al piano** *(pendiente)* — componente de diapasón y `PianoPanel`: definir afinación y mapa cuerda/traste; probar alturas y rangos, cotejar visualmente las notas resaltadas en ambas vistas a 320, 390, 844 y 1440 px, y escuchar que ambas disparen el mismo MIDI.
+7. **Ocultar acorde siguiente** *(pendiente)* — estado, `HarmonyBuilder`, `StageMode` y `PlayRoom`: probar que el control oculte también cualquier anuncio accesible del próximo acorde sin alterar la progresión; comparar vistas visible/oculta y verificar que audio y tiempos no cambien.
+8. **Integración por métrica** *(pendiente)* — grilla, sincronización, scheduler y pruebas de componentes/audio: verificar posiciones de ataque y reinicio en métricas simples, compuestas y agrupaciones irregulares; comprobar que piano y diapasón resalten el acorde correcto y que el render offline conserve notas, bajo y tiempos.
 
 **Salida.** Transportar una progresión a doce tonalidades conservando función, bajo e intervalos. Comparar las notas de piano, diapasón y reproducción en métricas simples, compuestas e irregulares.
 

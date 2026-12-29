@@ -1,0 +1,93 @@
+import { describe, it, expect } from 'vitest';
+import { createVoicedStep, symbolForStep } from './chordVoicing';
+import { isHarmonyStep, type HarmonyStep } from './harmonicRhythm';
+import { buildDiatonicChordModel, chordSymbol } from './harmony';
+
+describe('chordVoicing', () => {
+    it('creates a first-inversion Dm7/F step using the diatonic chord model', () => {
+        const voiced = createVoicedStep('C', 'major', 1, 4, true, 1, false);
+        const step: HarmonyStep = { ...voiced, durationUnits: 2, pulses: 4 };
+
+        expect(step.degree).toBe('ii7');
+        expect(step.notes).toEqual(['F4', 'A4', 'C5', 'D5']);
+        expect(step.voicing).toEqual({
+            root: 'D',
+            inversion: 1,
+            degreeIndex: 1,
+            sevenths: true,
+            rootKey: 'C',
+            mode: 'major',
+            octave: 4,
+            leading: false,
+        });
+        expect(isHarmonyStep(step)).toBe(true);
+        expect(symbolForStep(step)).toBe('Dm7/F');
+    });
+
+    it('supports triad and seventh inversions and clamps out-of-range inversions', () => {
+        const triad1 = createVoicedStep('C', 'major', 0, 4, false, 1, true);
+        expect(triad1.notes).toEqual(['E4', 'G4', 'C5']);
+        expect(triad1.voicing?.inversion).toBe(1);
+        expect(triad1.voicing?.leading).toBe(true);
+        expect(symbolForStep({ ...triad1, durationUnits: 2 })).toBe('C/E');
+
+        const triadClamped = createVoicedStep('C', 'major', 0, 4, false, 5, false);
+        expect(triadClamped.voicing?.inversion).toBe(2);
+        expect(triadClamped.notes).toEqual(['G4', 'C5', 'E5']);
+        expect(symbolForStep({ ...triadClamped, durationUnits: 2 })).toBe('C/G');
+
+        const seventh3 = createVoicedStep('C', 'major', 1, 4, true, 3, true);
+        expect(seventh3.voicing?.inversion).toBe(3);
+        expect(seventh3.notes).toEqual(['C5', 'D5', 'F5', 'A5']);
+        expect(symbolForStep({ ...seventh3, durationUnits: 2 })).toBe('Dm7/C');
+
+        const seventhClamped = createVoicedStep('C', 'major', 1, 4, true, 9, false);
+        expect(seventhClamped.voicing?.inversion).toBe(3);
+
+        const negativeClamped = createVoicedStep('C', 'major', 1, 4, true, -2, false);
+        expect(negativeClamped.voicing?.inversion).toBe(0);
+        expect(symbolForStep({ ...negativeClamped, durationUnits: 2 })).toBe('Dm7');
+    });
+
+    it('preserves theoretical root and bass spelling for double-accidental chords', () => {
+        const model = buildDiatonicChordModel('G#', 'harmonic_minor', 6, 4, {
+            sevenths: true,
+            inversion: 1,
+        });
+        const voiced = createVoicedStep('G#', 'harmonic_minor', 6, 4, true, 1, false);
+        const step: HarmonyStep = { ...voiced, durationUnits: 2 };
+
+        expect(model.root).toBe('F##');
+        expect(step.voicing?.root).toBe('F##');
+        expect(symbolForStep(step)).toBe(model.symbol);
+        expect(symbolForStep(step)).toContain(`${model.baseSymbol}/${model.bass}`);
+    });
+
+    it('falls back to pitch-based detection for legacy steps without voicing', () => {
+        const legacy: HarmonyStep = {
+            degree: 'ii7',
+            notes: ['F4', 'A4', 'C5', 'D5'],
+            durationUnits: 2,
+        };
+        expect(symbolForStep(legacy)).toBe(chordSymbol(legacy.notes));
+    });
+
+    it('uses the known root when voicing inversion drifts and avoids stale symbols when transposed', () => {
+        const base = createVoicedStep('C', 'major', 1, 4, true, 0, false);
+        const driftedInversion: HarmonyStep = {
+            ...base,
+            notes: ['F4', 'A4', 'C5', 'D5'],
+            durationUnits: 2,
+        };
+        expect(symbolForStep(driftedInversion)).toBe('Dm7/F');
+
+        const transposedWithoutVoicingUpdate: HarmonyStep = {
+            ...base,
+            notes: ['G4', 'B4', 'D5', 'E5'],
+            durationUnits: 2,
+        };
+        expect(symbolForStep(transposedWithoutVoicingUpdate)).toBe(
+            chordSymbol(['G4', 'B4', 'D5', 'E5'], 'D'),
+        );
+    });
+});

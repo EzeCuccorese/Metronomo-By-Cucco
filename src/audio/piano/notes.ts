@@ -96,6 +96,45 @@ export function voiceLead(chord: readonly number[], previous: readonly number[],
     return Array.from(new Set(voiced)).sort((a, b) => a - b);
 }
 
+/**
+ * Keeps the first chord tone (`chord[0]`) fixed as the bass voice and voice-leads the
+ * upper voices strictly above it inside `[Math.max(low, bass + 1), Math.max(high, upperLow + 11)]`.
+ * Common tones stay in place and other upper voices move to the nearest octave.
+ */
+export function voiceLeadWithFixedBass(
+    chord: readonly number[],
+    previous: readonly number[],
+    low = 48,
+    high = 79,
+): number[] {
+    if (chord.length === 0) return [];
+    const [bass, ...upper] = chord;
+    if (upper.length === 0) return [bass];
+    if (previous.length === 0) return [bass, ...upper];
+
+    const prevUpper = previous.length > 1 ? previous.slice(1) : previous;
+    const center = prevUpper.reduce((s, n) => s + n, 0) / prevUpper.length;
+    const upperLow = Math.max(low, bass + 1);
+    const upperHigh = Math.max(high, upperLow + 11);
+
+    const voicedUpper = upper.map(note => {
+        const pc = pitchClass(note);
+        let best = note;
+        let bestCost = Infinity;
+        for (let candidate = upperLow + pitchClass(pc - upperLow); candidate <= upperHigh; candidate += 12) {
+            const nearest = Math.min(...prevUpper.map(p => Math.abs(p - candidate)));
+            const cost = nearest + Math.abs(candidate - center) * 0.25;
+            if (cost < bestCost) {
+                bestCost = cost;
+                best = candidate;
+            }
+        }
+        return best;
+    });
+
+    return [bass, ...Array.from(new Set(voicedUpper)).sort((a, b) => a - b)];
+}
+
 // --- Computer keyboard ---
 
 /** KeyboardEvent.code -> semitones above the lowest visible C. */

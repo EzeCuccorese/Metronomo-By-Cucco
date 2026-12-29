@@ -1,5 +1,17 @@
 import { getGroupCount, getMeterGrouping, type TimeSignature } from '../rhythms/meter';
-import { isNumber, isPlainObject, isString } from '../state/storage';
+import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
+import { buildDiatonicChordModel, isModeId, type ModeId } from './harmony';
+
+export interface ChordVoicing {
+    root: string;
+    inversion: number;
+    degreeIndex: number;
+    sevenths: boolean;
+    rootKey: string;
+    mode: ModeId;
+    octave: number;
+    leading: boolean;
+}
 
 export interface HarmonyStep {
     degree: string;
@@ -8,6 +20,8 @@ export interface HarmonyStep {
     durationUnits: number;
     /** Explicit counted beats, including dotted quarters in compound meters. */
     pulses?: number;
+    /** Optional theoretical voicing metadata preserved across edits and backups. */
+    voicing?: ChordVoicing;
 }
 
 export interface HarmonyGrid {
@@ -17,12 +31,40 @@ export interface HarmonyGrid {
     attackSlots?: number[];
 }
 
+const isPitchClass = (v: unknown): v is string => isString(v) && /^[A-G](#|##|b|bb)?$/.test(v);
+
+const isIntInRange = (v: unknown, min: number, max: number): v is number =>
+    isNumber(v) && Number.isInteger(v) && v >= min && v <= max;
+
+const hasValidInversion = (inversion: unknown, sevenths: boolean): inversion is number =>
+    isIntInRange(inversion, 0, sevenths ? 3 : 2);
+
+const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknown> & ChordVoicing =>
+    isPitchClass(v.root) &&
+    isPitchClass(v.rootKey) &&
+    isModeId(v.mode) &&
+    isIntInRange(v.degreeIndex, 0, 6) &&
+    isBoolean(v.sevenths) &&
+    isIntInRange(v.octave, 0, 8) &&
+    hasValidInversion(v.inversion, v.sevenths) &&
+    isBoolean(v.leading);
+
+const matchesDiatonicRoot = (voicing: ChordVoicing): boolean =>
+    buildDiatonicChordModel(voicing.rootKey, voicing.mode, voicing.degreeIndex, voicing.octave, {
+        sevenths: voicing.sevenths,
+        inversion: voicing.inversion,
+    }).root === voicing.root;
+
+export const isChordVoicing = (v: unknown): v is ChordVoicing =>
+    isPlainObject(v) && hasVoicingShape(v) && matchesDiatonicRoot(v);
+
 const validPulses = (v: unknown) => isNumber(v) && Number.isInteger(v) && v >= 1 && v <= 32;
 
 export const isHarmonyStep = (v: unknown): v is HarmonyStep =>
     isPlainObject(v) && isString(v.degree) && Array.isArray(v.notes) && v.notes.every(isString) &&
     isNumber(v.durationUnits) && [1, 2, 4, 8].includes(v.durationUnits) &&
-    (v.pulses === undefined || validPulses(v.pulses));
+    (v.pulses === undefined || validPulses(v.pulses)) &&
+    (v.voicing === undefined || isChordVoicing(v.voicing));
 
 export const isHarmonySequence = (v: unknown): v is HarmonyStep[] => Array.isArray(v) && v.every(isHarmonyStep);
 

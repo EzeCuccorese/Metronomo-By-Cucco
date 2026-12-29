@@ -2,7 +2,7 @@
 
 Metrónomo profesional y entrenador rítmico para músicos, con foco en ritmos folclóricos argentinos y latinoamericanos. Es una PWA: se instala en el celular o la PC desde el navegador y funciona sin conexión.
 
-> **Estado · 27 de diciembre de 2026.** Los PR #106 y #107 están integrados en `main`, que conserva 25 fichas. La rama local `feat/practice-irregular-meter-7` agrega dos ejercicios de acentos en 7/8 y llega a 27 fichas; reutiliza portadas ya existentes. La prueba PWA local con 27 fichas, funk y 7/8 pasó; también pasaron 1003 pruebas Vitest. La prueba visual decodificó 27/27 imágenes en 320, 390, 844 y 1440 px, sin overflow ni errores de accesibilidad, búsqueda o selección táctil; el editor móvil pasó en Chromium y WebKit. La continuidad del Pad quedó verificada digitalmente para ambas agrupaciones de 7/8. Siguen pendientes la revisión profesional del Pad, las pruebas en dispositivos físicos y confirmar las licencias de imágenes y muestras. La rama 7/8 continúa en curso; estas validaciones locales no implican que esté integrada en `main`.
+> **Estado · 29 de diciembre de 2026.** Los PR #106, #107 y #108 (ejercicios de acentos en 7/8 `seven_223` y `seven_322`) están integrados en `main`, que ahora reúne 27 fichas; las portadas reutilizadas siguen siendo provisionales. La **Fase 8 (Laboratorio de armonía)** está en curso en rama local: las entregas **8.1** (modelo de acorde transportable) y **8.2** (inversiones y conducción opcional) están implementadas y en validación, mientras que **8.3** en adelante siguen pendientes. No se promete aún CI verde ni escucha humana de las inversiones. Siguen pendientes la revisión profesional del Pad, las pruebas en dispositivos físicos, la ejecución de las pruebas de navegador de voicing en CI y confirmar las licencias de imágenes y muestras.
 
 ## Funciones
 
@@ -14,6 +14,7 @@ Metrónomo profesional y entrenador rítmico para músicos, con foco en ritmos f
 - **Compases compuestos.** El BPM siempre se refiere a la negra (♩). En 6/8 y 12/8 se muestra además el pulso con puntillo (♩.) y el click acentúa los grupos.
 - **Mixer.** Volumen, paneo (mouse, touch o teclado), mute por canal y vúmetros.
 - **Constructor armónico.** Progresiones por grados con acompañamiento (pad, negras, contratiempos, arpegio, base de zamba, **piano**: bajo + acordes o arpegio, con conducción de voces).
+  - *Inversiones y conducción (Fase 8.2, en rama en validación).* Los pasos con metadata `voicing` permiten elegir inversión (fundamental, 1.ª, 2.ª o 3.ª para séptimas) y conducción opcional (`leading`): desactivada respeta las notas exactas en su orden; activada mantiene el bajo seleccionado y conduce las voces superiores por notas comunes y registro. Los pasos sin `voicing` conservan el comportamiento previo. En `band_zamba` y `band_bossa` el bajo alternado usa la quinta real de la raíz (o la raíz si no hay quinta justa); en 7/8 usa el patrón neutral por pulso.
 - **Piano.** Piano de cola sampleado (Salamander Grand Piano) con canal propio en el mixer.
   - Teclado en pantalla de 2 octavas (mouse, touch multitáctil y glissando), con los nombres de las notas en español.
   - Resalta en vivo las notas del acorde que está sonando y, si querés, la escala del tono.

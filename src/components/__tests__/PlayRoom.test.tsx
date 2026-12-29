@@ -70,4 +70,66 @@ describe('PlayRoom', () => {
         expect(document.querySelector('.room-chords span[aria-current="true"]')).toHaveTextContent('V');
         expect(document.querySelector('.room-beats .lit')).toBe(screen.getByLabelText('3 pulsos').children[0]);
     });
+
+    it('shows chord symbol with bass for voiced inverted chords', () => {
+        const pattern: RhythmPattern = {
+            id: 'rock_basic',
+            name: 'Rock',
+            description: 'Base rock.',
+            timeSignature: [4, 4],
+            subdivision: 4,
+            instruments: ['kick', 'hihat'],
+            steps: [],
+            countingMode: 'numbers',
+        };
+        const sequence = [
+            {
+                id: 'a',
+                degree: 'I',
+                durationUnits: 2,
+                notes: ['E4', 'G4', 'C5'],
+                voicing: {
+                    root: 'C',
+                    inversion: 1,
+                    degreeIndex: 0,
+                    sevenths: false,
+                    rootKey: 'C',
+                    mode: 'major',
+                    octave: 4,
+                    leading: false,
+                },
+            },
+        ];
+        const library = {
+            active: null,
+            last: null,
+            bpm: 100,
+            harmony: { settings: { rootKey: 'C', sequence } },
+        } as unknown as ExerciseLibrary;
+        const mixer = {
+            visibleChannels: [],
+            channelLabels: {},
+            toggleMute: vi.fn(),
+        } as unknown as MixerApi;
+        const store = createPlaybackStore();
+        render(
+            <PlaybackContext.Provider value={store}>
+                <PlayRoom
+                    pattern={pattern}
+                    library={library}
+                    mixer={mixer}
+                    playing={false}
+                    locked={false}
+                    toggle={vi.fn()}
+                    nudge={vi.fn()}
+                    tap={vi.fn()}
+                    stage={vi.fn()}
+                    browse={vi.fn()}
+                    edit={vi.fn()}
+                    clock={<span />}
+                ><span /></PlayRoom>
+            </PlaybackContext.Provider>
+        );
+        expect(document.querySelector('.room-chords span')).toHaveTextContent('C/EI');
+    });
 });
