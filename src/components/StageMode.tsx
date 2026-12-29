@@ -91,6 +91,7 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
   return (
     <>
       <Box
+        className="stage-mode-content"
         data-downbeat={downbeat}
         sx={{
           height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
@@ -114,11 +115,15 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
         </Box>
 
         {controls}
-        <Box sx={{ flex: 1, minHeight: controls ? 166 : 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: chordLabel ? '1vmin' : 'min(2.5vmin, 20px)', textAlign: 'center' }}>
+        <Box sx={{
+          flex: 1, minHeight: controls ? 166 : 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+          gap: chordLabel ? '1vmin' : 'min(2.5vmin, 20px)', textAlign: 'center',
+          '@media(max-height:480px) and (min-width:640px)': { minHeight: 0, gap: 0 },
+        }}>
           <Box role="img" aria-label={isPlaying ? `Pulso ${current + 1} de ${beats}` : `${beats} pulsos por compás`} data-testid="stage-beats" sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 'min(3vmin, 28px)' }}>
             {Array.from({ length: beats }, (_, i) => {
               const lit = i === current;
-              const size = `clamp(36px, ${Math.min(16, 90 / beats)}vmin, 140px)`;
+              const size = `clamp(32px, ${Math.min(16, 90 / beats)}vmin, var(--stage-beat-limit, 140px))`;
               return (
                 <Box
                   key={i}
@@ -136,21 +141,21 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
             })}
           </Box>
 
-          <Typography data-testid="stage-bpm" aria-label={`${bpm} BPM`} sx={{ fontFamily: '"Share Tech Mono", monospace', fontWeight: 900, color: 'var(--skin-accent)', lineHeight: 1, fontSize: chordLabel ? 'clamp(80px, 19vmin, 180px)' : 'clamp(80px, 30vmin, 340px)' }}>
+          <Typography data-testid="stage-bpm" aria-label={`${bpm} BPM`} sx={{ fontFamily: '"Share Tech Mono", monospace', fontWeight: 900, color: 'var(--skin-accent)', lineHeight: 1, fontSize: chordLabel ? 'clamp(var(--stage-bpm-min, 80px), 19vmin, var(--stage-bpm-max, 180px))' : 'clamp(80px, 30vmin, 340px)' }}>
             {bpm}
           </Typography>
           <Typography sx={{ ...(controls && { '@media(max-height:480px)': { display: 'none' } }), color: 'text.primary', fontWeight: 700, fontSize: 'clamp(18px, 4.5vmin, 44px)' }}>
             {pattern.name}
           </Typography>
           {chordLabel && (
-            <Typography data-testid="stage-chord" sx={{ color: 'var(--skin-accent-strong)', fontWeight: 800, fontSize: 'clamp(28px, 8vmin, 84px)', lineHeight: 1.1 }}>
+            <Typography data-testid="stage-chord" sx={{ color: 'var(--skin-accent-strong)', fontWeight: 800, fontSize: 'clamp(var(--stage-chord-min, 28px), 8vmin, var(--stage-chord-max, 84px))', lineHeight: 1.1 }}>
               {chordLabel}
               {upcoming && <Box component="span" sx={{ ml: 2, fontSize: '0.58em', color: 'text.secondary' }}>Sigue {upcoming}</Box>}
             </Typography>
           )}
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'min(4vmin, 32px)' }}>
+        <Box className="stage-transport" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'min(4vmin, 32px)' }}>
           <BpmStepButton direction={-1} onStep={onNudgeBpm} disabled={tempoLocked} size={64} testId="stage-bpm-down" />
           <Button
             variant="contained"
