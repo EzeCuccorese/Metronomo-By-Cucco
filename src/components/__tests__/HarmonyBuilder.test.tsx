@@ -426,4 +426,53 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         expect(screen.getByText('Imaj7')).toBeInTheDocument();
         expect(screen.getByText('Cmaj7')).toBeInTheDocument();
     });
+
+    it('previews and appends key cycles with unique ids, preserving existing sequence and 7/8 meter', async () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            {
+                id: 'existing-1',
+                degree: 'I',
+                durationUnits: 2,
+                notes: ['C4', 'E4', 'G4'],
+            },
+        ]));
+        renderBuilder([7, 8], [2, 2, 3]);
+
+        const toggle = screen.getByRole('button', { name: 'Ciclos de tonalidades' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText(/Tónicas de cada tonalidad/)).toBeInTheDocument();
+        expect(screen.getByText(/Independiente de Función/)).toBeInTheDocument();
+
+        // Default: Quintas ascending -> 12 keys
+        const preview = screen.getByTestId('harmony-cycle-preview');
+        expect(preview.textContent?.split(' → ')).toHaveLength(12);
+        expect(screen.getByRole('button', { name: 'Agregar ciclo de 12 acordes' })).toBeInTheDocument();
+
+        // Switch to Terceras mayores -> 3 keys
+        await choose('Intervalo', 'Terceras mayores');
+        const majorThirds = preview.textContent?.split(' → ') ?? [];
+        expect(majorThirds).toHaveLength(3);
+        expect(majorThirds[0]).toBe('C');
+
+        // Enable Séptimas and keep Intercambio modal active: cycle must remain independent of Función
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        await choose('Función', 'Intercambio modal');
+        await choose('Inversión', '1ª inv.');
+        await choose('Dirección', 'Descendente');
+        const previewDesc = preview.textContent?.split(' → ') ?? [];
+        expect(previewDesc).toHaveLength(3);
+        expect(previewDesc[0]).toBe('Cmaj7/E');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar ciclo de 3 acordes' }));
+        const saved = stored('harmony.sequence');
+        expect(saved).toHaveLength(4);
+        expect(saved[0].id).toBe('existing-1');
+        expect(saved.slice(1).every((s: { durationUnits: number }) => s.durationUnits === 2)).toBe(true);
+        expect(saved.slice(1).every((s: { voicing?: { borrowed?: unknown; applied?: unknown; degreeIndex: number } }) =>
+            s.voicing?.degreeIndex === 0 && !s.voicing.borrowed && !s.voicing.applied)).toBe(true);
+        expect(new Set(saved.map((s: { id: string }) => s.id)).size).toBe(4);
+        expect(screen.getByText(/Vuelta · 4 compases/)).toBeInTheDocument();
+    });
 });
