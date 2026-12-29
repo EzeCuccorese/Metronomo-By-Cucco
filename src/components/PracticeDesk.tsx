@@ -5,6 +5,7 @@ import type { ExerciseLibrary } from '../hooks/useExercises';
 import type { RoutineControls } from '../hooks/useRoutines';
 import { formatTime } from '../hooks/usePomodoro';
 import { transpose } from '../theory/transpose';
+import { StudyProgress } from './StudyProgress';
 import './practice.css';
 
 export interface DeskProps {
@@ -80,8 +81,16 @@ function Logbook({ library, routine }: DeskProps) {
     const [notes, write] = useState('');
     const [result, rate] = useState('En proceso');
     const [filter, choose] = useState('');
+    const [pendingRecord, openRecord] = useState<{ id: string; request: number } | null>(null);
+    const nextRecordRequest = useRef(0);
+    const scrolledRequest = useRef(0);
     const lastSubmission = useRef<{ exercise: string; result: string; notes: string; at: number } | null>(null);
     return <Stack spacing={1.5}>
+        <StudyProgress history={routine.history} onOpenRecord={id => {
+            nextRecordRequest.current += 1;
+            openRecord({ id, request: nextRecordRequest.current });
+            choose('');
+        }} />
         {library.active && <>
             <b>{library.active.title} · {library.bpm} BPM</b>
             <TextField label="Notas personales" multiline value={notes} onChange={e => write(e.target.value)} />
@@ -112,7 +121,13 @@ function Logbook({ library, routine }: DeskProps) {
             {library.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
         {!routine.history.length && <p>Cargá un ejercicio y registrá cómo te salió al terminar.</p>}
-        {routine.history.filter(entry => !filter || filter === entry.exercise).map(entry => <article key={entry.id}>
+        {routine.history.filter(entry => !filter || filter === entry.exercise).map(entry => <article key={entry.id} id={`study-log-${encodeURIComponent(entry.id)}`} tabIndex={-1}
+            ref={element => {
+                if (!element || pendingRecord?.id !== entry.id || scrolledRequest.current === pendingRecord.request) return;
+                element.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+                element.focus({ preventScroll: true });
+                scrolledRequest.current = pendingRecord.request;
+            }}>
             <b>{entry.session?.title ?? library.items.find(item => item.id === entry.exercise)?.title ?? 'Ejercicio archivado'} · {entry.bpm} BPM</b>
             <div>{new Date(entry.date).toLocaleDateString('es-AR')} · {entry.result || 'Sin autoevaluación'}</div>
             {entry.session && <SessionMeasures session={entry.session} />}
