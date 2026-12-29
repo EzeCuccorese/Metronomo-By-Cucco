@@ -1,10 +1,10 @@
 # Fase 7 · Auditoría de portadas locales
 
-**Fecha:** 27-12-2026 · **Alcance:** inventario original de 20 presets y adenda de cinco estilos de estudio, archivos WebP locales, peso, dimensiones, evidencia de procedencia en el repo y comprobaciones offline. No se modificaron la app, `dist` ni imágenes.
+**Fecha:** 27-12-2026 · **Alcance:** inventario original de 20 presets, cinco estilos de estudio integrados en `main` y dos fichas 7/8 en la rama local `feat/practice-irregular-meter-7`; archivos WebP locales, peso, dimensiones, evidencia de procedencia en el repo y comprobaciones offline. No se modificaron la app, `dist` ni imágenes para esta auditoría.
 
 ## Resultado
 
-El inventario original de 20 presets apunta a 12 rutas locales: 11 portadas de género y la imagen del metrónomo. Las 12 existen, se decodificaron online y offline y suman **2.121.868 bytes** (2,02 MiB) en los archivos fuente. En esa pasada el service worker del preview de producción quedó activo, controló una recarga offline y se midió señal digital al iniciar Rock Estándar. La adenda registra cinco estilos nuevos y eleva la lista esperada a 25 fichas y 15 rutas; esta tarea no ejecutó tests ni build.
+Los 20 presets base apuntan a 12 rutas locales: 11 portadas de género y la imagen del metrónomo. Las 12 existen, se decodificaron online y offline y suman **2.121.868 bytes** (2,02 MiB) en los archivos fuente. En esa pasada el service worker del preview de producción quedó activo, controló una recarga offline y se midió señal digital al iniciar Rock Estándar. Cinco estilos de estudio integrados en `main` llevan el catálogo a 25 fichas y 15 rutas. En la rama local de 7/8 hay dos fichas más, ambas reutilizan `public/instruments/hihat.webp`; el catálogo local llega a 27 sin incorporar otra ruta.
 
 La prueba valida disponibilidad y decodificación; no acredita autoría, licencia, permiso de redistribución ni representatividad musical. La lectura visual es una revisión editorial preliminar, no una evaluación de músicos.
 
@@ -20,7 +20,16 @@ La prueba valida disponibilidad y decodificación; no acredita autoría, licenci
 | `reggae_one_drop` | Reggae one drop | `public/instruments/hihat.webp` | 59.698 B | 1024×1024 | Imagen genérica de hi-hat; no distingue el patrón one drop. |
 | `tango_marcato` | Tango marcato | `public/genres/genre_milonga.webp` | 221.958 B | 1264×848 | Pareja en una milonga urbana; plausible como referencia de tango, pendiente de aprobación. |
 
-Las cinco fichas reutilizan cuatro rutas. Tres (`kick`, `snare`, `hihat`) no estaban en las 12 rutas únicas del inventario original; la cuarta (`genre_milonga`) ya se compartía con presets existentes. El conjunto ampliado suma 15 rutas únicas y **2.303.874 bytes** en fuente. La procedencia/licencia de estos recursos también sigue sin confirmar.
+Las cinco fichas integradas reutilizan cuatro rutas. Tres (`kick`, `snare`, `hihat`) no estaban en las 12 rutas únicas del inventario original; la cuarta (`genre_milonga`) ya se compartía con presets existentes. El conjunto integrado de 25 suma 15 rutas únicas y **2.303.874 bytes** en fuente. En la rama 7/8, `seven_223` y `seven_322` comparten la portada local `hihat.webp`; las portadas existentes también siguen pendientes de confirmación de procedencia y licencia.
+
+### Adenda local · Dos ejercicios de acentos 7/8
+
+Estas fichas están en `feat/practice-irregular-meter-7`, todavía no en `main`. Ambas usan siete pasos, la misma instrumentación y tempo, y la portada provisional ya utilizada por el ejercicio reggae.
+
+| ID | Agrupación | Portada reutilizada | Estado |
+|---|---|---|---|
+| `seven_223` | 2+2+3 | `public/instruments/hihat.webp` | Local; revisión musical y licencia pendientes. |
+| `seven_322` | 3+2+2 | `public/instruments/hihat.webp` | Local; revisión musical y licencia pendientes. |
 
 ## Asociaciones auditadas
 
@@ -65,16 +74,16 @@ La prueba permanente de service worker vive en [`e2e/pwa-sw.spec.ts`](../../e2e/
 pnpm exec playwright test e2e/pwa-sw.spec.ts --project=pwa-service-worker --grep "opens every expected style cover"
 ```
 
-La configuración de Playwright ejecuta el build de producción y levanta el preview si no encuentra uno activo. El caso compara contra una lista explícita de 25 IDs esperados, exige que la lista y el catálogo no estén vacíos ni tengan IDs duplicados y compara el conjunto visible de tarjetas con el catálogo. Instala/controla el service worker con red, selecciona Metrónomo y verifica `metronome_4_4` sin abrir la biblioteca online; después pasa offline, recarga, abre la biblioteca por primera vez sin red y decodifica todas las portadas. Elige `funk_sixteenths`, verifica el ID seleccionado, silencia `click` y mide salida de la base con el `AudioProbe`; la señal debe superar `AUDIBLE`, sin fijar valores RMS variables.
+La configuración de Playwright ejecuta el build de producción y levanta el preview si no encuentra uno activo. La prueba compara la biblioteca con una lista explícita de IDs y comprueba que no haya vacíos ni duplicados. En `main` la lista tiene 25 IDs; en `feat/practice-irregular-meter-7` tiene 27, incluidas `seven_223` y `seven_322`. Instala/controla el service worker con red, selecciona Metrónomo y verifica `metronome_4_4` sin abrir la biblioteca online; después pasa offline, recarga, abre la biblioteca por primera vez sin red y decodifica todas las portadas. La ejecución local reportada para las 27 fichas reprodujo `funk_sixteenths` y `seven_223` sin red y midió salida superior a `AUDIBLE` con `AudioProbe` y click silenciado.
 
-**Validación local reportada por coordinación:** la prueba PWA de 25 estilos pasó (1/1) y la suite E2E completa pasó 231 pruebas y omitió 50. Esas ejecuciones son anteriores a correcciones de caja y ride; repetirlas después de esos cambios. La aprobación es local y no afirma un merge.
+**Validación de catálogo:** PR #106 y #107 están integrados en `main`, que mantiene 25 fichas. La prueba PWA local de 27 fichas, incluyendo reproducción offline de funk y 7/8, pasó (1/1); esta validación no implica que la rama 7/8 esté integrada. La suite E2E completa reportó anteriormente 231 aprobadas y 50 omitidas; no se afirma aquí que esa suite se haya repetido para la rama 7/8. La prueba visual digital de la rama decodificó 27/27 imágenes en 320×568, 390×844, 844×390 y 1440×900; no detectó overflow horizontal ni errores de axe, búsqueda o selección táctil de `seven_322`.
 
-**Historial visual del catálogo original de 20 fichas:** en 320×568, 390×844, 844×390 y 1440×900 se decodificaron las 20 portadas; `document.scrollWidth` y el ancho desplazable del contenido de la biblioteca coincidieron con el viewport, sin overflow horizontal. La búsqueda por teclado de `batucada` devolvió Samba Brasilera y Enter activó la tarjeta. Axe no reportó violaciones. Esa pasada no cubre los cinco estilos de estudio y no se repitió con 25 en esta tarea.
+**Editor móvil:** en Chromium y WebKit a 390×844 se recorrieron las vistas sin agrupar, 2+2+3 y 3+2+2, volviendo a sin agrupar; cada estado tuvo una vuelta de audio digital. Se comprobaron etiquetas, posiciones de acento, velocidades del clic y señal en las 16 combinaciones de navegador y estado. Esta es una comprobación automatizada de interfaz y salida digital, no una evaluación profesional ni una prueba acústica en dispositivos físicos.
 
 ## Límites pendientes de fase 7
 
 1. Confirmar procedencia y licencia por cada archivo con evidencia verificable.
-2. Reemplazar o aprobar con revisión editorial las asociaciones dudosas anotadas, en especial vidala, candombe, huayno y 3-3-2; decidir si las variantes deben compartir portada o distinguirse.
-3. Revisar las asociaciones con músicos antes de llamar representativo al catálogo.
-4. Repetir la prueba PWA de 25 IDs y la E2E completa después de las correcciones de caja y ride.
-5. Esta auditoría de imágenes no prueba el cambio de variante al límite de compás, la restauración de mezcla ni la representatividad musical.
+2. Revisar con músicos la sonoridad del pad y las asociaciones visuales dudosas anotadas, en especial vidala, candombe, huayno y 3-3-2; decidir si las variantes deben compartir portada o distinguirse.
+3. Revisar en móvil las 27 fichas, sus portadas y la navegación de la biblioteca.
+4. Repetir la E2E completa en la rama 7/8; la prueba PWA de 27 fichas ya pasó localmente.
+5. Esta auditoría de imágenes no prueba la pertinencia musical de las portadas, el cambio de variante al límite de compás, la restauración de mezcla ni la representatividad musical.

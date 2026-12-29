@@ -55,6 +55,43 @@ test.describe('sticky transport', () => {
         expect(Number(await input.inputValue())).toBeGreaterThan(start + 3);
     });
 
+    test('tap tempo stays visible and accessible at narrow phone widths without changing the wider layout', async ({ page }) => {
+        const meter = page.getByRole('combobox', { name: 'Compás' });
+        await meter.click();
+        await page.getByRole('option', { name: '7/8', exact: true }).click();
+
+        const grouping = page.getByRole('combobox', { name: 'Agrupación de 7/8' });
+        await grouping.click();
+        await page.getByRole('option', { name: 'Sin agrupar', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('listbox')).toBeHidden();
+        await expect(grouping).toHaveText('Sin agrupar');
+        await expect(page.getByTestId('meter-grouping-label')).toHaveText('1+1+1+1+1+1+1');
+
+        const tap = page.locator('.transport-bar').getByRole('button', { name: /^Tap tempo/ });
+        for (const width of [320, 375, 390, 420]) {
+            await page.setViewportSize({ width, height: 844 });
+            await page.waitForFunction((expectedWidth) => {
+                const button = document.querySelector<HTMLElement>('.transport-bar button[aria-label^="Tap tempo"]');
+                if (!button || window.innerWidth !== expectedWidth) return false;
+                const bounds = button.getBoundingClientRect();
+                return bounds.left >= 0 && bounds.right <= window.innerWidth + 0.5 && bounds.width >= 44 && bounds.height >= 44;
+            }, width);
+            await expect(tap).toBeVisible();
+            await expect(tap).toHaveAccessibleName(/^Tap tempo/);
+            const box = await tap.boundingBox();
+            const bar = await page.locator('.transport-bar').boundingBox();
+            expect(box, `tap button at ${width}px`).not.toBeNull();
+            expect(bar, `transport bar at ${width}px`).not.toBeNull();
+            expect(box!.x).toBeGreaterThanOrEqual(bar!.x - 0.5);
+            expect(box!.x + box!.width).toBeLessThanOrEqual(bar!.x + bar!.width + 0.5);
+            expect(box!.x).toBeGreaterThanOrEqual(-0.5);
+            expect(box!.x + box!.width).toBeLessThanOrEqual(width + 0.5);
+            expect(box!.width).toBeGreaterThanOrEqual(44);
+            expect(box!.height).toBeGreaterThanOrEqual(44);
+        }
+    });
+
     test('the bottom bar keeps the content clear of it', async ({ page }) => {
         test.skip(!(await phonePortrait(page)), 'Portrait phones only');
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

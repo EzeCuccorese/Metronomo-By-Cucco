@@ -12,10 +12,11 @@ import { harmonyGrid, pulseCount } from '../theory/harmonicRhythm';
 
 interface HarmonyBuilderProps {
     meter?: TimeSignature;
+    grouping?: readonly number[];
     isPlaying?: boolean;
 }
 
-export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4] }: HarmonyBuilderProps) {
+export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grouping }: HarmonyBuilderProps) {
     const { settings, setRootKey, setMode, setOctave, setVolume, setStyle, setSevenths, setSequence } = useHarmonySettings();
     const { rootKey, mode, octave, volume, style, sevenths, sequence } = settings;
     const chordIndex = usePlayback(s => s.chordIndex);
@@ -52,12 +53,14 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4] }: Ha
         setStyle(val);
     };
 
-    const beats = getGroupCount(meter);
-    const activeSequenceIdx = harmonyGrid(sequence, meter).indices[activeSlot] ?? -1;
+    const beats = getGroupCount(meter, grouping);
+    const activeSequenceIdx = harmonyGrid(sequence, meter, grouping).indices[activeSlot] ?? -1;
     const pulses = sequence.reduce((sum, chord) => sum + pulseCount(chord, beats), 0);
     const bars = Math.floor(pulses / beats);
     const extra = pulses % beats;
-    const pulseName = isCompoundMeter(meter) ? 'negra con puntillo' : 'negra';
+    const pulseSummary = grouping
+        ? `${beats} grupos de ${meter[1] === 8 ? 'corcheas' : 'unidades'} (${grouping.join('+')})`
+        : `${beats} pulsos de ${isCompoundMeter(meter) ? 'negra con puntillo' : 'negra'}`;
 
     return (
         <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
@@ -145,7 +148,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4] }: Ha
                     mb: 1,
                     display: "block"
                 }}>
-                SECUENCIA (LOOP) · {meter.join('/')} · {beats} pulsos de {pulseName} por compás
+                SECUENCIA (LOOP) · {meter.join('/')} · {pulseSummary} por compás
             </Typography>
             {pulses > 0 && <Typography variant="caption" component="p" sx={{ mb: 1 }}>
                 Vuelta · {bars > 0 && `${bars} ${bars === 1 ? 'compás' : 'compases'}`}

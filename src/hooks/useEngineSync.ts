@@ -17,7 +17,7 @@ import { isNumber, isString } from '../state/storage';
 
 export interface HarmonyEngine {
     setHarmonyProgression: (progression: string[][], grid?: HarmonyGrid) => void;
-    setHarmonySequence?: (sequence: HarmonyStep[]) => void;
+    setHarmonySequence?: (sequence: HarmonyStep[], grouping?: readonly number[]) => void;
     setHarmonyVolume: (volume: number) => void;
     setAccompanimentStyle: (style: AccompanimentStyle) => void;
 }
@@ -27,7 +27,11 @@ const isStyle = (v: unknown): v is AccompanimentStyle => isString(v);
 
 
 /** Pushes the chord progression, style and volume to the engine; returns a one-line summary for the folded card. */
-export function useHarmonySync({ setHarmonyProgression, setHarmonySequence, setHarmonyVolume, setAccompanimentStyle }: HarmonyEngine, meter?: TimeSignature): string {
+export function useHarmonySync(
+    { setHarmonyProgression, setHarmonySequence, setHarmonyVolume, setAccompanimentStyle }: HarmonyEngine,
+    meter?: TimeSignature,
+    grouping?: readonly number[],
+): string {
     const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
     const [style] = usePersistentState<AccompanimentStyle>('harmony.style', 'pad', isStyle);
     const [volume] = usePersistentState('harmony.volume', 0.3, isVolume);
@@ -38,14 +42,14 @@ export function useHarmonySync({ setHarmonyProgression, setHarmonySequence, setH
     useEffect(() => { setHarmonyVolume(volume); }, [volume, setHarmonyVolume]);
     useEffect(() => {
         if (setHarmonySequence) {
-            setHarmonySequence(sequence);
+            setHarmonySequence(sequence, grouping);
             return;
         }
-        const grid = harmonyGrid(sequence, meter ?? [4, 4]);
+        const grid = harmonyGrid(sequence, meter ?? [4, 4], grouping);
         const notes = grid.indices.map(i => sequence[i].notes);
         if (meter) setHarmonyProgression(notes, grid);
         else setHarmonyProgression(notes);
-    }, [sequence, setHarmonyProgression, setHarmonySequence, meter]);
+    }, [sequence, setHarmonyProgression, setHarmonySequence, meter, grouping]);
 
     const degrees = sequence.map(step => step.degree).join('–');
     return `${rootKey} ${MODES.find(m => m.id === mode)?.short ?? mode} · ${degrees || 'sin acordes'}`;

@@ -1,4 +1,4 @@
-import { getGroupCount, type TimeSignature } from '../rhythms/meter';
+import { getGroupCount, getMeterGrouping, type TimeSignature } from '../rhythms/meter';
 import { isNumber, isPlainObject, isString } from '../state/storage';
 
 export interface HarmonyStep {
@@ -8,6 +8,13 @@ export interface HarmonyStep {
     durationUnits: number;
     /** Explicit counted beats, including dotted quarters in compound meters. */
     pulses?: number;
+}
+
+export interface HarmonyGrid {
+    indices: number[];
+    segments: number;
+    /** Starts of chord attacks, needed when a one-step sequence repeats the same chord index. */
+    attackSlots?: number[];
 }
 
 const validPulses = (v: unknown) => isNumber(v) && Number.isInteger(v) && v >= 1 && v <= 32;
@@ -24,8 +31,49 @@ export function pulseCount(step: HarmonyStep, beats: number) {
     return step.pulses ?? Math.ceil(step.durationUnits * beats / 2);
 }
 
-/** Use the coarsest compatible grid so existing piano and percussion articulations keep their phrasing. */
-export function harmonyGrid(sequence: HarmonyStep[], meter: TimeSignature) {
+const greatestCommonDivisor = (left: number, right: number): number =>
+    right === 0 ? left : greatestCommonDivisor(right, left % right);
+
+const leastCommonMultiple = (left: number, right: number): number =>
+    left === 0 || right === 0 ? 0 : left / greatestCommonDivisor(left, right) * right;
+
+const groupedHarmonyGrid = (counts: number[], meterGroups: readonly number[]): HarmonyGrid => {
+    const progressionPulses = counts.reduce((sum, count) => sum + count, 0);
+    const meterPulses = meterGroups.length;
+    const cyclePulses = leastCommonMultiple(progressionPulses, meterPulses);
+    const indices: number[] = [];
+    const attackSlots: number[] = [];
+    let groupIndex = 0;
+    let chordIndex = 0;
+    let chordPulsesLeft = counts[0] ?? 0;
+    let startsAttack = true;
+    for (let pulse = 0; pulse < cyclePulses; pulse++) {
+        if (startsAttack) attackSlots.push(indices.length);
+        const groupSize = meterGroups[groupIndex % meterPulses] ?? 1;
+        indices.push(...Array<number>(groupSize).fill(chordIndex));
+        groupIndex++;
+        chordPulsesLeft--;
+        startsAttack = false;
+        if (chordPulsesLeft === 0) {
+            chordIndex = (chordIndex + 1) % counts.length;
+            chordPulsesLeft = counts[chordIndex] ?? 0;
+            startsAttack = true;
+        }
+    }
+    return { indices, segments: meterGroups.reduce((sum, size) => sum + size, 0), attackSlots };
+};
+
+/**
+ * Use the coarsest compatible grid so existing piano and percussion articulations keep their phrasing.
+ * With explicit grouping, each pulse occupies its real denominator-note duration.
+ */
+export function harmonyGrid(sequence: HarmonyStep[], meter: TimeSignature, grouping?: readonly number[]): HarmonyGrid {
+    if (grouping !== undefined) {
+        const meterGroups = getMeterGrouping(meter, grouping);
+        const counts = sequence.map(step => pulseCount(step, meterGroups.length));
+        return groupedHarmonyGrid(counts, meterGroups);
+    }
+
     const beats = getGroupCount(meter);
     const counts = sequence.map(step => pulseCount(step, beats));
     const defaultSpan = beats % 2 === 0 ? beats / 2 : beats;
@@ -34,11 +82,14 @@ export function harmonyGrid(sequence: HarmonyStep[], meter: TimeSignature) {
     return { indices, segments: beats / span };
 }
 
-export type HarmonyGrid = ReturnType<typeof harmonyGrid>;
-
 /** Tied slots sustain a single attack, but separate entries with identical notes rearticulate. */
 export function attackLength(grid: HarmonyGrid, index: number, slotInBar: number) {
     const { indices, segments } = grid;
+    if (grid.attackSlots) {
+        if (!grid.attackSlots.includes(index) && slotInBar !== 0) return 0;
+        const nextAttack = grid.attackSlots.find(slot => slot > index) ?? indices.length;
+        return Math.min(nextAttack - index, Math.max(0, segments - slotInBar));
+    }
     if (slotInBar > 0 && index > 0 && indices[index] === indices[index - 1]) return 0;
     let span = 1;
     while (slotInBar + span < segments && indices[index + span] === indices[index]) span++;

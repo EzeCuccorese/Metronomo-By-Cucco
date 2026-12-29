@@ -53,6 +53,12 @@ describe('CompactTransport', () => {
         renderBar({ viewControl: <button type="button">Vista</button> });
         expect(screen.getByRole('button', { name: 'Vista' })).toBeInTheDocument();
     });
+
+    it('shows one seven-pulse LED row for grouped 7/8', () => {
+        renderBar({ pattern: { ...pattern, timeSignature: [7, 8], subdivision: 14, grouping: [2, 2, 3] } });
+        expect(screen.getAllByTestId('beat-leds')).toHaveLength(1);
+        expect(screen.getByTestId('beat-leds').children).toHaveLength(7);
+    });
 });
 
 describe('BeatLeds', () => {
@@ -75,6 +81,59 @@ describe('BeatLeds', () => {
         expect(screen.getByTestId('beat-leds')).toHaveAttribute('aria-label', 'Pulso 3 de 4');
         const lit = [...document.querySelectorAll('[data-active]')].map(el => el.getAttribute('data-active'));
         expect(lit).toEqual(['false', 'false', 'true', 'false']);
+    });
+
+    it.each([
+        { grouping: [2, 2, 3], starts: [0, 2, 4], activeGroup: 2 },
+        { grouping: [3, 2, 2], starts: [0, 3, 5], activeGroup: 1 },
+    ])('marks the $grouping group starts on 7- and 14-step 7/8 grids', ({ grouping, starts, activeGroup }) => {
+        for (const subdivision of [7, 14]) {
+            const store = createPlaybackStore();
+            const sevenEight = { ...pattern, timeSignature: [7, 8] as [number, number], subdivision, grouping };
+            const view = (isPlaying: boolean) => (
+                <PlaybackContext.Provider value={store}>
+                    <BeatLeds pattern={sevenEight} isPlaying={isPlaying} />
+                </PlaybackContext.Provider>
+            );
+            const { rerender, unmount } = render(view(false));
+            const leds = screen.getByTestId('beat-leds');
+            expect(leds.children).toHaveLength(7);
+            expect(leds).toHaveAttribute('aria-label', `Compás 7/8, agrupación ${grouping.join('+')}, 7 pulsos de corchea`);
+            expect([...leds.children].map(led => led.getAttribute('data-group-start')))
+                .toEqual(Array.from({ length: 7 }, (_, index) => String(starts.includes(index))));
+
+            const stepPerEighth = subdivision / 7;
+            act(() => store.update({ step: stepPerEighth * 2 }));
+            rerender(view(true));
+            expect(screen.getByTestId('beat-leds')).toHaveAttribute(
+                'aria-label',
+                `Compás 7/8, agrupación ${grouping.join('+')}, pulso 3 de 7, grupo ${activeGroup} de 3`,
+            );
+            unmount();
+        }
+    });
+
+    it.each([7, 14])('keeps legacy 7/8 with %i grid steps evenly pulsed and ungrouped', (subdivision) => {
+        const store = createPlaybackStore();
+        const legacySevenEight = { ...pattern, timeSignature: [7, 8] as [number, number], subdivision, grouping: undefined };
+        const view = (isPlaying: boolean) => (
+            <PlaybackContext.Provider value={store}>
+                <BeatLeds pattern={legacySevenEight} isPlaying={isPlaying} />
+            </PlaybackContext.Provider>
+        );
+        const { rerender } = render(view(false));
+        const leds = screen.getByTestId('beat-leds');
+        expect(leds.children).toHaveLength(7);
+        expect(leds).toHaveAttribute('aria-label', 'Compás 7/8, agrupación 1+1+1+1+1+1+1, 7 pulsos de corchea');
+        expect([...leds.children].every(led => led.getAttribute('data-group-start') === null)).toBe(true);
+
+        const stepsPerEighth = subdivision / 7;
+        act(() => store.update({ step: stepsPerEighth * 4 }));
+        rerender(view(true));
+        expect(screen.getByTestId('beat-leds')).toHaveAttribute(
+            'aria-label',
+            'Compás 7/8, agrupación 1+1+1+1+1+1+1, pulso 5 de 7',
+        );
     });
 });
 

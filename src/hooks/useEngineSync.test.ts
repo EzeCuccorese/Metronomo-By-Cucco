@@ -68,13 +68,35 @@ describe('useHarmonySync', () => {
             { initialProps: { meter: [3, 4] as [number, number] } },
         );
         expect(result.current).toBe('C mayor · I–V');
-        expect(e.setHarmonySequence).toHaveBeenLastCalledWith(stored);
+        expect(e.setHarmonySequence).toHaveBeenLastCalledWith(stored, undefined);
         expect(e.setHarmonyProgression).not.toHaveBeenCalled();
 
         rerender({ meter: [4, 4] });
         expect(result.current).toBe('C mayor · I–V');
-        expect(e.setHarmonySequence).toHaveBeenLastCalledWith(stored);
+        expect(e.setHarmonySequence).toHaveBeenLastCalledWith(stored, undefined);
         expect(e.setHarmonyProgression).not.toHaveBeenCalled();
+    });
+
+    it('passes irregular grouping to the fallback harmony grid and rebuilds it when grouping changes', () => {
+        const stored = [
+            { ...step('A', 1, ['C4']), pulses: 1 },
+            { ...step('B', 1, ['G4']), pulses: 1 },
+        ];
+        put('harmony.sequence', stored);
+        const e = engine();
+        const { rerender } = renderHook(
+            ({ grouping }: { grouping: readonly number[] }) => useHarmonySync(e, [7, 8], grouping),
+            { initialProps: { grouping: [2, 2, 3] } },
+        );
+        const firstGrid = e.setHarmonyProgression.mock.calls.at(-1)?.[1];
+        expect(firstGrid?.segments).toBe(7);
+        expect(firstGrid?.attackSlots).toEqual([0, 2, 4, 7, 9, 11]);
+
+        rerender({ grouping: [3, 2, 2] });
+        const secondGrid = e.setHarmonyProgression.mock.calls.at(-1)?.[1];
+        expect(secondGrid?.segments).toBe(7);
+        expect(secondGrid?.attackSlots).toEqual([0, 3, 5, 7, 10, 12]);
+        expect(e.setHarmonyProgression).toHaveBeenCalledTimes(2);
     });
 });
 

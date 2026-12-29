@@ -12,6 +12,7 @@ const EXPECTED_BASE_STYLE_IDS = [
 ] as const;
 const EXPECTED_STUDY_STYLE_IDS = [
     'jazz_swing', 'pop_straight', 'funk_sixteenths', 'reggae_one_drop', 'tango_marcato',
+    'seven_223', 'seven_322',
 ] as const;
 const EXPECTED_STYLE_IDS = [...EXPECTED_BASE_STYLE_IDS, ...EXPECTED_STUDY_STYLE_IDS];
 
@@ -121,7 +122,7 @@ test.describe('offline', () => {
         await stop(page);
     });
 
-    test('opens every expected style cover and plays funk offline with click muted', async ({ page, context, probe }) => {
+    test('opens every expected style cover and plays funk and 7/8 offline with click muted', async ({ page, context, probe }) => {
         verifyStyleCatalogIds();
         await openControlled(page);
         await selectPreset(page, 'Metronome (4/4)');
@@ -138,7 +139,14 @@ test.describe('offline', () => {
         await expect(selectedPreset).toHaveValue('funk_sixteenths');
         await setMuted(page, 'click', true);
         await play(page);
-        expect(await probe.listen(1.5), 'the funk base has digital output while click is muted').toBeGreaterThan(AUDIBLE);
+        expect(await probe.listen(1.5), 'the funk exercise has digital output while click is muted').toBeGreaterThan(AUDIBLE);
+        await stop(page);
+
+        await openStyleLibrary(page);
+        await page.getByTestId('genre-card-seven_223').click();
+        await expect(selectedPreset).toHaveValue('seven_223');
+        await play(page);
+        expect(await probe.listen(1.5), 'the 7/8 exercise has digital output while click is muted').toBeGreaterThan(AUDIBLE);
         await stop(page);
     });
 });

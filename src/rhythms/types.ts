@@ -26,6 +26,8 @@ export interface RhythmPattern {
     name: string;
     description: string;
     timeSignature: [number, number];
+    /** Optional beat grouping in denominator-note units (for example 2+2+3 in 7/8). */
+    grouping?: readonly number[];
     subdivision: number;
     instruments: InstrumentType[];
     steps: RhythmStep[];

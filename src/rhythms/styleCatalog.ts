@@ -1,5 +1,5 @@
 import { PRESET_PATTERN_ORDER, PRESET_PATTERNS } from './patterns';
-import { getGroupCount, isCompoundMeter } from './meter';
+import { getMeterGrouping } from './meter';
 import type { RhythmPattern } from './types';
 
 export interface StyleEntry {
@@ -49,6 +49,8 @@ const STYLE_METADATA: Record<PresetId, StyleMetadata> = {
     funk_sixteenths: { family: 'Funk', grouping: '1+1+1+1', aliases: ['funk', 'funk semicorcheas'], variantIds: [] },
     reggae_one_drop: { family: 'Reggae', grouping: '1+1+1+1', aliases: ['reggae one drop', 'one drop', 'reggae'], variantIds: [] },
     tango_marcato: { family: 'Música rioplatense', grouping: '1+1+1+1', aliases: ['tango marcato', 'marcato', 'tango'], variantIds: [] },
+    seven_223: { family: 'Ejercicios de acentos', grouping: '2+2+3', aliases: ['7/8', 'siete ocho', 'dos dos tres'], variantIds: ['seven_322'] },
+    seven_322: { family: 'Ejercicios de acentos', grouping: '3+2+2', aliases: ['7/8', 'siete ocho', 'tres dos dos'], variantIds: ['seven_223'] },
     metronome_4_4: { family: 'Metrónomo', grouping: '1+1+1+1', aliases: ['metrónomo', 'click', '4/4'], variantIds: [] },
 };
 
@@ -97,9 +99,7 @@ const normalize = (value: string): string =>
         .toLocaleLowerCase('es');
 
 const getGrouping = (pattern: RhythmPattern): string => {
-    const meter = pattern.timeSignature;
-    const groupSize = isCompoundMeter(meter) ? 3 : 1;
-    return Array.from({ length: getGroupCount(meter) }, () => groupSize).join('+');
+    return getMeterGrouping(pattern.timeSignature, pattern.grouping).join('+');
 };
 
 const hasCompatibleArrangementMeter = (pattern: RhythmPattern): boolean => {

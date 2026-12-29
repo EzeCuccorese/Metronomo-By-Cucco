@@ -8,6 +8,7 @@ import type { MixerApi } from '../hooks/useMixer';
 import { harmonyGrid } from '../theory/harmonicRhythm';
 import { chordSymbol } from '../theory/harmony';
 import type { ExerciseLibrary } from '../hooks/useExercises';
+import { getRhythmGroupIndexAtStep } from './rhythmGroupIndex';
 import './room.css';
 
 interface Props {
@@ -29,8 +30,8 @@ interface Props {
 
 function Pulse({ pattern, playing }: Pick<Props,'pattern'|'playing'>) {
     const step = usePlayback(s => s.step);
-    const beats = getGroupCount(pattern.timeSignature);
-    const active = playing ? Math.floor(step * beats / pattern.subdivision) % beats : -1;
+    const beats = getGroupCount(pattern.timeSignature, pattern.grouping);
+    const active = playing ? getRhythmGroupIndexAtStep(pattern, step) : -1;
     return <div className="room-beats" aria-label={`${beats} pulsos`}>
         {Array.from({ length: beats }, (_, i) => <i key={i} className={active === i ? 'lit' : ''} />)}
     </div>;
@@ -39,7 +40,7 @@ function Pulse({ pattern, playing }: Pick<Props,'pattern'|'playing'>) {
 function Chart({ pattern, library, playing, edit }: Pick<Props,'pattern'|'library'|'playing'|'edit'>) {
     const { sequence } = library.harmony.settings;
     const index = usePlayback(s => s.chordIndex);
-    const current = playing ? harmonyGrid(sequence, pattern.timeSignature).indices[index] : 0;
+    const current = playing ? harmonyGrid(sequence, pattern.timeSignature, pattern.grouping).indices[index] : 0;
     const strip = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const selected = strip.current?.children[current];

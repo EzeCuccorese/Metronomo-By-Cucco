@@ -1,9 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { harmonyGrid, isHarmonySequence, pulseCount } from './harmonicRhythm';
+import { attackLength, harmonyGrid, isHarmonySequence, pulseCount } from './harmonicRhythm';
 
 const bar = { degree: 'I', notes: ['C4'], durationUnits: 2 };
 const one = { ...bar, pulses: 1 };
 const two = { ...bar, pulses: 2 };
+
+const attackSegmentsUntilNextChord = (grid: ReturnType<typeof harmonyGrid>, start: number) => {
+    const nextAttack = grid.attackSlots?.find(slot => slot > start) ?? grid.indices.length;
+    const segments: number[] = [];
+    for (let position = start; position < nextAttack;) {
+        const span = attackLength(grid, position, position % grid.segments);
+        expect(span).toBeGreaterThan(0);
+        segments.push(span);
+        position += span;
+    }
+    return segments;
+};
 
 describe('harmonic rhythm', () => {
     it('counts three quarter notes in 3/4 and two dotted quarters in 6/8', () => {
@@ -18,6 +30,66 @@ describe('harmonic rhythm', () => {
         expect(harmonyGrid([half, one], [3, 4]).indices).toEqual([0, 0, 1]);
         expect(pulseCount({ ...bar, durationUnits: 8 }, 3)).toBe(12);
         expect(harmonyGrid([], [2, 4]).indices).toEqual([]);
+    });
+
+    it('aligns the harmonic cycle with 2+2+3 and preserves every pulse attack position', () => {
+        const sequence = [one, one];
+        const originalSequence = sequence.map(step => ({ ...step, notes: [...step.notes] }));
+        const grid = harmonyGrid(sequence, [7, 8], [2, 2, 3]);
+        const attackPositions = grid.indices.flatMap((chord, slot) =>
+            slot === 0 || chord !== grid.indices[slot - 1] ? [slot] : []);
+
+        expect(sequence).toEqual(originalSequence);
+        expect(grid.segments).toBe(7);
+        expect(grid.indices).toHaveLength(14);
+        expect(attackPositions).toEqual([0, 2, 4, 7, 9, 11]);
+        expect([0, 2, 4, 7, 9, 11].map(slot => attackLength(grid, slot, slot % grid.segments)))
+            .toEqual([2, 2, 3, 2, 2, 3]);
+    });
+
+    it('adapts legacy half-bar durations and a single pulse to the full 3+2+2 bar', () => {
+        expect(harmonyGrid([bar], [5, 8], [2, 3])).toEqual({
+            segments: 5,
+            indices: [0, 0, 0, 0, 0],
+            attackSlots: [0],
+        });
+        const twoTwoThree = harmonyGrid([one], [7, 8], [2, 2, 3]);
+        expect(twoTwoThree.attackSlots).toEqual([0, 2, 4]);
+        expect([0, 2, 4].map(slot => attackLength(twoTwoThree, slot, slot % twoTwoThree.segments)))
+            .toEqual([2, 2, 3]);
+
+        const grid = harmonyGrid([one], [7, 8], [3, 2, 2]);
+        expect(grid).toEqual({
+            segments: 7,
+            indices: Array<number>(7).fill(0),
+            attackSlots: [0, 3, 5],
+        });
+        expect([0, 3, 5].map(slot => attackLength(grid, slot, slot % grid.segments))).toEqual([3, 2, 2]);
+        expect(attackLength(grid, 1, 1)).toBe(0);
+    });
+
+    it('restarts a continuing two- or four-pulse chord at the bar line without gaps', () => {
+        const twoPulseGrid = harmonyGrid([one, one, two], [7, 8], [2, 2, 3]);
+        expect(twoPulseGrid.attackSlots).not.toContain(7);
+        expect(attackLength(twoPulseGrid, 4, 4)).toBe(3); // Positions 4..6.
+        expect(attackLength(twoPulseGrid, 7, 0)).toBe(2); // Positions 7..8 continue the chord.
+        expect(attackLength(twoPulseGrid, 8, 1)).toBe(0);
+
+        const fourPulseGrid = harmonyGrid([one, one, { ...bar, pulses: 4 }], [7, 8], [2, 2, 3]);
+        expect(fourPulseGrid.attackSlots).not.toContain(7);
+        expect(attackLength(fourPulseGrid, 4, 4)).toBe(3); // Positions 4..6.
+        expect(attackLength(fourPulseGrid, 7, 0)).toBe(7); // Positions 7..13 continue the chord.
+        expect(attackLength(fourPulseGrid, 8, 1)).toBe(0);
+    });
+
+    it('covers every 3+2+2 segment for two- and four-pulse chords across the bar line', () => {
+        const twoPulseGrid = harmonyGrid([one, one, two], [7, 8], [3, 2, 2]);
+        expect(twoPulseGrid.attackSlots).toContain(5);
+        expect(attackSegmentsUntilNextChord(twoPulseGrid, 5)).toEqual([2, 3]);
+
+        const fourPulseGrid = harmonyGrid([one, one, { ...bar, pulses: 4 }], [7, 8], [3, 2, 2]);
+        expect(fourPulseGrid.attackSlots).toContain(5);
+        expect(attackSegmentsUntilNextChord(fourPulseGrid, 5)).toEqual([2, 7]);
     });
 
     it('rejects unbounded and fractional stored durations', () => {

@@ -206,6 +206,67 @@ describe('study continuity', () => {
         expect(mergeArchive(phone, merged.archive).archive.exercises).toHaveLength(2);
     });
 
+    it('imports compatible 7/8 grids and preserves persisted edits after a corrupt backup', () => {
+        const result = setup();
+        const existing = result.current.library.items[0];
+        const makeArchive = (subdivision: number) => ({
+            version: 1,
+            exercises: [{
+                ...existing,
+                id: 'incoming-7-8',
+                title: 'Acentos 7/8',
+                pattern: { ...getBasePattern('seven_223')!, grouping: undefined, subdivision },
+            }],
+            history: [], routines: [], songs: [], cursor: null,
+        });
+        const local: Archive = {
+            version: 1, exercises: [existing], history: [], routines: [], songs: [], cursor: null,
+        };
+        const imported7 = parseArchive(JSON.stringify(makeArchive(7)));
+        const imported14 = parseArchive(JSON.stringify(makeArchive(14)));
+        expect(imported7.exercises[0].pattern.grouping).toBeUndefined();
+        expect(imported14.exercises[0].pattern.subdivision).toBe(14);
+
+        const merged = mergeArchive(local, imported7).archive;
+        act(() => result.current.library.setItems(merged.exercises));
+        expect(result.current.library.items).toHaveLength(2);
+        const storedBeforeCorruptImport = localStorage.getItem(STORAGE_PREFIX + 'study.exercises.v1');
+        const invalidBackup = {
+            version: 1,
+            exercises: [{
+                ...existing,
+                id: 'incoming-7-8-corrupt',
+                title: 'Acentos 7/8 corrupto',
+                pattern: { ...getBasePattern('seven_223')!, grouping: undefined, subdivision: 8 },
+            }],
+            history: [], routines: [], songs: [], cursor: null,
+        };
+
+        expect(() => mergeArchive(local, parseArchive(JSON.stringify(invalidBackup)))).toThrow('Respaldo inválido');
+        expect(localStorage.getItem(STORAGE_PREFIX + 'study.exercises.v1')).toBe(storedBeforeCorruptImport);
+        expect(result.current.library.items).toEqual(merged.exercises);
+    });
+
+    it('rejects an explicitly corrupt grouping import before it can change the existing exercise library', () => {
+        const result = setup();
+        const existing = result.current.library.items[0];
+        const incomingExercise = {
+            ...existing,
+            id: 'incoming-7-8',
+            title: 'Acentos 7/8',
+            pattern: {
+                ...getBasePattern('seven_223')!,
+                grouping: '2+2+3',
+            },
+        };
+        const archive = {
+            version: 1, exercises: [incomingExercise], history: [], routines: [], songs: [], cursor: null,
+        };
+
+        expect(() => parseArchive(JSON.stringify(archive))).toThrow('Respaldo inválido');
+        expect(result.current.library.items).toEqual([existing]);
+    });
+
     it('loads, loops and replaces a chart without changing the exercise', () => {
         const result = setup();
         const song = { id: 's', title: 'A', bpm: 90, shift: 0, rhythm: 'zamba' as const, chart: 'A | Am Dm | 2\nB | G7 C' };

@@ -2,7 +2,7 @@
 
 Metrónomo profesional y entrenador rítmico para músicos, con foco en ritmos folclóricos argentinos y latinoamericanos. Es una PWA: se instala en el celular o la PC desde el navegador y funciona sin conexión.
 
-> **Estado local · 27 de diciembre de 2026.** La implementación de 6B está integrada localmente. La fase 7 sigue en curso con los 20 patrones anteriores y cinco ejercicios de estudio nuevos. La coordinación reportó aprobada localmente la PWA de 25 estilos (1/1); la E2E completa registró 231 aprobadas y 50 omitidas, antes de las correcciones de caja y ride. Hay que repetir las pruebas después de esos cambios; siguen pendientes licencias, agrupaciones irregulares y revisión musical. Esta validación local no implica merge ni publicación.
+> **Estado · 27 de diciembre de 2026.** Los PR #106 y #107 están integrados en `main`, que conserva 25 fichas. La rama local `feat/practice-irregular-meter-7` agrega dos ejercicios de acentos en 7/8 y llega a 27 fichas; reutiliza portadas ya existentes. La prueba PWA local con 27 fichas, funk y 7/8 pasó; también pasaron 1003 pruebas Vitest. La prueba visual decodificó 27/27 imágenes en 320, 390, 844 y 1440 px, sin overflow ni errores de accesibilidad, búsqueda o selección táctil; el editor móvil pasó en Chromium y WebKit. La continuidad del Pad quedó verificada digitalmente para ambas agrupaciones de 7/8. Siguen pendientes la revisión profesional del Pad, las pruebas en dispositivos físicos y confirmar las licencias de imágenes y muestras. La rama 7/8 continúa en curso; estas validaciones locales no implican que esté integrada en `main`.
 
 ## Funciones
 

@@ -3,33 +3,22 @@ import {
     Box,
     Typography,
     Stack,
-    Select,
-    MenuItem,
-    ToggleButton,
-    ToggleButtonGroup,
-    IconButton,
-    Tooltip,
-    Divider,
     Avatar,
     Snackbar,
     Button
 } from '@mui/material';
-import BackspaceIcon from '@mui/icons-material/Backspace';
-import EditIcon from '@mui/icons-material/Edit';
-import CircleIcon from '@mui/icons-material/Circle';
-import CircleOutlinedIcon from '@mui/icons-material/CircleOutlined';
-import DeleteIcon from '@mui/icons-material/Delete';
-import ReplayIcon from '@mui/icons-material/Replay';
 
 import { InstrumentIcons } from '../constants/instrumentIcons';
 import type { RhythmPattern, InstrumentType, RhythmStep } from '../rhythms/RhythmPatterns';
 import { INSTRUMENT_IMAGES } from '../constants/instrumentAssets';
-import { getGroupCount } from '../rhythms/meter';
-import { TIME_SIGNATURES, changeTimeSignature, remapSteps, sameSignature } from '../rhythms/patternEditing';
+import { getMeterGrouping } from '../rhythms/meter';
+import { SEVEN_EIGHT_GROUPINGS, TIME_SIGNATURES, changeTimeSignature, remapSteps, sameSignature } from '../rhythms/patternEditing';
 import type { PatternSource } from '../rhythms/patternEditing';
 import { usePlaybackStore } from '../state/PlaybackContext';
 import { NoteGlyph } from './NoteGlyph';
 import type { NoteGlyphKind } from './NoteGlyph';
+import { PatternEditorMeterControls, UNGROUPED_7_8 } from './PatternEditorMeterControls';
+import { PatternEditorInstrumentControls } from './PatternEditorInstrumentControls';
 
 interface PatternEditorProps {
     pattern: RhythmPattern;
@@ -39,6 +28,15 @@ interface PatternEditorProps {
     /** The pattern is an edited preset that can be restored to its original. */
     canRestore?: boolean;
     onRestore?: () => void;
+}
+
+type PatternSourceHolder = { current: { patternId: string; source: PatternSource } | null };
+
+function getPatternSource(pattern: RhythmPattern, sourceRef: PatternSourceHolder): PatternSource {
+    if (sourceRef.current?.patternId === pattern.id) return sourceRef.current.source;
+    const source = { timeSignature: pattern.timeSignature, subdivision: pattern.subdivision, steps: pattern.steps };
+    sourceRef.current = { patternId: pattern.id, source };
+    return source;
 }
 
 const INSTRUMENTS_DISPLAY: { type: InstrumentType; label: string; group: string }[] = [
@@ -108,7 +106,7 @@ interface PatternRowProps {
     inst: { type: InstrumentType; label: string; group: string };
     sub: number;
     stepsPerPulse: number;
-    cellsPerGroup: number;
+    groupStarts: ReadonlySet<number>;
     noteGlyph: NoteGlyphKind;
     rowNotes: (RhythmStep | undefined)[];
     onPaintStart: (col: number, instrument: InstrumentType) => void;
@@ -125,7 +123,7 @@ function renderCellVisual(inst: InstrumentType, note: RhythmStep, noteGlyph: Not
 }
 
 const PatternRow = React.memo<PatternRowProps>(({
-    inst, sub, stepsPerPulse, cellsPerGroup, noteGlyph, rowNotes, onPaintStart, onPaintMove,
+    inst, sub, stepsPerPulse, groupStarts, noteGlyph, rowNotes, onPaintStart, onPaintMove,
 }) => {
     const Icon = InstrumentIcons[inst.type];
     return (
@@ -155,7 +153,7 @@ const PatternRow = React.memo<PatternRowProps>(({
 
             {Array.from({ length: sub }).map((_, idx) => {
                 const note = rowNotes[idx];
-                const isGroupStart = Number.isInteger(cellsPerGroup) ? idx % cellsPerGroup === 0 : idx === 0;
+                const isGroupStart = groupStarts.has(idx);
                 const isPulseStart = Number.isInteger(stepsPerPulse) ? idx % stepsPerPulse === 0 : false;
                 return (
                     <Box
@@ -163,6 +161,7 @@ const PatternRow = React.memo<PatternRowProps>(({
                         component="button"
                         type="button"
                         data-col={idx}
+                        data-group-start={isGroupStart}
                         data-testid={`cell-${inst.type}-${idx + 1}`}
                         aria-label={`${inst.label}, paso ${idx + 1}${note ? `, intensidad ${Math.round(note.velocity * 100)}%` : ''}`}
                         aria-pressed={!!note}
@@ -219,19 +218,6 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
     const sourceRef = useRef<{ patternId: string; source: PatternSource } | null>(null);
     const store = usePlaybackStore();
 
-    const getSource = (): PatternSource => {
-        if (sourceRef.current?.patternId === pattern.id) {
-            return sourceRef.current.source;
-        }
-        const captured: PatternSource = {
-            timeSignature: pattern.timeSignature,
-            subdivision: pattern.subdivision,
-            steps: pattern.steps,
-        };
-        sourceRef.current = { patternId: pattern.id, source: captured };
-        return captured;
-    };
-
     const prevExternalCleanRef = useRef(canRestore);
     useEffect(() => {
         if (prevExternalCleanRef.current && !canRestore && pattern.id !== 'custom') {
@@ -251,8 +237,15 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
     const sub = pattern.subdivision;
     const [num, den] = pattern.timeSignature;
     const stepsPerPulse = sub / num;
-    const groupCount = getGroupCount(pattern.timeSignature);
-    const cellsPerGroup = sub / groupCount;
+    const meterGrouping = getMeterGrouping(pattern.timeSignature, pattern.grouping);
+    const groupStarts = new Set<number>();
+    let groupOffset = 0;
+    meterGrouping.forEach((groupSize, index) => {
+        if (index > 0) groupStarts.add(groupOffset * stepsPerPulse);
+        groupOffset += groupSize;
+    });
+    groupStarts.add(0);
+    const groupNumberAt = new Map([...groupStarts].sort((a, b) => a - b).map((start, index) => [start, index + 1]));
     const pulseOptions = SUBDIVISION_OPTIONS[den === 8 ? 8 : 4];
 
     const stepIndex = useMemo(() => {
@@ -312,14 +305,29 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
     const handleTimeSignatureChange = (label: string) => {
         const ts = TIME_SIGNATURES.find(t => t.label === label);
         if (!ts || sameSignature(ts.value, pattern.timeSignature)) return;
-        const source = getSource();
-        onPatternUpdate({ ...pattern, ...changeTimeSignature(source, ts.value) });
+        const source = getPatternSource(pattern, sourceRef);
+        onPatternUpdate({
+            ...pattern,
+            ...changeTimeSignature(source, ts.value),
+            grouping: sameSignature(ts.value, [7, 8]) ? (pattern.grouping ?? [2, 2, 3]) : undefined,
+        });
+    };
+
+    const handleGroupingChange = (label: string) => {
+        if (label === UNGROUPED_7_8) {
+            onPatternUpdate({ ...pattern, grouping: undefined });
+            return;
+        }
+        const selected = SEVEN_EIGHT_GROUPINGS.find(group => group.label === label);
+        if (selected && sameSignature(pattern.timeSignature, [7, 8])) {
+            onPatternUpdate({ ...pattern, grouping: [...selected.value] });
+        }
     };
 
     const handleSubdivisionChange = (newStepsPerPulse: number) => {
         const newSub = num * newStepsPerPulse;
         if (newSub === sub) return;
-        const source = getSource();
+        const source = getPatternSource(pattern, sourceRef);
         const aligned = sameSignature(source.timeSignature, pattern.timeSignature)
             ? source
             : changeTimeSignature(source, pattern.timeSignature);
@@ -370,115 +378,38 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
     const currentTs = TIME_SIGNATURES.find(t => sameSignature(t.value, pattern.timeSignature));
 
     return (
-        <Box component="section" aria-label="Editor de patrón" sx={{ width: '100%', mt: 2 }}>
+        <Box component="section" aria-label="Editor de patrón" sx={{ width: '100%', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', mt: 2 }}>
             {/* Toolbar Row 1: Filters & TimeSig */}
-            <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', width: '100%' }}>
-                <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <ToggleButtonGroup value={activeFilter} exclusive onChange={(_, v) => v && setActiveFilter(v)} size="small" aria-label="Filtrar instrumentos" sx={{ bgcolor: 'rgba(255,255,255,0.05)' }}>
-                        <ToggleButton value="used">En uso</ToggleButton>
-                        <ToggleButton value="all">Todos</ToggleButton>
-                        <ToggleButton value="drums">Batería</ToggleButton>
-                        <ToggleButton value="latino">Latino</ToggleButton>
-                    </ToggleButtonGroup>
+            <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', width: '100%', minWidth: 0, maxWidth: '100%' }}>
+                <PatternEditorInstrumentControls
+                    activeFilter={activeFilter}
+                    selectedTool={selectedTool}
+                    selectedModifier={selectedModifier}
+                    onFilterChange={setActiveFilter}
+                    onToolChange={setSelectedTool}
+                    onModifierChange={setSelectedModifier}
+                />
 
-                    <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
-
-                    <ToggleButtonGroup
-                        value={selectedTool}
-                        exclusive
-                        onChange={(_, v) => v && setSelectedTool(v)}
-                        size="small"
-                        aria-label="Intensidad"
-                        sx={{ bgcolor: 'rgba(255,255,255,0.05)', '& .Mui-selected': { bgcolor: 'primary.main !important', color: 'white !important' } }}
-                    >
-                        <ToggleButton value="ghost" aria-label="Ghost (pp)" title="Ghost (pp)"><Typography variant="caption" sx={{ fontSize: '0.6rem' }}>pp</Typography></ToggleButton>
-                        <ToggleButton value="piano" aria-label="Piano (p)" title="Piano (p)"><Typography variant="caption">p</Typography></ToggleButton>
-                        <ToggleButton value="pen" aria-label="Normal (mf)" title="Normal (mf)"><EditIcon sx={{ fontSize: 14 }} /></ToggleButton>
-                        <ToggleButton value="forte" aria-label="Forte (f)" title="Forte (f)"><Typography variant="button">f</Typography></ToggleButton>
-                        <ToggleButton value="accent" aria-label="Acento (ff)" title="Acento (ff)"><Typography variant="button" sx={{
-                            fontWeight: "bold"
-                        }}>ff</Typography></ToggleButton>
-                        <ToggleButton value="eraser" aria-label="Goma de borrar" title="Goma / Borrar"><BackspaceIcon sx={{ fontSize: 14 }} /></ToggleButton>
-                    </ToggleButtonGroup>
-
-                    <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
-
-                    <Box sx={{ bgcolor: 'rgba(255,255,255,0.05)', borderRadius: 1, p: 0.2, display: 'flex' }}>
-                        <ToggleButtonGroup
-                            value={selectedModifier}
-                            exclusive
-                            onChange={(_, v) => v && setSelectedModifier(v)}
-                            size="small"
-                            aria-label="Articulación"
-                            sx={{ '& .Mui-selected': { bgcolor: 'secondary.main !important', color: 'white !important' } }}
-                        >
-                            <Tooltip title="Cerrado / Parche / Bordonas ON">
-                                <ToggleButton value="closed" aria-label="Cerrado o parche"><CircleIcon sx={{ fontSize: 8 }} /></ToggleButton>
-                            </Tooltip>
-                            <Tooltip title="Abierto / Aro / Bordonas OFF">
-                                <ToggleButton value="open" aria-label="Abierto o aro"><CircleOutlinedIcon sx={{ fontSize: 12 }} /></ToggleButton>
-                            </Tooltip>
-                        </ToggleButtonGroup>
-                    </Box>
-                </Box>
-
-                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                    <Select
-                        size="small"
-                        value={Number.isInteger(stepsPerPulse) && pulseOptions.some(o => o.value === stepsPerPulse) ? stepsPerPulse : ''}
-                        displayEmpty
-                        onChange={(e) => handleSubdivisionChange(Number(e.target.value))}
-                        slotProps={{ input: { 'aria-label': 'Subdivisión' } }}
-                        sx={{ bgcolor: 'rgba(255,255,255,0.05)', fontSize: '0.8rem', minWidth: 120 }}
-                        renderValue={(val) => {
-                            const opt = pulseOptions.find(o => o.value === val);
-                            return opt ? (
-                                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                                    <NoteGlyph kind={opt.glyph} size={16} />
-                                    <span>{opt.label}</span>
-                                </Stack>
-                            ) : `${sub} pasos`;
-                        }}
-                    >
-                        {pulseOptions.map(opt => (
-                            <MenuItem key={opt.value} value={opt.value}>
-                                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                    <Box sx={{ minWidth: 24, display: 'flex', justifyContent: 'center' }}>
-                                        <NoteGlyph kind={opt.glyph} size={18} />
-                                    </Box>
-                                    <Typography variant="body2">{opt.label}</Typography>
-                                </Stack>
-                            </MenuItem>
-                        ))}
-                    </Select>
-
-                    <Select
-                        size="small"
-                        value={currentTs?.label ?? ''}
-                        displayEmpty
-                        renderValue={(v) => v || `${num}/${den}`}
-                        onChange={(e) => handleTimeSignatureChange(e.target.value)}
-                        slotProps={{ input: { 'aria-label': 'Compás' } }}
-                        sx={{ width: 84, bgcolor: 'rgba(255,255,255,0.05)' }}
-                    >
-                        {TIME_SIGNATURES.map(ts => <MenuItem key={ts.label} value={ts.label}>{ts.label}</MenuItem>)}
-                    </Select>
-
-                    {canRestore && (
-                        <Tooltip title="Restaurar el ritmo original">
-                            <IconButton size="small" onClick={onRestore} aria-label="Restaurar ritmo original"><ReplayIcon sx={{ fontSize: 18 }} /></IconButton>
-                        </Tooltip>
-                    )}
-                    <Tooltip title="Borrar todo el patrón">
-                        <span>
-                            <IconButton size="small" color="error" onClick={clearPattern} disabled={pattern.steps.length === 0} aria-label="Borrar patrón" sx={{ ml: 0.5, opacity: 0.7 }}><DeleteIcon sx={{ fontSize: 18 }} /></IconButton>
-                        </span>
-                    </Tooltip>
-                </Box>
+                <PatternEditorMeterControls
+                    numerator={num}
+                    denominator={den}
+                    subdivision={sub}
+                    stepsPerPulse={stepsPerPulse}
+                    pulseOptions={pulseOptions}
+                    currentTimeSignature={currentTs?.label}
+                    grouping={pattern.grouping}
+                    canRestore={canRestore}
+                    isEmpty={pattern.steps.length === 0}
+                    onSubdivisionChange={handleSubdivisionChange}
+                    onTimeSignatureChange={handleTimeSignatureChange}
+                    onGroupingChange={handleGroupingChange}
+                    onRestore={onRestore}
+                    onClear={clearPattern}
+                />
             </Box>
 
             {/* Grid */}
-            <Box sx={{ overflowX: 'auto', pb: 2 }}>
+            <Box sx={{ width: '100%', minWidth: 0, overflowX: 'auto', pb: 2 }}>
                 <Box
                     ref={gridRef}
                     role="group"
@@ -503,7 +434,7 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
                             color: "text.secondary"
                         }}>TIEMPO</Typography></Box>
                         {Array.from({ length: sub }).map((_, idx) => {
-                            const isGroupStart = Number.isInteger(cellsPerGroup) ? idx % cellsPerGroup === 0 : idx === 0;
+                            const isGroupStart = groupStarts.has(idx);
                             return (
                                 <Box key={idx} data-col={idx} sx={{
                                     display: 'flex', justifyContent: 'center', alignItems: 'flex-end', pb: 0.5,
@@ -516,7 +447,7 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
                                         sx={{
                                             fontWeight: "bold",
                                             color: "text.primary"
-                                        }}>{Math.floor(idx / cellsPerGroup) + 1}</Typography>
+                                        }}>{groupNumberAt.get(idx)}</Typography>
                                         : <Typography
                                         variant="caption"
                                         sx={{
@@ -534,7 +465,7 @@ export default function PatternEditor({ pattern, onPatternUpdate, isPlaying = fa
                             inst={inst}
                             sub={sub}
                             stepsPerPulse={stepsPerPulse}
-                            cellsPerGroup={cellsPerGroup}
+                            groupStarts={groupStarts}
                             noteGlyph={noteGlyph}
                             rowNotes={Array.from({ length: sub }, (_, idx) => stepIndex.get(`${idx + 1}:${inst.type}`))}
                             onPaintStart={(col, type) => {

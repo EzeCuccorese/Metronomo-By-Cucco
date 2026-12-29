@@ -1,19 +1,41 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within, act } from '@testing-library/react';
 import HarmonyBuilder from '../HarmonyBuilder';
 import { useHarmonySync } from '../../hooks/useEngineSync';
 import { STORAGE_PREFIX } from '../../state/storage';
+import { PlaybackContext } from '../../state/PlaybackContext';
+import { createPlaybackStore } from '../../state/playbackStore';
 
 /** What App does: the card edits the saved harmony, `useHarmonySync` sends it to the engine. */
-function Synced({ engine }: { engine: { setHarmonyProgression: (p: string[][]) => void; setHarmonyVolume: (v: number) => void; setAccompanimentStyle: (s: never) => void } }) {
+function Synced({
+    engine,
+    meter,
+    grouping,
+    isPlaying = false,
+}: {
+    engine: { setHarmonyProgression: (p: string[][]) => void; setHarmonyVolume: (v: number) => void; setAccompanimentStyle: (s: never) => void };
+    meter?: [number, number];
+    grouping?: readonly number[];
+    isPlaying?: boolean;
+}) {
     useHarmonySync(engine as never);
-    return <HarmonyBuilder />;
+    return <HarmonyBuilder meter={meter} grouping={grouping} isPlaying={isPlaying} />;
 }
 
-const renderBuilder = () => {
+const renderBuilder = (meter?: [number, number], grouping?: readonly number[], isPlaying = false) => {
+    const store = createPlaybackStore();
     const onUpdateProgression = vi.fn();
-    render(<Synced engine={{ setHarmonyProgression: onUpdateProgression, setHarmonyVolume: vi.fn(), setAccompanimentStyle: vi.fn() }} />);
-    return { onUpdateProgression };
+    render(
+        <PlaybackContext.Provider value={store}>
+            <Synced
+                engine={{ setHarmonyProgression: onUpdateProgression, setHarmonyVolume: vi.fn(), setAccompanimentStyle: vi.fn() }}
+                meter={meter}
+                grouping={grouping}
+                isPlaying={isPlaying}
+            />
+        </PlaybackContext.Provider>,
+    );
+    return { onUpdateProgression, store };
 };
 
 const choose = async (name: string, option: string | RegExp) => {
@@ -69,5 +91,19 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         const [step] = screen.getAllByTestId('harmony-step');
         expect(within(step).getByTestId('harmony-symbol')).toHaveTextContent('G7');
         expect(onUpdateProgression.mock.calls.at(-1)![0][0]).toEqual(['G4', 'B4', 'D5', 'F5']);
+    });
+
+    it('keeps the active chord and shows explicit group durations in 7/8', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { id: 'a', degree: 'I', durationUnits: 2, notes: ['C4', 'E4', 'G4'] },
+            { id: 'b', degree: 'V', durationUnits: 2, notes: ['G3', 'B3', 'D4'] },
+        ]));
+        const { store } = renderBuilder([7, 8], [2, 2, 3], true);
+        act(() => store.update({ chordIndex: 7 }));
+
+        expect(screen.getByText(/7\/8 · 3 grupos de corcheas \(2\+2\+3\) por compás/)).toBeInTheDocument();
+        const steps = screen.getAllByTestId('harmony-step');
+        expect(steps[0]).toHaveAttribute('data-active', 'false');
+        expect(steps[1]).toHaveAttribute('data-active', 'true');
     });
 });

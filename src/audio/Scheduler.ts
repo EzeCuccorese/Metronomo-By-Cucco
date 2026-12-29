@@ -72,6 +72,8 @@ export interface TrainerConfig {
 /** Snapshot delivered to the UI exactly when the corresponding step is heard. */
 export interface PlaybackEvent {
     step: number;
+    /** Monotonic pattern activation boundary captured when this visual step is scheduled. */
+    patternGeneration: number;
     bpm: number;
     /** Bars elapsed in the current speed-trainer interval. */
     trainerBar: number;
@@ -143,10 +145,25 @@ const buildStepCache = (pattern: RhythmPattern): Map<number, RhythmStep[]> => {
     return cache;
 };
 
+const sameTimeSignature = (a: RhythmPattern, b: RhythmPattern) =>
+    a.timeSignature[0] === b.timeSignature[0] && a.timeSignature[1] === b.timeSignature[1];
+
 const sameMeter = (a: RhythmPattern, b: RhythmPattern) =>
-    a.subdivision === b.subdivision &&
-    a.timeSignature[0] === b.timeSignature[0] &&
-    a.timeSignature[1] === b.timeSignature[1];
+    a.subdivision === b.subdivision && sameTimeSignature(a, b) &&
+    JSON.stringify(a.grouping ?? null) === JSON.stringify(b.grouping ?? null);
+
+const patternContinuityChange = (previous: RhythmPattern | null, next: RhythmPattern) => {
+    const sameSignature = previous !== null && sameTimeSignature(previous, next);
+    const groupingChanged = JSON.stringify(previous?.grouping ?? null) !== JSON.stringify(next.grouping ?? null);
+    return {
+        interruptPad: previous !== null && (previous.id !== next.id || !sameSignature || groupingChanged),
+        rebuildHarmony: !sameSignature || groupingChanged,
+        preserveGridPosition: sameSignature && groupingChanged,
+    };
+};
+
+const harmonyMeterKey = (meter: [number, number], grouping?: readonly number[]) =>
+    `${meter[0]}/${meter[1]}:${JSON.stringify(grouping ?? null)}`;
 
 /**
  * Handles the precise scheduling of audio events.
@@ -249,6 +266,7 @@ class Scheduler {
 
     private onPlaybackUpdate: ((event: PlaybackEvent) => void) | null = null;
     private onStopped: ((reason: 'form_finished' | 'cycle_finished') => void) | null = null;
+    private patternGeneration = 0;
 
     constructor() {
         this.audioContext = AudioContextManager.getInstance().getContext();
@@ -296,6 +314,7 @@ class Scheduler {
 
     public setChannelMute(name: string, isMuted: boolean) {
         this.synthesizer.setChannelMute(name, isMuted);
+        if (name === 'synth' && isMuted) this.interruptGroupedPad(this.audioContext.currentTime);
     }
 
     /** Real output level (0..1) of a mixer channel, for the meters. */
@@ -329,37 +348,52 @@ class Scheduler {
      * Continuity policy on meter change: preserve the next chord's index in `harmonySequence`
      * by jumping `harmonyPosition` to the first slot of that chord in the new meter's grid.
      */
-    public setHarmonySequence(sequence: HarmonyStep[]) {
+    public setHarmonySequence(sequence: HarmonyStep[], grouping = this.currentPattern?.grouping) {
         const changed = JSON.stringify(this.harmonySequence) !== JSON.stringify(sequence);
+        if (changed && this.isPlaying) this.interruptGroupedPad(this.audioContext.currentTime);
         this.harmonySequence = sequence;
         const meter = this.currentPattern?.timeSignature ?? [4, 4];
-        const meterKey = `${meter[0]}/${meter[1]}`;
+        const meterKey = harmonyMeterKey(meter, grouping);
         if (!changed && this.harmonyMeterKey === meterKey) return;
-        this.rebuildHarmonyFromSequence(meter, !changed);
+        const sameMeter = this.harmonyMeterKey?.startsWith(`${meter[0]}/${meter[1]}:`) ?? false;
+        this.rebuildHarmonyFromSequence(meter, !changed, grouping, !changed && sameMeter);
     }
 
-    private readHarmonyContinuation(preserveChord: boolean): { completedCycle: boolean; targetSequenceIndex: number | null } {
+    private readHarmonyContinuation(preserveChord: boolean): {
+        completedCycle: boolean;
+        targetSequenceIndex: number | null;
+        oldSlot: number | null;
+    } {
         const indices = this.harmonyGrid?.indices;
         if (!preserveChord || !indices || indices.length === 0) {
-            return { completedCycle: false, targetSequenceIndex: null };
+            return { completedCycle: false, targetSequenceIndex: null, oldSlot: null };
         }
         const completedCycle = this.endingCycle && this.harmonyPosition > 0 && this.harmonyPosition % indices.length === 0;
         const oldSlot = this.harmonyPosition % indices.length;
-        return { completedCycle, targetSequenceIndex: indices[oldSlot] ?? null };
+        return { completedCycle, targetSequenceIndex: indices[oldSlot] ?? null, oldSlot };
     }
 
-    private rebuildHarmonyFromSequence(meter: [number, number], preserveChord: boolean) {
+    private rebuildHarmonyFromSequence(
+        meter: [number, number],
+        preserveChord: boolean,
+        grouping?: readonly number[],
+        preserveGridPosition = false,
+    ) {
         if (!this.harmonySequence) return;
-        const { completedCycle, targetSequenceIndex } = this.readHarmonyContinuation(preserveChord);
+        const { completedCycle, targetSequenceIndex, oldSlot } = this.readHarmonyContinuation(preserveChord);
 
-        const grid = harmonyGrid(this.harmonySequence, meter);
+        const grid = harmonyGrid(this.harmonySequence, meter, grouping);
         this.harmonyGrid = grid;
         this.harmonyProgression = grid.indices.map(i => this.harmonySequence![i].notes);
-        this.harmonyMeterKey = `${meter[0]}/${meter[1]}`;
+        this.harmonyMeterKey = harmonyMeterKey(meter, grouping);
 
         if (completedCycle) {
             // Preserve the completed-cycle boundary across the meter switch so finishCycle() still closes here.
             this.harmonyPosition = grid.indices.length;
+            return;
+        }
+        if (preserveGridPosition && oldSlot !== null) {
+            this.harmonyPosition = oldSlot % grid.indices.length;
             return;
         }
         if (targetSequenceIndex !== null) {
@@ -373,9 +407,10 @@ class Scheduler {
     }
 
     public setHarmonyProgression(chords: string[][], grid?: HarmonyGrid) {
+        const isDifferent = JSON.stringify(this.harmonyProgression) !== JSON.stringify(chords);
+        if (isDifferent && this.isPlaying) this.interruptGroupedPad(this.audioContext.currentTime);
         this.harmonySequence = null;
         this.harmonyMeterKey = null;
-        const isDifferent = JSON.stringify(this.harmonyProgression) !== JSON.stringify(chords);
         if (isDifferent || JSON.stringify(this.harmonyGrid) !== JSON.stringify(grid)) {
             this.harmonyGrid = grid;
             this.harmonyProgression = chords;
@@ -513,10 +548,11 @@ class Scheduler {
         this.pendingTempo = null;
         if (this.tempo === bpm) return;
 
+        const now = this.audioContext.currentTime;
+        this.interruptGroupedPad(now);
         const ratio = this.tempo / bpm;
         this.tempo = bpm;
 
-        const now = this.audioContext.currentTime;
         const anchoredToFutureBar = this.isPlaying && this.currentStepIndex > 0 && now < this.currentBarStartTime;
 
         // Keep pending visual events consistent with the new tempo without mutating prior-bar events.
@@ -571,6 +607,7 @@ class Scheduler {
 
     private applyPendingTempo() {
         if (this.pendingTempo === null) return;
+        if (this.pendingTempo !== this.tempo) this.interruptGroupedPad(this.nextNoteTime);
         this.tempo = this.pendingTempo;
         this.pendingTempo = null;
     }
@@ -585,9 +622,11 @@ class Scheduler {
     /** Configures reproducible performance variation settings (click stays exact). */
     public setPerformance(settings: PerformanceSettings) {
         const clamped = clampPerformanceSettings(settings);
+        const cuesChanged = JSON.stringify(this.performance.cues) !== JSON.stringify(clamped.cues);
         const previousSettingSeed = this.performance.seed;
         const previousActiveSeed = this.activePerformanceSeed;
         this.performance = clamped;
+        if (cuesChanged && hasActiveCues(clamped.cues)) this.interruptGroupedPad(this.audioContext.currentTime);
         this.humanizeSeconds = clamped.humanizeMs / 1000;
 
         if (clamped.seed !== null) {
@@ -649,20 +688,24 @@ class Scheduler {
     }
 
     private applyPattern(pattern: RhythmPattern) {
-        const previousMeter = this.currentPattern?.timeSignature;
+        const previousPattern = this.currentPattern;
+        const continuity = patternContinuityChange(previousPattern, pattern);
+        if (this.isPlaying && continuity.interruptPad) this.interruptGroupedPad(this.nextNoteTime);
         this.currentPattern = pattern;
+        this.patternGeneration++;
         this.queuedPattern = null;
         this.stepCache = buildStepCache(pattern);
-        const meterChanged = !previousMeter ||
-            previousMeter[0] !== pattern.timeSignature[0] ||
-            previousMeter[1] !== pattern.timeSignature[1];
-        if (this.harmonySequence && meterChanged) {
-            this.rebuildHarmonyFromSequence(pattern.timeSignature, this.isPlaying);
+        if (this.harmonySequence && continuity.rebuildHarmony) {
+            this.rebuildHarmonyFromSequence(pattern.timeSignature, this.isPlaying, pattern.grouping, continuity.preserveGridPosition);
         }
     }
 
     public getQueuedPatternId(): string | null {
         return this.queuedPattern ? this.queuedPattern.id : null;
+    }
+
+    public getPatternGeneration(): number {
+        return this.patternGeneration;
     }
 
     public configureTrainer(config: TrainerConfig) {
@@ -679,6 +722,7 @@ class Scheduler {
     public setSilenceMode(active: boolean, chance: number = 0.2) {
         this.silenceModeActive = active;
         this.silenceChance = Math.min(1, Math.max(0, chance));
+        if (active) this.interruptGroupedPad(this.audioContext.currentTime);
         if (!active) this.isMutedBar = false;
     }
 
@@ -823,7 +867,32 @@ class Scheduler {
     private segmentCount() {
         if (this.harmonyGrid) return this.harmonyGrid.segments;
         const pattern = this.currentPattern;
-        return pattern && getGroupCount(pattern.timeSignature) % 2 === 0 && pattern.subdivision % 2 === 0 ? 2 : 1;
+        return pattern && getGroupCount(pattern.timeSignature, pattern.grouping) % 2 === 0 && pattern.subdivision % 2 === 0 ? 2 : 1;
+    }
+
+    private canSustainGroupedPad(): boolean {
+        return this.accompanimentStyle === 'pad' &&
+            this.currentPattern?.grouping !== undefined &&
+            !hasActiveCues(this.performance.cues) &&
+            !this.silenceModeActive;
+    }
+
+    private interruptGroupedPad(fromTime: number) {
+        if (this.accompanimentStyle === 'pad' && this.currentPattern?.grouping !== undefined) {
+            this.polySynth.truncateFrom(fromTime);
+        }
+    }
+
+    private harmonySpan(chordIndex: number, slotInBar: number): number {
+        const grid = this.harmonyGrid;
+        if (!grid) return 1;
+        const cappedSpan = attackLength(grid, chordIndex, slotInBar);
+        const attackSlots = grid.attackSlots;
+        if (!this.canSustainGroupedPad() || !attackSlots) return cappedSpan;
+        if (!attackSlots.includes(chordIndex)) return 0;
+        const nextAttack = attackSlots.find(slot => slot > chordIndex);
+        const cycleEnd = nextAttack ?? grid.indices.length + (attackSlots[0] ?? 0);
+        return Math.max(0, cycleEnd - chordIndex);
     }
 
     private scheduler() {
@@ -938,7 +1007,7 @@ class Scheduler {
         // --- HARMONY TRIGGER ---
         this.pendingVisualChordEvents = [];
         const harmonyAllowed = !section || (section.audioId !== 'Precuenta' && section.audioId !== 'Silencio');
-        const groups = getGroupCount(ts);
+        const groups = getGroupCount(ts, this.currentPattern.grouping);
         const segments = this.segmentCount();
         const slotTimings = harmonySlotTimingsInStep(idx, sub, segments, time, barDuration);
 
@@ -963,10 +1032,12 @@ class Scheduler {
                         this.pendingVisualChordEvents.push({ time: slotTime, chordIndex, silent: slotMissed });
                     }
                     const chord = this.harmonyProgression[chordIndex];
-                    const span = this.harmonyGrid ? attackLength(this.harmonyGrid, chordIndex, slotInBar) : 1;
+                    const span = this.harmonySpan(chordIndex, slotInBar);
                     const segmentDuration = barDuration * span / segments;
-                    const beats = groups * span / segments;
-                    const barBeatOffset = groups * slotInBar / segments;
+                    const usesDenominatorUnits = this.currentPattern.grouping !== undefined && this.harmonyGrid !== undefined;
+                    const accompanimentBarBeats = usesDenominatorUnits ? segments : groups;
+                    const beats = usesDenominatorUnits ? span : groups * span / segments;
+                    const barBeatOffset = usesDenominatorUnits ? slotInBar : groups * slotInBar / segments;
 
                     if (slotMissed) {
                         // Missed during a stall: keep voice leading anchored to the progression.
@@ -975,7 +1046,7 @@ class Scheduler {
                         // A slightly late chord starts now: envelope ramps can't be scheduled in the past.
                         const chordTime = Math.max(slotTime, now);
                         const slotContext = this.buildSlotCueContext(ts, barDuration, slotInBar, segments);
-                        this.scheduleHarmonySegment(chord, segmentDuration, chordTime, beats, groups, barBeatOffset, ts, slotContext);
+                        this.scheduleHarmonySegment(chord, segmentDuration, chordTime, beats, accompanimentBarBeats, barBeatOffset, ts, slotContext);
                         this.lastChord = chord;
                     }
                     this.harmonyPosition += this.harmonyGrid ? 1 : 2 / segments;
@@ -1031,7 +1102,7 @@ class Scheduler {
         });
 
         // Guide click on every pulse, exactly on the grid (no groove, no humanize).
-        const clickVelocity = getClickVelocity(idx, sub, ts);
+        const clickVelocity = getClickVelocity(idx, sub, ts, this.currentPattern.grouping);
         if (clickVelocity !== null && !activeSteps.some(s => s.instrument === 'click')) {
             this.synthesizer.play('click', Math.max(now, time), clickVelocity);
         }
@@ -1063,6 +1134,7 @@ class Scheduler {
         return {
             barIndex: this.barIndex,
             timeSignature: ts,
+            grouping: this.currentPattern?.grouping,
             slotStartSeconds: (slotInBar / segments) * barDurationSeconds,
             barDurationSeconds,
             isFinalBar: this.currentBarIsFinal,
@@ -1074,6 +1146,7 @@ class Scheduler {
         const cut = getPercussionCutWindow(this.performance.cues, {
             barIndex: this.barIndex,
             timeSignature: ts,
+            grouping: this.currentPattern?.grouping,
             barDurationSeconds: barDuration,
             isFinalBar: this.currentBarIsFinal,
         });
@@ -1095,10 +1168,12 @@ class Scheduler {
         if (this.formasMode || !hasActiveCues(cues) || barDurationSeconds <= 0) return true;
         const barStart = barEndTime - barDurationSeconds;
         const barOffset = Math.max(0, playTime - barStart);
-        const { totalUnits } = getBarGroupBounds(ts);
+        const grouping = this.currentPattern?.grouping;
+        const { totalUnits } = getBarGroupBounds(ts, grouping);
         const decision = evaluateArrangementCue(cues, {
             barIndex: this.barIndex,
             timeSignature: ts,
+            grouping,
             positionInBar: (barOffset / barDurationSeconds) * totalUnits,
             isFinalBar: this.currentBarIsFinal,
         });
@@ -1236,6 +1311,7 @@ class Scheduler {
 
         const baseEvent = {
             step: this.currentStepIndex,
+            patternGeneration: this.patternGeneration,
             bpm: Math.round(this.tempo),
             trainerBar: this.trainerCurrentBarCount,
             totalBars: this.totalBarsPracticed,
@@ -1312,6 +1388,7 @@ class Scheduler {
         if (this.trainerCurrentBarCount < this.trainer.barsPerStep) return;
         this.trainerCurrentBarCount = 0;
 
+        const previousTempo = this.tempo;
         const { startBpm, targetBpm, bpmIncrement, mode } = this.trainer;
         if (mode === 'linear') {
             if (startBpm < targetBpm) {
@@ -1328,6 +1405,7 @@ class Scheduler {
         } else {
             this.tempo = Math.min(this.tempo + bpmIncrement, targetBpm);
         }
+        if (this.tempo !== previousTempo) this.interruptGroupedPad(this.nextNoteTime);
     }
 
     private completeForm() {
@@ -1344,6 +1422,7 @@ class Scheduler {
         this.stop();
         this.onPlaybackUpdate?.({
             step: 0,
+            patternGeneration: this.patternGeneration,
             bpm: Math.round(this.tempo),
             trainerBar: 0,
             totalBars: this.totalBarsPracticed,

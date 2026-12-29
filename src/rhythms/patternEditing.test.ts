@@ -5,6 +5,7 @@ describe('patternEditing', () => {
     it('uses real time signatures (6/8 is [6, 8], not [2, 8])', () => {
         expect(TIME_SIGNATURES.find(t => t.label === '6/8')?.value).toEqual([6, 8]);
         expect(TIME_SIGNATURES.find(t => t.label === '12/8')?.value).toEqual([12, 8]);
+        expect(TIME_SIGNATURES.find(t => t.label === '7/8')?.value).toEqual([7, 8]);
         expect(sameSignature([6, 8], [6, 8])).toBe(true);
         expect(sameSignature([6, 8], [3, 4])).toBe(false);
     });
@@ -40,6 +41,12 @@ describe('patternEditing', () => {
             // Beat 2 of 4/4 (step 5) is still one quarter after the downbeat: step 5 of the 6/8 grid.
             // Beat 4 (step 13) falls beyond the shorter 6/8 bar and is dropped.
             expect(result.steps.map(s => s.step)).toEqual([1, 5]);
+        });
+
+        it('keeps sixteenths on a 14-step 7/8 grid', () => {
+            const result = changeTimeSignature({ timeSignature: [4, 4], subdivision: 16, steps: [kick(1), kick(5), kick(13)] }, [7, 8]);
+            expect(result.subdivision).toBe(14);
+            expect(result.steps.map(s => s.step)).toEqual([1, 5, 13]);
         });
 
         it('keeps 3/4 <-> 6/8 grids identical (same bar length, hemiola)', () => {

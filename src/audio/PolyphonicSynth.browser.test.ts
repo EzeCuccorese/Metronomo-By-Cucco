@@ -64,6 +64,23 @@ describe('PolyphonicSynth (real Web Audio, offline render)', () => {
         expect(audio.peak(0.6, 1.6)).toBeLessThan(1e-3);
     });
 
+    it('truncates an already sounding pad with a short gate fade', async () => {
+        const ctx = createOfflineContext(2);
+        const synth = new PolyphonicSynth();
+        synth.playChord(C_MAJOR, 1.8, 0.1, 'pad');
+        let truncated = false;
+        const audio = await render(ctx, time => {
+            if (!truncated && time >= 0.8) {
+                truncated = true;
+                synth.truncateFrom(0.8);
+            }
+        });
+        synth.dispose();
+
+        expect(audio.peak(0.4, 0.7)).toBeGreaterThan(0.01);
+        expect(audio.peak(0.9, 1.8)).toBeLessThan(1e-3);
+    });
+
     it('a louder volume setting raises the level', async () => {
         const render1 = async (volume: number) => {
             const ctx = createOfflineContext(1.5);

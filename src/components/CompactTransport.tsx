@@ -44,6 +44,7 @@ export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm
   >
     <Button
       variant="contained"
+      className="compact-transport__play"
       onClick={onTogglePlay}
       aria-pressed={isPlaying}
       aria-label={isPlaying ? 'Detener (Espacio)' : 'Iniciar (Espacio)'}
@@ -58,7 +59,7 @@ export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm
       {isPlaying ? 'DETENER' : 'INICIAR'}
     </Button>
 
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+    <Box className="compact-transport__tempo" sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
       <BpmStepButton direction={-1} onStep={onNudgeBpm} disabled={tempoLocked} size={44} />
       <Typography data-testid="compact-bpm" aria-label={`${bpm} BPM`} sx={{ fontFamily: '"Share Tech Mono", monospace', fontWeight: 900, fontSize: '1.4rem', color: 'var(--skin-accent)', minWidth: '3.4ch', textAlign: 'center', lineHeight: 1 }}>
         {bpm}
@@ -69,16 +70,17 @@ export const CompactTransport: React.FC<CompactTransportProps> = ({ pattern, bpm
     <Button
       variant="contained"
       size="small"
+      className="compact-transport__tap"
       onClick={onTapTempo}
       disabled={tempoLocked}
       startIcon={<SpeedIcon />}
       aria-label="Tap tempo"
-      sx={{ height: 44, bgcolor: 'rgba(var(--skin-accent-rgb), 0.15)', color: 'var(--skin-accent)', border: '1px solid rgba(var(--skin-accent-rgb), 0.3)', fontWeight: 800, boxShadow: 'none', '&:hover': { bgcolor: 'rgba(var(--skin-accent-rgb), 0.3)', boxShadow: 'none' } }}
+      sx={{ height: 44, minWidth: 56, flexShrink: 0, bgcolor: 'rgba(var(--skin-accent-rgb), 0.15)', color: 'var(--skin-accent)', border: '1px solid rgba(var(--skin-accent-rgb), 0.3)', fontWeight: 800, boxShadow: 'none', '&:hover': { bgcolor: 'rgba(var(--skin-accent-rgb), 0.3)', boxShadow: 'none' } }}
     >
       TAP
     </Button>
 
-    <BeatLeds pattern={pattern} isPlaying={isPlaying} />
+    <BeatLeds pattern={pattern} isPlaying={isPlaying} className="compact-transport__leds" />
 
     <Typography className="compact-transport__name" noWrap sx={{ flex: 1, minWidth: 0, color: 'text.secondary', fontSize: '0.85rem', fontWeight: 600 }}>
       {pattern.name}

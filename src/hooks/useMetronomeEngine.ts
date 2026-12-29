@@ -28,6 +28,18 @@ interface ChannelSettings {
     muted?: boolean;
 }
 
+function queuedPatternIdForEvent(
+    pending: RhythmPattern | null,
+    activationGeneration: number | null,
+    event: PlaybackEvent,
+): string | null {
+    const wasActivated = pending === event.pattern
+        && activationGeneration !== null
+        && event.patternGeneration >= activationGeneration;
+    if (!pending || wasActivated || event.formState?.finished) return null;
+    return pending.id;
+}
+
 /**
  * Settings are mirrored here and replayed onto every new Scheduler. Child components
  * run their effects before this hook creates the scheduler, so nothing may be lost.
@@ -70,6 +82,8 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
     const bpmRef = useRef(bpm);
     const lastEngineBpmRef = useRef(bpm);
     const pendingPatternRef = useRef<RhythmPattern | null>(null);
+    const pendingActivationGenerationRef = useRef<number | null>(null);
+    const activatedPatternSyncRef = useRef<RhythmPattern | null>(null);
     const stopRequestedRef = useRef(false);
     const recordCancelRef = useRef(false);
     /** Bumped when the AudioContext is recreated: the scheduler (and its whole graph) is rebuilt. */
@@ -103,7 +117,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             if (ch.pan !== undefined) scheduler.setChannelPan(name, ch.pan);
             if (ch.muted !== undefined) scheduler.setChannelMute(name, ch.muted);
         });
-        if (s.harmonySequence) scheduler.setHarmonySequence(s.harmonySequence);
+        if (s.harmonySequence) scheduler.setHarmonySequence(s.harmonySequence, patternRef.current.grouping);
         else if (s.grid === undefined) scheduler.setHarmonyProgression(s.harmony);
         else scheduler.setHarmonyProgression(s.harmony, s.grid);
         if (s.harmonyVolume !== null) scheduler.setHarmonyVolume(s.harmonyVolume);
@@ -123,23 +137,32 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         lastEngineBpmRef.current = bpmRef.current;
 
         scheduler.setOnPlaybackUpdate((event: PlaybackEvent) => {
+            const pending = pendingPatternRef.current;
+            const activationGeneration = pendingActivationGenerationRef.current;
+            const wasPending = event.pattern === pending
+                && activationGeneration !== null
+                && event.patternGeneration >= activationGeneration;
+            const queuedPatternId = queuedPatternIdForEvent(pending, activationGeneration, event);
+            if (wasPending || event.formState?.finished) {
+                pendingPatternRef.current = null;
+                pendingActivationGenerationRef.current = null;
+            }
             store.update({
                 step: event.step,
                 chordIndex: event.chordIndex,
                 trainerBar: event.trainerBar,
                 totalBars: event.totalBars,
                 formState: event.formState,
-                queuedPatternId: event.queuedPatternId,
+                queuedPatternId,
                 melodyState: event.melodyState,
                 recordingBar: event.recordingBar,
             });
-            const wasPending = event.pattern === pendingPatternRef.current;
-            if (wasPending) pendingPatternRef.current = null;
             // Ignore stale pre-edit snapshots of the active rhythm unless this queued switch just landed.
             if (event.pattern.id !== patternRef.current.id || wasPending) {
+                activatedPatternSyncRef.current = event.pattern;
                 callbacksRef.current.onPatternChange(event.pattern);
                 if (settingsRef.current.harmonySequence) {
-                    const grid = harmonyGrid(settingsRef.current.harmonySequence, event.pattern.timeSignature);
+                    const grid = harmonyGrid(settingsRef.current.harmonySequence, event.pattern.timeSignature, event.pattern.grouping);
                     const chords = grid.indices.map(i => settingsRef.current.harmonySequence![i].notes);
                     setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
                 }
@@ -151,6 +174,15 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
             }
         });
         scheduler.setOnStopped(() => {
+            const pending = pendingPatternRef.current;
+            pendingPatternRef.current = null;
+            pendingActivationGenerationRef.current = null;
+            if (pending && pending !== patternRef.current) {
+                callbacksRef.current.onPatternChange(pending);
+                if (pending.recommendedTempo && !settingsRef.current.trainer?.active) {
+                    callbacksRef.current.onBpmChange(pending.recommendedTempo);
+                }
+            }
             setPlaying(false);
             store.update({ chordIndex: -1, queuedPatternId: null, melodyState: 'idle' });
         });
@@ -164,8 +196,14 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
                 scheduler.start();
                 isPlayingRef.current = true;
                 const pending = pendingPatternRef.current;
-                if (pending) scheduler.setPattern(pending); // re-queue the switch for the next bar line
-                store.update({ step: 0, queuedPatternId: scheduler.getQueuedPatternId(), melodyState: 'idle' });
+                if (pending) {
+                    scheduler.setPattern(pending); // re-queue the switch for the next bar line
+                    pendingActivationGenerationRef.current = scheduler.getQueuedPatternId() === pending.id
+                        ? scheduler.getPatternGeneration() + 1
+                        : null;
+                    if (pendingActivationGenerationRef.current === null) pendingPatternRef.current = null;
+                }
+                store.update({ step: 0, queuedPatternId: pendingPatternRef.current?.id ?? null, melodyState: 'idle' });
                 setPlaying(true);
             }
         }
@@ -182,7 +220,13 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
 
     // --- Pattern & tempo sync ---
     useEffect(() => {
-        schedulerRef.current?.setPattern(pattern);
+        const scheduler = schedulerRef.current;
+        const activatedPattern = activatedPatternSyncRef.current;
+        if (pattern === activatedPattern) {
+            activatedPatternSyncRef.current = null;
+            if (pendingPatternRef.current && scheduler?.getQueuedPatternId() === pendingPatternRef.current.id) return;
+        }
+        scheduler?.setPattern(pattern);
     }, [pattern]);
 
     useEffect(() => {
@@ -236,6 +280,7 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         // A switch requested during playback that never reached its bar line is applied now.
         const pending = pendingPatternRef.current;
         pendingPatternRef.current = null;
+        pendingActivationGenerationRef.current = null;
         if (pending && pending !== patternRef.current) {
             callbacksRef.current.onPatternChange(pending);
             if (pending.recommendedTempo && !settingsRef.current.trainer?.active) {
@@ -262,9 +307,19 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
     const queuePattern = useCallback((next: RhythmPattern) => {
         const scheduler = schedulerRef.current;
         if (!scheduler) return;
-        pendingPatternRef.current = next === patternRef.current ? null : next;
+        const previousPending = pendingPatternRef.current;
         scheduler.setPattern(next);
-        store.update({ queuedPatternId: scheduler.getQueuedPatternId() });
+        const queuedPatternId = scheduler.getQueuedPatternId();
+        if (queuedPatternId === next.id) {
+            pendingPatternRef.current = next;
+            pendingActivationGenerationRef.current = scheduler.getPatternGeneration() + 1;
+        } else if (previousPending?.id === queuedPatternId) {
+            pendingPatternRef.current = previousPending;
+        } else {
+            pendingPatternRef.current = null;
+            pendingActivationGenerationRef.current = null;
+        }
+        store.update({ queuedPatternId: pendingPatternRef.current?.id ?? null });
     }, [store]);
 
     const previewInstrument = useCallback(async (instrument: string, modifier?: string) => {
@@ -304,11 +359,11 @@ export function useMetronomeEngine({ pattern, bpm, onBpmChange, onPatternChange 
         setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);
     }, []);
 
-    const setHarmonySequence = useCallback((sequence: HarmonyStep[]) => {
+    const setHarmonySequence = useCallback((sequence: HarmonyStep[], grouping = patternRef.current.grouping) => {
         settingsRef.current.harmonySequence = sequence;
         settingsRef.current.grid = undefined;
-        schedulerRef.current?.setHarmonySequence(sequence);
-        const grid = harmonyGrid(sequence, patternRef.current.timeSignature);
+        schedulerRef.current?.setHarmonySequence(sequence, grouping);
+        const grid = harmonyGrid(sequence, patternRef.current.timeSignature, grouping);
         const chords = grid.indices.map(i => sequence[i].notes);
         settingsRef.current.harmony = chords;
         setHarmonyState(prev => JSON.stringify(prev) === JSON.stringify(chords) ? prev : chords);

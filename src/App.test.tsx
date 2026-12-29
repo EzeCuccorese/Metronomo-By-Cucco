@@ -13,6 +13,7 @@ class FakeScheduler {
     onStopped: (() => void) | null = null;
     pattern: RhythmPattern | null = null;
     queued: RhythmPattern | null = null;
+    patternGeneration = 0;
     playing = false;
     calls: Record<string, unknown[][]> = {};
     constructor() { FakeScheduler.last = this; }
@@ -20,9 +21,11 @@ class FakeScheduler {
     setPattern(p: RhythmPattern) {
         this.record('setPattern', [p]);
         if (this.playing && this.pattern && p.id !== this.pattern.id) this.queued = p;
-        else { this.pattern = p; this.queued = null; }
+        else if (this.pattern !== p) { this.pattern = p; this.queued = null; this.patternGeneration++; }
+        else this.queued = null;
     }
     getQueuedPatternId() { return this.queued?.id ?? null; }
+    getPatternGeneration() { return this.patternGeneration; }
     setTempo(bpm: number) { this.record('setTempo', [bpm]); }
     start() { this.playing = true; this.record('start', []); }
     stop() { this.playing = false; this.queued = null; this.record('stop', []); }
@@ -56,7 +59,7 @@ class FakeScheduler {
     armMelodyRecording(...a: unknown[]) { this.record('armMelodyRecording', a); }
     cancelMelodyRecording() {}
     emit(partial: Partial<PlaybackEvent>) {
-        this.onUpdate?.({ step: 0, bpm: 120, trainerBar: 0, totalBars: 0, pattern: this.pattern!, formState: null, chordIndex: -1, queuedPatternId: this.getQueuedPatternId(), melodyState: 'idle', recordingBar: 0, ...partial });
+        this.onUpdate?.({ step: 0, patternGeneration: 0, bpm: 120, trainerBar: 0, totalBars: 0, pattern: this.pattern!, formState: null, chordIndex: -1, queuedPatternId: this.getQueuedPatternId(), melodyState: 'idle', recordingBar: 0, ...partial });
     }
 }
     return { FakeScheduler };
@@ -122,7 +125,8 @@ describe('App (integration with a scripted engine)', () => {
         const samba = scheduler().queued!;
         scheduler().pattern = samba;
         scheduler().queued = null;
-        act(() => scheduler().emit({ pattern: samba, bpm: 115, totalBars: 3 }));
+        scheduler().patternGeneration++;
+        act(() => scheduler().emit({ pattern: samba, patternGeneration: scheduler().patternGeneration, bpm: 115, totalBars: 3 }));
         expect(bpmInput().value).toBe('115');
         expect(screen.queryByTestId('queued-pattern')).toBeNull();
         openTab('Práctica y Estudio');
