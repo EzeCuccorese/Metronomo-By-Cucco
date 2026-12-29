@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { arrange, isBarRange, isSong, isTempoRamp, type BarRange, type Song } from '../theory/setlist';
 import { isNumber, isPlainObject, isString } from '../state/storage';
+import { getSongPdf, removeSongPdf, restoreSongPdfs } from '../state/songAttachments';
 import { usePersistentState } from './usePersistentState';
 import type { ExerciseLibrary } from './useExercises';
 import type { Transport } from './useRoutines';
@@ -31,6 +32,11 @@ export function useSetlist(library: ExerciseLibrary, transport: Transport, prepa
             isNumber(v.loop) && Number.isInteger(v.loop) &&
             (v.range === undefined || (v.loop === -1 && isBarRange(v.range))));
     const [restart, cue] = useState(0);
+    const songsRef = useRef(songs);
+    const selectionRef = useRef(selection);
+    const removalInProgress = useRef(new Set<string>());
+    useLayoutEffect(() => { songsRef.current = songs; }, [songs]);
+    useLayoutEffect(() => { selectionRef.current = selection; }, [selection]);
     const { start } = transport;
     useEffect(() => { if (restart) void start(); }, [restart, start]);
     const firstBar = selection.range ? selection.range.start - 1 : 0;
@@ -84,6 +90,26 @@ export function useSetlist(library: ExerciseLibrary, transport: Transport, prepa
         });
     }
 
-    return { songs, setSongs, active, loop: selection.loop, range: selection.range, load, save, moveSong };
+    async function removeSong(id: string) {
+        if (removalInProgress.current.has(id)) throw new Error('Ya se está quitando este tema.');
+        if (songsRef.current.filter(song => song.id === id).length !== 1) {
+            throw new Error('No se pudo quitar el tema porque su ID no es único.');
+        }
+        removalInProgress.current.add(id);
+        try {
+            const attachment = await getSongPdf(id);
+            await removeSongPdf(id);
+            if (songsRef.current.filter(song => song.id === id).length !== 1) {
+                if (attachment) await restoreSongPdfs([attachment]);
+                throw new Error('La lista cambió durante el borrado. El PDF se restauró si seguía disponible.');
+            }
+            setSongs(current => current.filter(song => song.id !== id));
+            if (selectionRef.current.id === id) select({ id: '', loop: -1, range: undefined });
+        } finally {
+            removalInProgress.current.delete(id);
+        }
+    }
+
+    return { songs, setSongs, active, loop: selection.loop, range: selection.range, load, save, moveSong, removeSong };
 }
 export type Setlist = ReturnType<typeof useSetlist>;

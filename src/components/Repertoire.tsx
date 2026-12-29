@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Dialog, DialogTitle, DialogContent, Menu, MenuItem, Stack, TextField } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogTitle, DialogContent, Menu, MenuItem, Stack, TextField } from '@mui/material';
 import { arrange, isSong, isTempoRamp, type Song } from '../theory/setlist';
 import { getSongNavigation } from '../theory/setlistNavigation';
 import type { Setlist } from '../hooks/useSetlist';
@@ -8,6 +8,7 @@ import { SongFormFields } from './SongFormFields';
 import { MidiImportDialog } from './MidiImportDialog';
 import { MusicXmlImportDialog } from './MusicXmlImportDialog';
 import type { MidiImportDraft } from '../theory/midiImport';
+import { SongPdfAccess } from './SongPdfAccess';
 
 const empty: Song = { id: '', title: '', rhythm: 'zamba', bpm: 90, chart: '', shift: 0 };
 
@@ -38,6 +39,9 @@ export function Repertoire({ list }: { list: Setlist }) {
     const [midiOpen, setMidiOpen] = useState(false);
     const [musicXmlOpen, setMusicXmlOpen] = useState(false);
     const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
+    const [pendingRemoval, setPendingRemoval] = useState<Song | undefined>();
+    const [removeError, setRemoveError] = useState('');
+    const [removing, setRemoving] = useState(false);
     function addMidiDraft(draft: MidiImportDraft): string | undefined {
         const imported = createMidiSong(draft, list.songs);
         if (typeof imported === 'string') return imported;
@@ -73,13 +77,16 @@ export function Repertoire({ list }: { list: Setlist }) {
                 {list.songs.map((item, index) => {
                     const uniqueId = list.songs.filter(song => song.id === item.id).length === 1;
                     return <article key={item.id} className="desk-row">
-                    <Button onClick={() => { list.load(item); show(false); }}>{item.title} · {item.bpm}</Button>
-                    <Button size="small" sx={{ minWidth: 40, minHeight: 40, px: 1 }} aria-label={`Subir ${item.title}`}
-                        disabled={!uniqueId || index === 0} onClick={() => list.moveSong(item.id, -1)}>↑</Button>
-                    <Button size="small" sx={{ minWidth: 40, minHeight: 40, px: 1 }} aria-label={`Bajar ${item.title}`}
-                        disabled={!uniqueId || index === list.songs.length - 1} onClick={() => list.moveSong(item.id, 1)}>↓</Button>
-                    <Button onClick={() => edit(item)}>Editar</Button>
-                    <Button onClick={() => list.setSongs(all => all.filter(s => s.id !== item.id))}>Quitar</Button>
+                        <div className="desk-row" style={{ flex: '1 1 100%' }}>
+                            <Button onClick={() => { list.load(item); show(false); }}>{item.title} · {item.bpm}</Button>
+                            <Button size="small" sx={{ minWidth: 40, minHeight: 40, px: 1 }} aria-label={`Subir ${item.title}`}
+                                disabled={!uniqueId || index === 0} onClick={() => list.moveSong(item.id, -1)}>↑</Button>
+                            <Button size="small" sx={{ minWidth: 40, minHeight: 40, px: 1 }} aria-label={`Bajar ${item.title}`}
+                                disabled={!uniqueId || index === list.songs.length - 1} onClick={() => list.moveSong(item.id, 1)}>↓</Button>
+                            <Button onClick={() => edit(item)}>Editar</Button>
+                            <Button disabled={!uniqueId || removing} onClick={() => { setPendingRemoval(item); setRemoveError(''); }}>Quitar</Button>
+                        </div>
+                        <SongPdfAccess songId={item.id} songTitle={item.title} />
                 </article>;
                 })}
                 <Button variant="outlined" aria-haspopup="menu" aria-expanded={Boolean(importMenuAnchor)} onClick={event => setImportMenuAnchor(event.currentTarget)} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>Importar…</Button>
@@ -110,6 +117,23 @@ export function Repertoire({ list }: { list: Setlist }) {
         </Dialog>
         <MidiImportDialog open={midiOpen} onClose={() => setMidiOpen(false)} onConfirm={addMidiDraft}/>
         <MusicXmlImportDialog open={musicXmlOpen} onClose={() => setMusicXmlOpen(false)} onConfirm={addMidiDraft}/>
+        <Dialog open={Boolean(pendingRemoval)} onClose={() => { if (!removing) setPendingRemoval(undefined); }}>
+            <DialogTitle>Quitar tema</DialogTitle>
+            <DialogContent>
+                {pendingRemoval && <>Se quitará “{pendingRemoval.title}” y también su PDF local, si tiene uno.</>}
+                {removeError && <Alert severity="error" role="alert" sx={{ mt: 1 }}>{removeError}</Alert>}
+            </DialogContent>
+            <DialogActions>
+                <Button disabled={removing} onClick={() => setPendingRemoval(undefined)}>Cancelar</Button>
+                <Button color="error" disabled={removing} onClick={() => {
+                    if (!pendingRemoval) return;
+                    setRemoving(true);
+                    void list.removeSong(pendingRemoval.id).then(() => setPendingRemoval(undefined))
+                        .catch(cause => setRemoveError(cause instanceof Error ? cause.message : 'No se pudo quitar el tema.'))
+                        .finally(() => setRemoving(false));
+                }}>Quitar tema</Button>
+            </DialogActions>
+        </Dialog>
     </>;
 }
 
@@ -175,6 +199,7 @@ function StandControlsContent({ list }: { list: Setlist }) {
         <Button aria-label="Tema anterior" disabled={!navigation} onClick={() => navigate(navigation?.previous)}>‹</Button>
         <b>{active.title}</b>
         <Button aria-label="Tema siguiente" disabled={!navigation} onClick={() => navigate(navigation?.next)}>›</Button>
+        <SongPdfAccess key={active.id} songId={active.id} songTitle={active.title} />
         <select aria-label="Repetir sección" value={repeatValue} onChange={e => selectRepeat(e.target.value)}>
             <option value={-1}>Todo</option>
             {range && <option value="range">A–B</option>}

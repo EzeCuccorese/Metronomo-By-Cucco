@@ -4,6 +4,8 @@ import { Repertoire, StandControls } from '../Repertoire';
 import type { Setlist } from '../../hooks/useSetlist';
 import type { Song } from '../../theory/setlist';
 
+vi.mock('../SongPdfAccess', () => ({ SongPdfAccess: () => null }));
+
 afterEach(cleanup);
 
 function setup(range?: { start: number; end: number }) {
@@ -17,6 +19,7 @@ function setup(range?: { start: number; end: number }) {
         save: vi.fn(),
         setSongs: vi.fn(),
         moveSong: vi.fn(),
+        removeSong: vi.fn(async () => {}),
     } as unknown as Setlist;
     const view = render(<StandControls list={list} />);
     return { list, active, view };
@@ -148,6 +151,22 @@ describe('StandControls bar range', () => {
 });
 
 describe('Repertoire tempo ramp', () => {
+    it('confirms theme removal and keeps the dialog open with an error when the store fails', async () => {
+        const { list, view } = setup();
+        view.unmount();
+        list.removeSong = vi.fn(async () => { throw new Error('No se pudo quitar el PDF.'); });
+        render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        fireEvent.click(screen.getAllByRole('button', { name: 'Quitar' })[0]!);
+
+        expect(screen.getByText(/Se quitará “Prueba” y también su PDF local/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Quitar tema' }));
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo quitar el PDF.');
+        expect(list.removeSong).toHaveBeenCalledWith('song-a');
+        expect(screen.getByText(/Se quitará “Prueba”/)).toBeInTheDocument();
+    });
+
     it('keeps every ramp control legible and the dialog content scrollable on short screens', () => {
         const song: Song = { id: 'song-a', title: 'Prueba', chart: 'A | C | 1', rhythm: 'zamba', bpm: 90, shift: 0 };
         const list = { songs: [song], save: vi.fn(), setSongs: vi.fn(), load: vi.fn(), moveSong: vi.fn() } as unknown as Setlist;

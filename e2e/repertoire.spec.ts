@@ -43,7 +43,7 @@ test('room keeps playback across panel changes and rejects malformed archives', 
     await room.getByText(/Detener/).click();
     await room.getByText('Respaldo').click();
     const dialog = page.getByRole('dialog');
-    await dialog.locator('input').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+    await dialog.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
     await expect(dialog.getByRole('status')).toContainText('inválido');
     await expect(dialog.getByText(/Combinar y mantener/)).toHaveCount(0);
 });

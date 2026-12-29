@@ -4,6 +4,17 @@ import { useSetlist } from './useSetlist';
 import { STORAGE_PREFIX } from '../state/storage';
 import type { Song, arrange } from '../theory/setlist';
 
+const songPdfMock = vi.hoisted(() => ({
+    get: vi.fn(async () => undefined),
+    remove: vi.fn(async () => {}),
+    restore: vi.fn(async () => 0),
+}));
+vi.mock('../state/songAttachments', () => ({
+    getSongPdf: songPdfMock.get,
+    removeSongPdf: songPdfMock.remove,
+    restoreSongPdfs: songPdfMock.restore,
+}));
+
 const song: Song = { id: 'one', title: 'Tema uno', chart: 'A | Am Dm | 2\nB | C G | 1', rhythm: 'zamba', bpm: 88, shift: 0 };
 const second: Song = { ...song, id: 'two', title: 'Tema dos', bpm: 104 };
 const arrangedSong: Song = {
@@ -24,9 +35,70 @@ function setup(playing = false, activeMarker?: string) {
     return { ...hook, transport, library, prepare };
 }
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+    localStorage.clear();
+    songPdfMock.get.mockReset().mockResolvedValue(undefined);
+    songPdfMock.remove.mockReset().mockResolvedValue(undefined);
+    songPdfMock.restore.mockReset().mockResolvedValue(0);
+});
 
 describe('useSetlist bar range', () => {
+    it('removes a unique theme and clears its selected ID after the PDF store succeeds', async () => {
+        const { result } = setup();
+        act(() => result.current.save(song));
+
+        await act(async () => result.current.removeSong(song.id));
+
+        expect(songPdfMock.get).toHaveBeenCalledWith(song.id);
+        expect(songPdfMock.remove).toHaveBeenCalledWith(song.id);
+        expect(result.current.songs).toEqual([]);
+        expect(result.current.active).toBeUndefined();
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)!)).toMatchObject({ id: '', loop: -1 });
+    });
+
+    it('keeps the theme and selection when PDF removal fails', async () => {
+        const { result } = setup();
+        act(() => result.current.save(song));
+        songPdfMock.remove.mockRejectedValueOnce(new Error('No se pudo quitar el PDF.'));
+
+        await expect(act(async () => result.current.removeSong(song.id))).rejects.toThrow('No se pudo quitar el PDF.');
+
+        expect(result.current.songs).toEqual([song]);
+        expect(result.current.active?.id).toBe(song.id);
+    });
+
+    it('preserves a different selection made while attachment removal is pending', async () => {
+        const { result } = setup();
+        act(() => {
+            result.current.setSongs([song, second]);
+            result.current.load(song);
+        });
+        let finishRemoval!: () => void;
+        songPdfMock.remove.mockImplementationOnce(() => new Promise<void>(resolve => { finishRemoval = resolve; }));
+        let pendingRemoval!: Promise<void>;
+        act(() => { pendingRemoval = result.current.removeSong(song.id); });
+        await vi.waitFor(() => expect(songPdfMock.remove).toHaveBeenCalledWith(song.id));
+        act(() => result.current.load(second));
+
+        await act(async () => {
+            finishRemoval();
+            await pendingRemoval;
+        });
+
+        expect(result.current.active?.id).toBe(second.id);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)!)).toMatchObject({ id: second.id });
+    });
+
+    it('refuses an ambiguous ID without deleting its attachment', async () => {
+        const { result } = setup();
+        act(() => result.current.setSongs([song, { ...second, id: song.id }]));
+
+        await expect(act(async () => result.current.removeSong(song.id))).rejects.toThrow('ID no es único');
+
+        expect(songPdfMock.remove).not.toHaveBeenCalled();
+        expect(result.current.songs).toHaveLength(2);
+    });
+
     it('applies an inclusive range, preserves it and tempo on transposition, and restarts a playing transport', () => {
         const { result, library, transport, prepare } = setup(true);
         act(() => result.current.save(song));
