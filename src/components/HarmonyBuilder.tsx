@@ -17,6 +17,7 @@ import {
 } from '../theory/harmonicRhythm';
 import HarmonyStepRow from './HarmonyStepRow';
 import HarmonyExtensionsPicker from './HarmonyExtensionsPicker';
+import HarmonyCyclePicker, { type VoicedCycleStep } from './HarmonyCyclePicker';
 
 type HarmonicFunctionChoice = 'diatonic' | AppliedDominantKind | 'borrowed';
 
@@ -132,6 +133,17 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
         };
         setSequence(prev => [...prev, newChord]);
     }, [availableDegrees, setSequence]);
+
+    const addCycle = useCallback((steps: readonly VoicedCycleStep[]) => {
+        const newChords: ChordStep[] = steps.map((voiced, idx) => ({
+            id: `${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 9)}`,
+            degree: voiced.degree,
+            durationUnits: 2, // Default to 1 Bar per step
+            notes: voiced.notes,
+            voicing: voiced.voicing,
+        }));
+        setSequence(prev => [...prev, ...newChords]);
+    }, [setSequence]);
 
     const changeInversion = useCallback((id: string, nextInversion: number) => {
         setSequence(prev => prev.map(c => {
@@ -342,7 +354,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 sx={{
                     flexWrap: "wrap",
                     gap: 1,
-                    mb: 3
+                    mb: 2
                 }}>
                 {availableDegrees.map(d => (
                     <Chip
@@ -361,6 +373,17 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                     />
                 ))}
             </Stack>
+
+            <HarmonyCyclePicker
+                rootKey={rootKey}
+                mode={mode}
+                octave={octave}
+                sevenths={sevenths}
+                inversion={effectiveInversion}
+                leading={leading}
+                extensions={effectiveExtensions}
+                onAddCycle={addCycle}
+            />
 
             {/* Sequencer List */}
             <Typography
