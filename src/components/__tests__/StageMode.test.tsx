@@ -183,6 +183,47 @@ describe('StageMode', () => {
         expect(screen.getByTestId('stage-chord')).toHaveTextContent('Sigue V · Sol');
     });
 
+    it('removes the upcoming chord from visual and accessible stage content when disabled', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}ui.showUpcomingChord.v1`, 'false');
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { degree: 'I', durationUnits: 2, notes: ['C4', 'E4', 'G4'] },
+            { degree: 'V', durationUnits: 2, notes: ['G3', 'B3', 'D4'] },
+        ]));
+        const { store } = setup({ isPlaying: true });
+
+        act(() => store.update({ chordIndex: 0 }));
+        expect(screen.getByTestId('stage-chord')).toHaveTextContent('I · Do');
+        expect(screen.queryByText(/Sigue/)).toBeNull();
+        expect(screen.queryByText(/Sol/)).toBeNull();
+    });
+
+    it('keeps only the current chord in visual and accessible stage content when previews are disabled', () => {
+        const sevenEight = {
+            ...pattern,
+            id: 'seven_223',
+            timeSignature: [7, 8] as [number, number],
+            grouping: [2, 2, 3],
+            subdivision: 7,
+        };
+        localStorage.setItem(`${STORAGE_PREFIX}ui.showUpcomingChord.v1`, 'false');
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { degree: 'I', durationUnits: 2, notes: ['C4', 'E4', 'G4'] },
+            { degree: 'V', durationUnits: 2, notes: ['G3', 'B3', 'D4'] },
+        ]));
+        const { store, rerenderWith } = setup({ pattern: sevenEight, isPlaying: true });
+
+        act(() => store.update({ step: 0, chordIndex: 0 }));
+        expect(screen.getByTestId('stage-chord')).toHaveTextContent('I · Do');
+        expect(screen.queryByText(/Sigue/)).toBeNull();
+        expect(screen.queryByText(/Sol/)).toBeNull();
+
+        act(() => store.update({ step: 2, chordIndex: 7 }));
+        rerenderWith({ pattern: sevenEight, isPlaying: true });
+        expect(screen.getByTestId('stage-chord')).toHaveTextContent('V · Sol');
+        expect(screen.queryByText(/Sigue/)).toBeNull();
+        expect(screen.queryByText(/Do/)).toBeNull();
+    });
+
     describe('fullscreen', () => {
         it('hides the button where element fullscreen is not available', () => {
             stubFullscreen(false);
