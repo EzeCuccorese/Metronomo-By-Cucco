@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
     goal: null as { metric: 'focus' | 'playing' | 'sessions'; target: number } | null,
     setGoal: vi.fn(),
     openRecord: vi.fn(),
+    calculateSessionCount: false,
 }));
 
 vi.mock('../../hooks/useStudyGoals', () => ({
@@ -16,12 +17,23 @@ vi.mock('../../hooks/useStudyGoals', () => ({
 }));
 
 vi.mock('../../state/studyGoals', () => ({
-    weeklyProgress: vi.fn(() => ({
-        current: 42,
-        previous: 28,
-        byExercise: [{ id: 'scale', title: 'Escalas mayores', value: 42 }],
-        entryIds: ['log-1', 'log-2'],
-    })),
+    weeklyProgress: vi.fn((entries: LogEntry[], _goal: { metric: 'focus' | 'playing' | 'sessions'; target: number }, now: number) => {
+        if (state.calculateSessionCount) {
+            const measured = entries.filter(entry => entry.session && entry.date <= now);
+            return {
+                current: measured.length,
+                previous: 0,
+                byExercise: measured.length ? [{ id: 'scale', title: 'Escalas mayores', value: measured.length }] : [],
+                entryIds: measured.map(entry => entry.id),
+            };
+        }
+        return {
+            current: 42,
+            previous: 28,
+            byExercise: [{ id: 'scale', title: 'Escalas mayores', value: 42 }],
+            entryIds: ['log-1', 'log-2'],
+        };
+    }),
 }));
 
 const history: LogEntry[] = [
@@ -35,8 +47,10 @@ describe('StudyProgress', () => {
     afterEach(() => {
         cleanup();
         state.goal = null;
+        state.calculateSessionCount = false;
         state.setGoal.mockReset();
         state.openRecord.mockReset();
+        vi.restoreAllMocks();
     });
 
     it('shows a quiet line and can add an optional goal with a bounded target', () => {
@@ -63,6 +77,27 @@ describe('StudyProgress', () => {
         expect(state.openRecord).toHaveBeenCalledWith('log-1');
         fireEvent.click(screen.getByRole('button', { name: 'Quitar meta' }));
         expect(state.setGoal).toHaveBeenCalledWith(null);
+    });
+
+    it('counts newly registered sessions after history changes and excludes future sessions', () => {
+        state.goal = { metric: 'sessions', target: 10 };
+        state.calculateSessionCount = true;
+        const firstNow = new Date(2026, 11, 28, 12).getTime();
+        const updatedNow = firstNow + 2 * 60 * 60 * 1000;
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(firstNow);
+        const { rerender } = render(<StudyProgress history={[]} onOpenRecord={state.openRecord} />);
+
+        clock.mockReturnValue(updatedNow);
+        rerender(<StudyProgress history={[
+            { ...history[0], id: 'new-session', date: firstNow + 60 * 60 * 1000 },
+            { ...history[1], id: 'future-session', date: updatedNow + 60 * 60 * 1000 },
+        ]} onOpenRecord={state.openRecord} />);
+
+        fireEvent.click(screen.getByText(/Meta semanal: Sesiones medidas/));
+        expect(screen.getByText(/Esta semana:/)).toHaveTextContent('1 sesión');
+        expect(screen.getByText('Escalas mayores: 1 sesión')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Abrir registro 1 de Escalas mayores' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Abrir registro 2 de Escalas mayores' })).not.toBeInTheDocument();
     });
 
     it('edits an existing goal and renders a compact narrow layout container', () => {

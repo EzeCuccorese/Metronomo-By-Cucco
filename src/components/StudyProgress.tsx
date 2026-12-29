@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
 import type { LogEntry } from '../state/routine';
 import { weeklyProgress, type StudyGoal, type WeeklyProgress } from '../state/studyGoals';
@@ -119,11 +119,20 @@ function GoalSummary({ goal, progress, history, onEdit, onDelete, onOpenRecord }
     </details>;
 }
 
-export function StudyProgress({ history, onOpenRecord }: StudyProgressProps) {
+function StudyProgressContent({ history, onOpenRecord }: StudyProgressProps) {
     const { goal, setGoal } = useStudyGoals();
-    const [now] = useState(() => Date.now());
+    const [now, setNow] = useState(() => Date.now());
     const [editing, setEditing] = useState(false);
     const progress = goal ? weeklyProgress(history, goal, now) : null;
+
+    useEffect(() => {
+        function refreshWhenVisible() {
+            if (document.visibilityState === 'visible') setNow(Date.now());
+        }
+
+        document.addEventListener('visibilitychange', refreshWhenVisible);
+        return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
+    }, []);
 
     function saveGoal(nextGoal: StudyGoal) {
         setGoal(nextGoal);
@@ -145,4 +154,9 @@ export function StudyProgress({ history, onOpenRecord }: StudyProgressProps) {
     }
 
     return <section aria-label="Progreso semanal" style={{ marginBlock: 4, minWidth: 0 }}>{content()}</section>;
+}
+
+export function StudyProgress(props: StudyProgressProps) {
+    const historyVersion = props.history.map(entry => `${entry.id}:${entry.date}`).join('|');
+    return <StudyProgressContent key={historyVersion} {...props} />;
 }
