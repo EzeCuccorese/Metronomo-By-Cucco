@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Button, Dialog, DialogTitle, DialogContent, Stack, TextField } from '@mui/material';
+import { Button, Dialog, DialogTitle, DialogContent, Menu, MenuItem, Stack, TextField } from '@mui/material';
 import { arrange, isSong, isTempoRamp, type Song } from '../theory/setlist';
 import { getSongNavigation } from '../theory/setlistNavigation';
 import type { Setlist } from '../hooks/useSetlist';
 import { TempoRampFields } from './TempoRampFields';
 import { SongFormFields } from './SongFormFields';
 import { MidiImportDialog } from './MidiImportDialog';
+import { MusicXmlImportDialog } from './MusicXmlImportDialog';
 import type { MidiImportDraft } from '../theory/midiImport';
 
 const empty: Song = { id: '', title: '', rhythm: 'zamba', bpm: 90, chart: '', shift: 0 };
@@ -35,6 +36,8 @@ export function Repertoire({ list }: { list: Setlist }) {
     const [song, edit] = useState(empty);
     const [error, warn] = useState('');
     const [midiOpen, setMidiOpen] = useState(false);
+    const [musicXmlOpen, setMusicXmlOpen] = useState(false);
+    const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
     function addMidiDraft(draft: MidiImportDraft): string | undefined {
         const imported = createMidiSong(draft, list.songs);
         if (typeof imported === 'string') return imported;
@@ -79,7 +82,11 @@ export function Repertoire({ list }: { list: Setlist }) {
                     <Button onClick={() => list.setSongs(all => all.filter(s => s.id !== item.id))}>Quitar</Button>
                 </article>;
                 })}
-                <Button variant="outlined" onClick={() => setMidiOpen(true)} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>Importar MIDI</Button>
+                <Button variant="outlined" aria-haspopup="menu" aria-expanded={Boolean(importMenuAnchor)} onClick={event => setImportMenuAnchor(event.currentTarget)} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>Importar…</Button>
+                <Menu anchorEl={importMenuAnchor} open={Boolean(importMenuAnchor)} onClose={() => setImportMenuAnchor(null)}>
+                    <MenuItem onClick={() => { setImportMenuAnchor(null); setMidiOpen(true); }}>MIDI</MenuItem>
+                    <MenuItem onClick={() => { setImportMenuAnchor(null); setMusicXmlOpen(true); }}>MusicXML</MenuItem>
+                </Menu>
                 <TextField label="Nombre del tema" value={song.title} onChange={e => edit({ ...song, title: e.target.value })}/>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ minWidth: 0 }}>
                     <select aria-label="Arreglo" value={song.rhythm} style={{ width: '100%', minWidth: 0, flex: '1 1 0' }} onChange={e => edit({ ...song, rhythm: e.target.value as Song['rhythm'] })}>
@@ -102,6 +109,7 @@ export function Repertoire({ list }: { list: Setlist }) {
             </Stack></DialogContent>
         </Dialog>
         <MidiImportDialog open={midiOpen} onClose={() => setMidiOpen(false)} onConfirm={addMidiDraft}/>
+        <MusicXmlImportDialog open={musicXmlOpen} onClose={() => setMusicXmlOpen(false)} onConfirm={addMidiDraft}/>
     </>;
 }
 

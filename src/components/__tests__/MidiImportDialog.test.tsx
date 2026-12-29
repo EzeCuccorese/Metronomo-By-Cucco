@@ -96,7 +96,8 @@ describe('Repertoire MIDI import', () => {
         const list = { songs: [existing], save: vi.fn() } as unknown as Setlist;
         render(<Repertoire list={list}/>);
         fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Importar MIDI' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Importar…' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'MIDI' }));
         fireEvent.change(screen.getByTestId('midi-file-input'), { target: { files: [successfulRead()] } });
         await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar y agregar' })).toBeEnabled());
         fireEvent.click(screen.getByRole('button', { name: 'Confirmar y agregar' }));
