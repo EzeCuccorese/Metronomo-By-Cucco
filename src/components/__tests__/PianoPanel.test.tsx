@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { useState } from 'react';
 import { COMPUTER_KEY_VELOCITY } from '../../hooks/usePianoComputerKeyboard';
 import PianoPanel from '../PianoPanel';
 import { usePianoSession } from '../../hooks/usePianoSession';
@@ -12,6 +13,7 @@ import { FakeMidiAccess, stubRequestMidiAccess, unstubRequestMidiAccess } from '
 import { useShortcutDispatcher } from '../../shortcuts/dispatcher';
 import type { TimeSignature } from '../../rhythms/meter';
 import { melodyStatusText, velocityFromPointer } from '../piano/pianoUi';
+import { useMidiInput, type MidiInputView, type PianoMidiRoute } from '../../hooks/useMidiInput';
 
 type Listener = (m: Melody, late: boolean) => void;
 
@@ -35,6 +37,10 @@ const makeEngine = (overrides: Partial<Record<string, unknown>> = {}) => {
 };
 
 const TAKE: Melody = { bars: 1, subdivision: 4, notes: [{ step: 0, midi: 60, velocity: 0.9, length: 1 }] };
+const makeMidiView = (overrides: Partial<MidiInputView> = {}): MidiInputView => ({
+    support: { kind: 'available' }, status: 'connected', devices: [], selected: 'all',
+    bindings: { previous: null, next: null }, select: vi.fn(), connect: vi.fn(async () => {}), setBinding: vi.fn(), ...overrides,
+});
 
 /** The app mounts the single keyboard dispatcher at its root; the panel alone needs it too. */
 function WithDispatcher({ children }: { children: React.ReactNode }) {
@@ -43,18 +49,33 @@ function WithDispatcher({ children }: { children: React.ReactNode }) {
 }
 
 /** App wires the melody loop to the engine (so it survives a hidden card); the card only edits it. */
-const WithPianoSession = ({ engine, isPlaying, showPiano = true, meter, grouping }: {
+const WithPianoSession = ({ engine, isPlaying, showPiano = true, meter, grouping, midiInput, registerPianoMidiRoute }: {
     engine: ReturnType<typeof makeEngine>;
     isPlaying: boolean;
     showPiano?: boolean;
     meter?: TimeSignature;
     grouping?: readonly number[];
+    midiInput: MidiInputView;
+    registerPianoMidiRoute: (route: PianoMidiRoute | null) => void;
 }) => {
     const session = usePianoSession(engine);
     return showPiano
-        ? <PianoPanel engine={engine as never} isPlaying={isPlaying} session={session} meter={meter} grouping={grouping} />
+        ? <PianoPanel engine={engine as never} isPlaying={isPlaying} session={session} meter={meter} grouping={grouping} midiInput={midiInput} registerPianoMidiRoute={registerPianoMidiRoute} />
         : null;
 };
+
+function MidiHarness({ engine, isPlaying, midiInput, register, meter, grouping }: {
+    engine: ReturnType<typeof makeEngine>;
+    isPlaying: boolean;
+    midiInput?: MidiInputView;
+    register?: (route: PianoMidiRoute | null) => void;
+    meter?: TimeSignature;
+    grouping?: readonly number[];
+}) {
+    const [route, setRoute] = useState<PianoMidiRoute | null>(null);
+    const liveMidi = useMidiInput({ pianoEnabled: true, pianoRoute: route, onNavigatePrevious: () => {}, onNavigateNext: () => {} });
+    return <WithPianoSession engine={engine} isPlaying={isPlaying} meter={meter} grouping={grouping} midiInput={midiInput ?? liveMidi} registerPianoMidiRoute={register ?? setRoute} />;
+}
 
 function renderPanel(
     engine = makeEngine(),
@@ -62,11 +83,13 @@ function renderPanel(
     store: PlaybackStore = createPlaybackStore(),
     meter?: TimeSignature,
     grouping?: readonly number[],
+    midiInput?: MidiInputView,
+    registerRoute?: (route: PianoMidiRoute | null) => void,
 ) {
     const utils = render(
         <PlaybackContext.Provider value={store}>
             <WithDispatcher>
-                <WithPianoSession engine={engine} isPlaying={isPlaying} meter={meter} grouping={grouping} />
+                <MidiHarness engine={engine} isPlaying={isPlaying} meter={meter} grouping={grouping} midiInput={midiInput} register={registerRoute} />
             </WithDispatcher>
         </PlaybackContext.Provider>
     );
@@ -647,7 +670,7 @@ describe('PianoPanel', () => {
         const store = createPlaybackStore();
         const app = (showPiano: boolean) => (
             <PlaybackContext.Provider value={store}>
-                <WithDispatcher><WithPianoSession engine={engine} isPlaying showPiano={showPiano} /></WithDispatcher>
+                <WithDispatcher><WithPianoSession engine={engine} isPlaying showPiano={showPiano} midiInput={makeMidiView()} registerPianoMidiRoute={() => {}} /></WithDispatcher>
             </PlaybackContext.Provider>
         );
         const { rerender } = render(app(true));
@@ -871,6 +894,51 @@ describe('piano UI helpers', () => {
             }));
             renderPanel();
             expect(screen.getByTestId('midi-notice')).toHaveTextContent('Para conectar un teclado MIDI, abrí la app en Chrome.');
+        });
+
+        it('registers a stable route and clears it when the panel unmounts', () => {
+            const register = vi.fn();
+            const { unmount } = renderPanel(makeEngine(), false, createPlaybackStore(), undefined, undefined, makeMidiView(), register);
+            const route = register.mock.calls[0][0] as PianoMidiRoute;
+            expect(route).toEqual(expect.objectContaining({ onNoteOn: expect.any(Function), onNoteOff: expect.any(Function), onSustain: expect.any(Function) }));
+            expect(register).toHaveBeenCalledTimes(1);
+            unmount();
+            expect(register).toHaveBeenLastCalledWith(null);
+        });
+
+        it('shows both editable navigation bindings supplied by the application', () => {
+            const midiInput = makeMidiView({ bindings: { previous: { kind: 'cc', number: 7, channel: 2 }, next: { kind: 'note', number: 64, channel: null } } });
+            renderPanel(makeEngine(), false, createPlaybackStore(), undefined, undefined, midiInput);
+            expect(screen.getByTestId('midi-previous-kind')).toHaveTextContent('Control CC');
+            expect(screen.getByTestId('midi-previous-number')).toHaveTextContent('7');
+            expect(screen.getByTestId('midi-next-kind')).toHaveTextContent('Nota');
+            expect(screen.getByTestId('midi-next-number')).toHaveTextContent('64');
+        });
+
+        it.each([
+            { kind: 'cc' as const, number: 1, nextNumber: 2, option: 'Control CC' },
+            { kind: 'note' as const, number: 60, nextNumber: 61, option: 'Nota' },
+        ])('chooses a free $kind default for the second direction', async ({ kind, number, nextNumber, option }) => {
+            const setBinding = vi.fn();
+            const midiInput = makeMidiView({ bindings: { previous: { kind, number, channel: null }, next: null }, setBinding });
+            renderPanel(makeEngine(), false, createPlaybackStore(), undefined, undefined, midiInput);
+            fireEvent.mouseDown(screen.getAllByRole('combobox', { name: 'Tipo' })[1]);
+            fireEvent.click(await screen.findByRole('option', { name: option }));
+            expect(setBinding).toHaveBeenCalledWith('next', { kind, number: nextNumber, channel: null });
+            expect(screen.queryByTestId('midi-binding-warning')).not.toBeInTheDocument();
+        });
+
+        it('warns and keeps the existing bindings when a number would overlap', async () => {
+            const setBinding = vi.fn();
+            const midiInput = makeMidiView({ bindings: {
+                previous: { kind: 'cc', number: 1, channel: null },
+                next: { kind: 'cc', number: 2, channel: null },
+            }, setBinding });
+            renderPanel(makeEngine(), false, createPlaybackStore(), undefined, undefined, midiInput);
+            fireEvent.mouseDown(screen.getAllByRole('combobox', { name: 'CC' })[1]);
+            fireEvent.click(await screen.findByRole('option', { name: '1' }));
+            expect(screen.getByTestId('midi-binding-warning')).toHaveTextContent('ya está asignada al tema anterior');
+            expect(setBinding).not.toHaveBeenCalled();
         });
     });
 });

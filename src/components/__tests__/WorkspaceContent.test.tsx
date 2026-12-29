@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { WorkspaceContent, type WorkspaceContentProps } from '../WorkspaceContent';
 import type { RhythmPattern } from '../../rhythms/RhythmPatterns';
+import type { MidiInputView } from '../../hooks/useMidiInput';
 
 afterEach(cleanup);
 
@@ -42,6 +43,8 @@ describe('WorkspaceContent', () => {
             studySession: {},
             studyPinned: false,
             onToggleStudyPin: () => {},
+            midiInput: { support: { kind: 'available' }, status: 'idle', devices: [], selected: 'all', bindings: { previous: null, next: null }, select: () => {}, connect: async () => {}, setBinding: () => {} } as MidiInputView,
+            registerPianoMidiRoute: () => {},
         } as unknown as WorkspaceContentProps;
 
         render(<WorkspaceContent {...props} />);

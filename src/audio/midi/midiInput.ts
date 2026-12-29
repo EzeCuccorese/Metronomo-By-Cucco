@@ -36,6 +36,19 @@ export interface MidiCallbacks {
     /** Pedal state of the MIDI source (shared with the Shift / on-screen pedal by the panel). */
     onSustain: (down: boolean) => void;
     onDevicesChange: (devices: MidiDevice[]) => void;
+    onNavigatePrevious?: () => void;
+    onNavigateNext?: () => void;
+}
+
+export interface MidiNavigationBinding {
+    kind: 'cc' | 'note';
+    number: number;
+    channel: number | null;
+}
+
+export interface MidiNavigationBindings {
+    previous: MidiNavigationBinding | null;
+    next: MidiNavigationBinding | null;
 }
 
 export const ALL_DEVICES = 'all';
@@ -47,6 +60,9 @@ export class MidiInputController {
     private selected = ALL_DEVICES;
     private disposed = false;
     private lastDevices = '';
+    private navigationBindings: MidiNavigationBindings = { previous: null, next: null };
+    private navigationHeld = { previous: new Set<string>(), next: new Set<string>() };
+    private navigationLastFired = new Map<string, number>();
 
     private access: MIDIAccess;
     private cb: MidiCallbacks;
@@ -71,6 +87,18 @@ export class MidiInputController {
         if (id === this.selected) return;
         this.selected = id;
         this.releaseAll();
+        this.resetNavigationState();
+    }
+
+    /** Replaces the navigation mappings. Invalid or overlapping mappings are ignored. */
+    public setNavigationBindings(bindings: MidiNavigationBindings) {
+        if (!isValidNavigationBinding(bindings.previous) || !isValidNavigationBinding(bindings.next) ||
+            bindings.previous && bindings.next && bindingsOverlap(bindings.previous, bindings.next)) return;
+        this.navigationBindings = {
+            previous: bindings.previous ? { ...bindings.previous } : null,
+            next: bindings.next ? { ...bindings.next } : null,
+        };
+        this.resetNavigationState();
     }
 
     private accepts(id: string) {
@@ -101,7 +129,12 @@ export class MidiInputController {
     private handleMessage = (e: MIDIMessageEvent) => {
         const id = ((e.currentTarget ?? e.target) as MIDIInput | null)?.id;
         if (this.disposed || id === undefined || !this.accepts(id)) return;
-        const event = parseMidiMessage(e.data);
+        this.routeMessage(id, e.data);
+    };
+
+    private routeMessage(id: string, data: ArrayLike<number> | null | undefined) {
+        const event = parseMidiMessage(data);
+        if (this.handleNavigationMessage(id, data)) return;
         if (!event) return;
         const held = this.held.get(id) ?? new Set<number>();
         this.held.set(id, held);
@@ -114,7 +147,7 @@ export class MidiInputController {
         } else {
             this.setPedal(id, event.down);
         }
-    };
+    }
 
     private setPedal(id: string, down: boolean) {
         const before = this.pedal.size > 0;
@@ -123,7 +156,63 @@ export class MidiInputController {
         if (before !== after) this.cb.onSustain(after);
     }
 
+    private handleNavigationMessage(id: string, data: ArrayLike<number> | null | undefined): boolean {
+        if (!data || data.length < 3) return false;
+        const status = data[0] & 0xff;
+        const command = status & 0xf0;
+        const channel = status & 0x0f;
+        const number = data[1] & 0x7f;
+        const value = data[2] & 0x7f;
+        return this.handleNavigationBinding('previous', id, channel, command, number, value) ||
+            this.handleNavigationBinding('next', id, channel, command, number, value);
+    }
+
+    private handleNavigationBinding(direction: 'previous' | 'next', id: string, channel: number, command: number, number: number, value: number): boolean {
+        const binding = this.navigationBindings[direction];
+        if (!binding || (binding.channel !== null && binding.channel !== channel)) return false;
+        const source = `${id}:${channel}:${direction}`;
+        if (isMatchingCc(binding, command, number)) {
+            this.updateNavigationHold(direction, id, source, value >= 64);
+            return false;
+        }
+        if (isMatchingNote(binding, command, number)) {
+            this.updateNavigationHold(direction, id, source, command === 0x90 && value > 0);
+            return true;
+        }
+        return false;
+    }
+
+    private updateNavigationHold(direction: 'previous' | 'next', id: string, source: string, down: boolean) {
+        if (!down) {
+            this.navigationHeld[direction].delete(source);
+            return;
+        }
+        if (this.navigationHeld[direction].has(source)) return;
+        this.navigationHeld[direction].add(source);
+        if (this.navigationHeld[direction].size === 1) this.fireNavigation(direction, id);
+    }
+
+    private fireNavigation(direction: 'previous' | 'next', id: string) {
+        const key = `${direction}:${id}`;
+        const now = Date.now();
+        if (now - (this.navigationLastFired.get(key) ?? -Infinity) < 250) return;
+        this.navigationLastFired.set(key, now);
+        (direction === 'previous' ? this.cb.onNavigatePrevious : this.cb.onNavigateNext)?.();
+    }
+
+    private resetNavigationState() {
+        this.navigationHeld.previous.clear();
+        this.navigationHeld.next.clear();
+        this.navigationLastFired.clear();
+    }
+
     private releaseDevice(id: string) {
+        this.releasePianoDevice(id);
+        this.navigationHeld.previous.forEach(source => { if (source.startsWith(`${id}:`)) this.navigationHeld.previous.delete(source); });
+        this.navigationHeld.next.forEach(source => { if (source.startsWith(`${id}:`)) this.navigationHeld.next.delete(source); });
+    }
+
+    private releasePianoDevice(id: string) {
         this.held.get(id)?.forEach(midi => this.cb.onNoteOff(midi));
         this.held.delete(id);
         this.setPedal(id, false);
@@ -135,6 +224,12 @@ export class MidiInputController {
         Array.from(this.pedal).forEach(id => this.setPedal(id, false));
     }
 
+    /** Releases only piano notes and sustain while preserving navigation pedal state. */
+    public releasePianoInput() {
+        Array.from(this.held.keys()).forEach(id => this.releasePianoDevice(id));
+        Array.from(this.pedal).forEach(id => this.setPedal(id, false));
+    }
+
     public dispose() {
         if (this.disposed) return;
         this.releaseAll();
@@ -142,6 +237,34 @@ export class MidiInputController {
         this.access.removeEventListener('statechange', this.handleStateChange);
         this.access.inputs.forEach(input => { input.onmidimessage = null; });
     }
+}
+
+function isValidNavigationBinding(binding: MidiNavigationBinding | null): boolean {
+    return binding === null || (isValidBindingNumber(binding.number) && isValidBindingKind(binding) && isValidBindingChannel(binding.channel));
+}
+
+function isValidBindingNumber(number: number): boolean {
+    return Number.isInteger(number) && number >= 0 && number <= 127;
+}
+
+function isValidBindingKind(binding: MidiNavigationBinding): boolean {
+    return binding.kind === 'note' || (binding.kind === 'cc' && binding.number !== SUSTAIN_CC);
+}
+
+function isValidBindingChannel(channel: number | null): boolean {
+    return channel === null || (Number.isInteger(channel) && channel >= 0 && channel <= 15);
+}
+
+function isMatchingCc(binding: MidiNavigationBinding, command: number, number: number): boolean {
+    return binding.kind === 'cc' && command === 0xb0 && number === binding.number;
+}
+
+function isMatchingNote(binding: MidiNavigationBinding, command: number, number: number): boolean {
+    return binding.kind === 'note' && number === binding.number && (command === 0x90 || command === 0x80);
+}
+
+function bindingsOverlap(a: MidiNavigationBinding, b: MidiNavigationBinding): boolean {
+    return a.kind === b.kind && a.number === b.number && (a.channel === null || b.channel === null || a.channel === b.channel);
 }
 
 // --- Platform support ---

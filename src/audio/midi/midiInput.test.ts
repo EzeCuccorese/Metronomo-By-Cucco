@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MidiInputController, ALL_DEVICES, detectMidiSupport, MIDI_NOTICE, parseMidiMessage } from './midiInput';
+import { MidiInputController, ALL_DEVICES, detectMidiSupport, MIDI_NOTICE, parseMidiMessage, type MidiCallbacks } from './midiInput';
 import { FakeMidiAccess } from '../../test/fakeMidi';
 
 describe('parseMidiMessage', () => {
@@ -23,7 +23,12 @@ describe('parseMidiMessage', () => {
 describe('MidiInputController', () => {
     const setup = () => {
         const access = new FakeMidiAccess();
-        const cb = { onNoteOn: vi.fn(), onNoteOff: vi.fn(), onSustain: vi.fn(), onDevicesChange: vi.fn() };
+        const cb = { onNoteOn: vi.fn(), onNoteOff: vi.fn(), onSustain: vi.fn(), onDevicesChange: vi.fn() } as MidiCallbacks & {
+            onNoteOn: ReturnType<typeof vi.fn>;
+            onNoteOff: ReturnType<typeof vi.fn>;
+            onSustain: ReturnType<typeof vi.fn>;
+            onDevicesChange: ReturnType<typeof vi.fn>;
+        };
         const piano = access.plug('a', 'Piano A');
         const controller = new MidiInputController(access as unknown as MIDIAccess, cb);
         return { access, cb, piano, controller };
@@ -101,6 +106,176 @@ describe('MidiInputController', () => {
         piano.send(0x90, 61, 100);
         access.plug('c', 'Late');
         expect(cb.onNoteOn).toHaveBeenCalledTimes(1);
+    });
+
+    it('routes configurable CC edges, keeps CC64 exclusive to sustain, and rejects CC64 mappings', () => {
+        const { cb, piano, controller } = setup();
+        const navigatePrevious = vi.fn();
+        const navigateNext = vi.fn();
+        cb.onNavigatePrevious = navigatePrevious;
+        cb.onNavigateNext = navigateNext;
+        controller.setNavigationBindings({ previous: { kind: 'cc', number: 20, channel: null }, next: null });
+        piano.send(0xb0, 64, 127);
+        piano.send(0xb0, 20, 80);
+        piano.send(0xb0, 20, 127);
+        expect(cb.onSustain.mock.calls).toEqual([[true]]);
+        expect(navigatePrevious).toHaveBeenCalledTimes(1);
+        expect(navigateNext).not.toHaveBeenCalled();
+        controller.setNavigationBindings({ previous: { kind: 'cc', number: 64, channel: null }, next: null });
+        piano.send(0xb0, 64, 0);
+        piano.send(0xb0, 64, 127);
+        expect(navigatePrevious).toHaveBeenCalledTimes(1);
+        expect(cb.onSustain.mock.calls).toEqual([[true], [false], [true]]);
+    });
+
+    it('routes note bindings on activation, consumes their note events, and rearms after release', () => {
+        const { cb, piano, controller } = setup();
+        let nextCount = 0;
+        cb.onNavigateNext = () => { nextCount += 1; };
+        controller.setNavigationBindings({ previous: null, next: { kind: 'note', number: 36, channel: 2 } });
+        piano.send(0x92, 36, 90);
+        piano.send(0x92, 36, 0);
+        piano.send(0x82, 36, 0);
+        expect(nextCount).toBe(1);
+        expect(cb.onNoteOn).not.toHaveBeenCalled();
+        expect(cb.onNoteOff).not.toHaveBeenCalled();
+        piano.send(0x91, 36, 90);
+        expect(nextCount).toBe(1);
+        vi.useFakeTimers();
+        vi.advanceTimersByTime(250);
+        piano.send(0x92, 36, 90);
+        expect(nextCount).toBe(2);
+        vi.useRealTimers();
+    });
+
+    it('debounces edges per direction and device, rejects overlaps, and resets on device selection', () => {
+        vi.useFakeTimers();
+        try {
+            const { access, cb, piano, controller } = setup();
+            let nextCount = 0;
+            cb.onNavigateNext = () => { nextCount += 1; };
+            const binding = { kind: 'cc', number: 21, channel: null } as const;
+            controller.setNavigationBindings({ previous: binding, next: binding });
+            piano.send(0xb0, 21, 127);
+            piano.send(0xb0, 21, 0);
+            piano.send(0xb0, 21, 127);
+            expect(nextCount).toBe(0);
+            controller.setNavigationBindings({ previous: null, next: binding });
+            piano.send(0xb0, 21, 0);
+            piano.send(0xb0, 21, 127);
+            expect(nextCount).toBe(1);
+            piano.send(0xb0, 21, 0);
+            vi.advanceTimersByTime(250);
+            piano.send(0xb0, 21, 127);
+            expect(nextCount).toBe(2);
+            const second = access.plug('b', 'Piano B');
+            second.send(0xb0, 21, 127);
+            expect(nextCount).toBe(2);
+            controller.select('b');
+            second.send(0xb0, 21, 0);
+            second.send(0xb0, 21, 127);
+            expect(nextCount).toBe(3);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not rearm an aggregate binding while another device still holds it and clears it on unplug', () => {
+        vi.useFakeTimers();
+        try {
+            const { access, cb, piano, controller } = setup();
+            let previousCount = 0;
+            cb.onNavigatePrevious = () => { previousCount += 1; };
+            controller.setNavigationBindings({ previous: { kind: 'cc', number: 22, channel: null }, next: null });
+            const second = access.plug('b', 'Piano B');
+            piano.send(0xb0, 22, 127);
+            second.send(0xb0, 22, 127);
+            piano.send(0xb0, 22, 0);
+            piano.send(0xb0, 22, 127);
+            expect(previousCount).toBe(1);
+            access.unplug('b');
+            piano.send(0xb0, 22, 0);
+            piano.send(0xb0, 22, 127);
+            expect(previousCount).toBe(1);
+            vi.advanceTimersByTime(250);
+            piano.send(0xb0, 22, 0);
+            piano.send(0xb0, 22, 127);
+            expect(previousCount).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('aggregates held bindings across channels of the same device', () => {
+        vi.useFakeTimers();
+        try {
+            const { cb, piano, controller } = setup();
+            let previousCount = 0;
+            cb.onNavigatePrevious = () => { previousCount += 1; };
+            controller.setNavigationBindings({ previous: { kind: 'cc', number: 23, channel: null }, next: null });
+            piano.send(0xb0, 23, 127);
+            piano.send(0xb1, 23, 127);
+            piano.send(0xb0, 23, 0);
+            piano.send(0xb0, 23, 127);
+            expect(previousCount).toBe(1);
+            piano.send(0xb1, 23, 0);
+            vi.advanceTimersByTime(250);
+            piano.send(0xb0, 23, 0);
+            piano.send(0xb0, 23, 127);
+            expect(previousCount).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('releases piano notes and sustain without clearing a held navigation binding', () => {
+        vi.useFakeTimers();
+        try {
+        const { cb, piano, controller } = setup();
+        let navigations = 0;
+        cb.onNavigatePrevious = () => { navigations += 1; };
+        controller.setNavigationBindings({ previous: { kind: 'cc', number: 24, channel: null }, next: null });
+        piano.send(0x90, 60, 100);
+        piano.send(0xb0, 64, 127);
+        piano.send(0xb0, 24, 127);
+        controller.releasePianoInput();
+        piano.send(0x80, 60, 0);
+        piano.send(0xb0, 64, 0);
+        piano.send(0xb0, 24, 127);
+        expect(cb.onNoteOn).toHaveBeenCalledTimes(1);
+        expect(cb.onNoteOff).toHaveBeenCalledTimes(1);
+        expect(cb.onSustain.mock.calls).toEqual([[true], [false]]);
+        expect(navigations).toBe(1);
+        vi.advanceTimersByTime(251);
+        piano.send(0xb0, 24, 127);
+        expect(navigations).toBe(1);
+        piano.send(0xb0, 24, 0);
+        piano.send(0xb0, 24, 127);
+        expect(navigations).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('clears a navigation hold when its device disconnects', () => {
+        vi.useFakeTimers();
+        try {
+        const { access, cb, controller } = setup();
+        let navigations = 0;
+        cb.onNavigateNext = () => { navigations += 1; };
+        controller.setNavigationBindings({ previous: null, next: { kind: 'cc', number: 25, channel: null } });
+        const external = access.plug('b', 'Pedal');
+        external.send(0xb0, 25, 127);
+        expect(navigations).toBe(1);
+        access.unplug('b');
+        vi.advanceTimersByTime(250);
+        const reconnected = access.plug('b', 'Pedal');
+        reconnected.send(0xb0, 25, 0);
+        reconnected.send(0xb0, 25, 127);
+        expect(navigations).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 

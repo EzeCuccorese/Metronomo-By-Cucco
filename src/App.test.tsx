@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, act, within, waitForElementToBeRemoved } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act, within, waitFor, waitForElementToBeRemoved } from '@testing-library/react';
 import type { PlaybackEvent } from './audio/Scheduler';
 import type { RhythmPattern } from './rhythms/RhythmPatterns';
 import type { HarmonyStep } from './theory/harmonicRhythm';
@@ -552,6 +552,120 @@ describe('App (integration with a scripted engine)', () => {
                 expect(screen.queryByRole('region', { name: 'Piano' })).toBeNull();
                 await act(async () => { keyboard.send(0x90, 60, 127); });
                 expect(scheduler().calls.pianoNoteOn.at(-1)).toEqual([60, 1]);
+            } finally {
+                unstubRequestMidiAccess();
+            }
+        });
+
+        it('navigates the current setlist with MIDI while the piano panel is hidden', async () => {
+            const songs = [
+                { id: 'midi-one', title: 'MIDI Uno', chart: 'A | Am Dm E7 Am', rhythm: 'zamba', bpm: 70, shift: 0 },
+                { id: 'midi-two', title: 'MIDI Dos', chart: 'A | Am Dm E7 Am', rhythm: 'bossa_nova', bpm: 90, shift: 0 },
+            ];
+            const access = new FakeMidiAccess();
+            const keyboard = access.plug('keys', 'Test keyboard');
+            const request = stubRequestMidiAccess(access);
+            localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify(songs));
+            localStorage.setItem(`${STORAGE_PREFIX}midi.navigation.bindings.v1`, JSON.stringify({
+                previous: null, next: { kind: 'cc', number: 20, channel: 0 },
+            }));
+            try {
+                render(<App />);
+                fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+                fireEvent.click(screen.getByRole('button', { name: 'MIDI Uno · 70' }));
+                await waitForElementToBeRemoved(() => screen.queryByRole('dialog'));
+                openTab('Armonía y Piano');
+                fireEvent.click(screen.getByTestId('midi-connect'));
+                expect(await screen.findByTestId('midi-status')).toHaveTextContent('Test keyboard');
+                fireEvent.click(screen.getByRole('button', { name: 'Opciones de Piano' }));
+                fireEvent.click(await screen.findByRole('menuitem', { name: 'Ocultar panel' }));
+                expect(screen.queryByRole('region', { name: 'Piano' })).toBeNull();
+                openTab('Mezclador');
+                const pianoCallsBefore = scheduler().calls.pianoNoteOn?.length ?? 0;
+                await act(async () => {
+                    keyboard.send(0x90, 60, 100);
+                    keyboard.send(0xb0, 20, 127);
+                    keyboard.send(0xb0, 20, 0);
+                });
+                await waitFor(() => expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`) ?? '{}').id).toBe('midi-two'));
+                expect(scheduler().calls.pianoNoteOn?.length ?? 0).toBe(pianoCallsBefore);
+                expect(request).toHaveBeenCalledTimes(1);
+            } finally {
+                unstubRequestMidiAccess();
+            }
+        });
+
+        it('keeps playback running when the MIDI pedal advances to another song', async () => {
+            const songs = [
+                { id: 'midi-play-one', title: 'MIDI Play Uno', chart: 'A | Am Dm E7 Am', rhythm: 'zamba', bpm: 70, shift: 0 },
+                { id: 'midi-play-two', title: 'MIDI Play Dos', chart: 'A | Am Dm E7 Am', rhythm: 'bossa_nova', bpm: 90, shift: 0 },
+            ];
+            const access = new FakeMidiAccess();
+            const keyboard = access.plug('keys', 'Test keyboard');
+            const request = stubRequestMidiAccess(access);
+            localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify(songs));
+            localStorage.setItem(`${STORAGE_PREFIX}midi.navigation.bindings.v1`, JSON.stringify({
+                previous: null, next: { kind: 'cc', number: 20, channel: 0 },
+            }));
+            try {
+                render(<App />);
+                fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+                fireEvent.click(screen.getByRole('button', { name: 'MIDI Play Uno · 70' }));
+                await waitForElementToBeRemoved(() => screen.queryByRole('dialog'));
+                openTab('Armonía y Piano');
+                fireEvent.click(screen.getByTestId('midi-connect'));
+                expect(await screen.findByTestId('midi-status')).toHaveTextContent('Test keyboard');
+                await act(async () => { fireEvent.click(screen.getByTestId('play-toggle')); });
+                expect(scheduler().playing).toBe(true);
+                const startsBeforeNavigation = scheduler().calls.start.length;
+
+                await act(async () => {
+                    keyboard.send(0xb0, 20, 127);
+                    keyboard.send(0xb0, 20, 0);
+                });
+
+                await waitFor(() => expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`) ?? '{}').id).toBe('midi-play-two'));
+                await waitFor(() => expect(scheduler().playing).toBe(true));
+                expect(scheduler().calls.start.length).toBe(startsBeforeNavigation + 1);
+                expect(request).toHaveBeenCalledTimes(1);
+            } finally {
+                unstubRequestMidiAccess();
+            }
+        });
+
+        it('does not restart playback when MIDI navigation has no destination', async () => {
+            const songs = [
+                { id: 'midi-solo', title: 'MIDI Solo', chart: 'A | Am Dm E7 Am', rhythm: 'zamba', bpm: 70, shift: 0 },
+            ];
+            const access = new FakeMidiAccess();
+            const keyboard = access.plug('keys', 'Test keyboard');
+            const request = stubRequestMidiAccess(access);
+            localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify(songs));
+            localStorage.setItem(`${STORAGE_PREFIX}midi.navigation.bindings.v1`, JSON.stringify({
+                previous: null, next: { kind: 'cc', number: 20, channel: 0 },
+            }));
+            try {
+                render(<App />);
+                fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+                fireEvent.click(screen.getByRole('button', { name: 'MIDI Solo · 70' }));
+                await waitForElementToBeRemoved(() => screen.queryByRole('dialog'));
+                openTab('Armonía y Piano');
+                fireEvent.click(screen.getByTestId('midi-connect'));
+                expect(await screen.findByTestId('midi-status')).toHaveTextContent('Test keyboard');
+                await act(async () => { fireEvent.click(screen.getByTestId('play-toggle')); });
+                expect(scheduler().playing).toBe(true);
+                const startsBeforeNavigation = scheduler().calls.start.length;
+                const selectionBeforeNavigation = localStorage.getItem(`${STORAGE_PREFIX}songs.selection`);
+
+                await act(async () => {
+                    keyboard.send(0xb0, 20, 127);
+                    keyboard.send(0xb0, 20, 0);
+                });
+
+                expect(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)).toBe(selectionBeforeNavigation);
+                expect(scheduler().playing).toBe(true);
+                expect(scheduler().calls.start.length).toBe(startsBeforeNavigation);
+                expect(request).toHaveBeenCalledTimes(1);
             } finally {
                 unstubRequestMidiAccess();
             }
