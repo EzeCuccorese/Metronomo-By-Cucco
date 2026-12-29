@@ -10,9 +10,9 @@ test('a saved zamba recovers a 2 + 1 cadence after switching rhythms and reloadi
     await openTab(page, 'Armonía y Piano');
     for (const degree of ['I', 'V']) await page.getByText(degree, { exact: true }).first().click();
     const steps = page.getByTestId('harmony-step');
-    await steps.first().getByRole('combobox').click();
+    await steps.first().getByRole('combobox', { name: 'Duración de I' }).click();
     await page.getByRole('option', { name: '2 pulsos' }).click();
-    await steps.last().getByRole('combobox').click();
+    await steps.last().getByRole('combobox', { name: 'Duración de V' }).click();
     await page.getByRole('option', { name: '1 pulso', exact: true }).click();
     await expect(page.getByText('Vuelta · 1 compás', { exact: true })).toBeVisible();
 
@@ -42,8 +42,8 @@ test('a saved zamba recovers a 2 + 1 cadence after switching rhythms and reloadi
     await expect(page.getByRole('dialog', { name: 'Estudio y Pomodoro' })).toBeHidden();
     await expect(page.getByTestId('bpm-input')).toHaveValue('66');
     await expect(steps).toHaveCount(2);
-    await expect(steps.first()).toContainText('2 pulsos');
-    await expect(steps.last()).toContainText('1 pulso');
+    await expect(steps.first().getByRole('combobox', { name: 'Duración de I' })).toHaveText('2 pulsos');
+    await expect(steps.last().getByRole('combobox', { name: 'Duración de V' })).toHaveText('1 pulso');
     await play(page);
     await page.getByTestId('view-menu-button').click();
     await page.getByTestId('stage-menu-item').click();
