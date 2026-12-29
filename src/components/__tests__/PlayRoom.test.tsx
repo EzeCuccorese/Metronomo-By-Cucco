@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, act } from '@testing-library/react';
 import { PlayRoom } from '../PlayRoom';
 import type { ExerciseLibrary } from '../../hooks/useExercises';
@@ -6,11 +6,14 @@ import type { MixerApi } from '../../hooks/useMixer';
 import { PlaybackContext } from '../../state/PlaybackContext';
 import { createPlaybackStore } from '../../state/playbackStore';
 import type { RhythmPattern } from '../../rhythms/RhythmPatterns';
+import { STORAGE_PREFIX } from '../../state/storage';
 
+beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe('PlayRoom', () => {
-    it('keeps the active chord while showing the active 7/8 group after regrouping', () => {
+    it('shows only the active chord while preserving neutral progression slots in 7/8', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}ui.showUpcomingChord.v1`, 'false');
         const pattern: RhythmPattern = {
             id: 'seven_223',
             name: 'Acentos 7/8 · 2+2+3',
@@ -61,14 +64,34 @@ describe('PlayRoom', () => {
         act(() => store.update({ step: 2, chordIndex: 7 }));
         expect(screen.getByLabelText('3 pulsos')).toBeInTheDocument();
         expect(document.querySelector('.room-beats .lit')).toBe(screen.getByLabelText('3 pulsos').children[1]);
-        expect(document.querySelector('.room-chords span[aria-current="true"]')).toHaveTextContent('G');
-        expect(document.querySelector('.room-chords span[aria-current="true"]')).toHaveTextContent('V');
+        const activeV = document.querySelector('.room-chords span[aria-current="true"]');
+        expect(activeV).toHaveTextContent('G');
+        expect(activeV).toHaveTextContent('V');
+        expect(document.querySelectorAll('.room-chords span[aria-current="true"]')).toHaveLength(1);
+        const hiddenI = document.querySelector('.room-chords span[aria-hidden="true"]');
+        expect(screen.queryByLabelText('Acorde oculto')).not.toBeInTheDocument();
+        expect(hiddenI).not.toHaveAttribute('aria-current');
+        expect(hiddenI).toHaveTextContent('···');
+        expect(hiddenI).not.toHaveTextContent('C');
+        expect(hiddenI).not.toHaveTextContent('I');
 
         rerender(view({ ...pattern, id: 'seven_322', grouping: [3, 2, 2] }));
         expect(screen.getByLabelText('3 pulsos')).toBeInTheDocument();
         expect(document.querySelector('.room-chords span[aria-current="true"]')).toHaveTextContent('G');
-        expect(document.querySelector('.room-chords span[aria-current="true"]')).toHaveTextContent('V');
         expect(document.querySelector('.room-beats .lit')).toBe(screen.getByLabelText('3 pulsos').children[0]);
+
+        act(() => store.update({ step: 0, chordIndex: 0 }));
+        const activeI = document.querySelector('.room-chords span[aria-current="true"]');
+        expect(activeI).toHaveTextContent('C');
+        expect(activeI).toHaveTextContent('I');
+        expect(document.querySelectorAll('.room-chords span[aria-current="true"]')).toHaveLength(1);
+        const hiddenV = document.querySelector('.room-chords span[aria-hidden="true"]');
+        expect(screen.queryByLabelText('Acorde oculto')).not.toBeInTheDocument();
+        expect(hiddenV).not.toHaveAttribute('aria-current');
+        expect(hiddenV).toHaveTextContent('···');
+        expect(hiddenV).not.toHaveTextContent('G');
+        expect(hiddenV).not.toHaveTextContent('V');
+        expect(library.harmony.settings.sequence).toBe(sequence);
     });
 
     it('shows chord symbol with bass for voiced inverted chords', () => {

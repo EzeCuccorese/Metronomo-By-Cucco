@@ -4,6 +4,7 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
 import { useHarmonySettings, STYLES, OCTAVES, type ChordStep } from '../hooks/useHarmonySettings';
 import { usePlayback } from '../state/PlaybackContext';
+import { useShowUpcomingChord } from '../hooks/useHarmonyPresentation';
 import { canApplyDominant, KEYS, MODES, parallelModesFor, type ModeId } from '../theory/harmony';
 import { createVoicedStep, symbolForStep } from '../theory/chordVoicing';
 import { getGroupCount, isCompoundMeter, type TimeSignature } from '../rhythms/meter';
@@ -74,6 +75,15 @@ const TOUCH_SELECT_SX = {
         },
     },
 };
+
+function UpcomingChordToggle() {
+    const [showUpcomingChord, setShowUpcomingChord] = useShowUpcomingChord();
+    return <FormControlLabel
+        sx={{ m: 0, '@media (pointer: coarse)': { minHeight: 44, minWidth: 44, pr: 0.5 } }}
+        control={<Switch size="small" checked={showUpcomingChord} onChange={(e) => setShowUpcomingChord(e.target.checked)} />}
+        label={<Typography variant="body2">Mostrar próximo acorde</Typography>}
+    />;
+}
 
 interface HarmonyBuilderProps {
     meter?: TimeSignature;
@@ -274,6 +284,8 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                     control={<Switch size="small" checked={sevenths} onChange={(e) => handleSeventhsChange(e.target.checked)} />}
                     label={<Typography variant="body2">Séptimas</Typography>}
                 />
+
+                <UpcomingChordToggle />
 
                 <FormControl size="small" sx={{ minWidth: 126, ...TOUCH_SELECT_SX }}>
                     <InputLabel id="harmony-inversion-label">Inversión</InputLabel>

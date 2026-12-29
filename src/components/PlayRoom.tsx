@@ -9,6 +9,7 @@ import { harmonyGrid } from '../theory/harmonicRhythm';
 import { symbolForStep } from '../theory/chordVoicing';
 import type { ExerciseLibrary } from '../hooks/useExercises';
 import { getRhythmGroupIndexAtStep } from './rhythmGroupIndex';
+import { useShowUpcomingChord } from '../hooks/useHarmonyPresentation';
 import './room.css';
 
 interface Props {
@@ -39,6 +40,7 @@ function Pulse({ pattern, playing }: Pick<Props,'pattern'|'playing'>) {
 
 function Chart({ pattern, library, playing, edit }: Pick<Props,'pattern'|'library'|'playing'|'edit'>) {
     const { sequence } = library.harmony.settings;
+    const [showUpcomingChord] = useShowUpcomingChord();
     const index = usePlayback(s => s.chordIndex);
     const current = playing ? harmonyGrid(sequence, pattern.timeSignature, pattern.grouping).indices[index] : 0;
     const strip = useRef<HTMLDivElement>(null);
@@ -49,8 +51,12 @@ function Chart({ pattern, library, playing, edit }: Pick<Props,'pattern'|'librar
     return <section>
         <div className="desk-row"><b>Progresión · {library.harmony.settings.rootKey}</b>
             <button onClick={() => edit('armonia')}>Editar</button></div>
-        {sequence.length ? <div ref={strip} className="room-chords">{sequence.map((step, i) =>
-            <span key={step.id} aria-current={i === current}>{symbolForStep(step)}<small>{step.degree}</small></span>)}</div> :
+        {sequence.length ? <div ref={strip} className="room-chords">{sequence.map((step, i) => {
+            const hidden = !showUpcomingChord && i !== current;
+            return <span key={step.id} aria-current={i === current || undefined} aria-hidden={hidden || undefined}>
+                {hidden ? <span aria-hidden="true">···</span> : <>{symbolForStep(step)}<small>{step.degree}</small></>}
+            </span>;
+        })}</div> :
             <button className="empty-chart" onClick={() => edit('armonia')}>+ Agregar acordes</button>}
     </section>;
 }

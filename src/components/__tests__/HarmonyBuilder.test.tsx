@@ -65,6 +65,29 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         expect(screen.getByRole('switch', { name: 'Séptimas' })).not.toBeChecked();
     });
 
+    it('toggles the shared next-chord display preference without changing harmony or playback state', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            { id: 'first', degree: 'I', durationUnits: 2, notes: ['C4', 'E4', 'G4'] },
+            { id: 'second', degree: 'V', durationUnits: 2, notes: ['G3', 'B3', 'D4'] },
+        ]));
+        const { onUpdateProgression, store } = renderBuilder(undefined, undefined, true);
+        act(() => store.update({ step: 3, chordIndex: 1 }));
+        const playbackBefore = store.getSnapshot();
+        const sequenceBefore = localStorage.getItem(`${STORAGE_PREFIX}harmony.sequence`);
+        const syncCallsBefore = onUpdateProgression.mock.calls.length;
+        const toggle = screen.getByRole('switch', { name: 'Mostrar próximo acorde' });
+
+        expect(toggle).toBeChecked();
+        fireEvent.click(toggle);
+
+        expect(toggle).not.toBeChecked();
+        expect(stored('ui.showUpcomingChord.v1')).toBe(false);
+        expect(screen.getAllByTestId('harmony-step')).toHaveLength(2);
+        expect(store.getSnapshot()).toEqual(playbackBefore);
+        expect(localStorage.getItem(`${STORAGE_PREFIX}harmony.sequence`)).toBe(sequenceBefore);
+        expect(onUpdateProgression).toHaveBeenCalledTimes(syncCallsBefore);
+    });
+
     it('falls back to defaults when a stored mode is unknown', () => {
         localStorage.setItem(`${STORAGE_PREFIX}harmony.mode`, JSON.stringify('bebop'));
         renderBuilder();

@@ -11,6 +11,7 @@ import { usePlayback } from '../state/PlaybackContext';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { exitFullscreen, useFullscreen } from '../hooks/useFullscreen';
 import { usePersistentState } from '../hooks/usePersistentState';
+import { useShowUpcomingChord } from '../hooks/useHarmonyPresentation';
 import { harmonyGrid, isHarmonySequence, type HarmonyStep } from '../theory/harmonicRhythm';
 import { getGroupCount } from '../rhythms/meter';
 import type { MixerApi } from '../hooks/useMixer';
@@ -23,6 +24,16 @@ function label(step?: HarmonyStep) {
   if (step.voicing) return `${step.degree} · ${symbolForStep(step)}`;
   const root = step.notes[0] ? noteToMidi(step.notes[0]) : null;
   return root === null ? step.degree : `${step.degree} · ${spanishNoteName(root)}`;
+}
+
+function upcomingChordLabel(
+  enabled: boolean,
+  sequence: readonly HarmonyStep[],
+  active: number | undefined,
+  describe: (step?: HarmonyStep) => string | null,
+) {
+  if (!enabled || sequence.length < 2) return null;
+  return describe(sequence[((active ?? 0) + 1) % sequence.length]);
 }
 
 function QuickMutes({ mixer }: { mixer: MixerApi }) {
@@ -60,11 +71,12 @@ const StageContent: React.FC<Omit<StageModeProps, 'open'>> = ({ controls, onClos
   const step = usePlayback(s => s.step);
   const reduceMotion = usePrefersReducedMotion();
   const [sequence] = usePersistentState<HarmonyStep[]>('harmony.sequence', [], isHarmonySequence);
+  const [showUpcomingChord] = useShowUpcomingChord();
   const chordIndex = usePlayback(s => s.chordIndex);
   const active = harmonyGrid(sequence, pattern.timeSignature, pattern.grouping).indices[chordIndex];
   const describe = (step?: HarmonyStep) => controls && step ? `${step.degree} · ${symbolForStep(step)}` : label(step);
   const chordLabel = controls ? describe(sequence[active ?? 0]) : isPlaying && label(sequence[active]);
-  const upcoming = sequence.length > 1 ? describe(sequence[((active ?? 0) + 1) % sequence.length]) : null;
+  const upcoming = upcomingChordLabel(showUpcomingChord, sequence, active, describe);
 
   const beats = getGroupCount(pattern.timeSignature, pattern.grouping);
   // Wraps, so a transient out-of-range step can never read "Pulso 5 de 4".
