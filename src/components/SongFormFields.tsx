@@ -83,13 +83,13 @@ export function SongFormFields({ chart, shift, onChange }: {
                             </FormControl>
                         </Box>)}
                     </Box>}
-                <Box aria-label="Vista previa del recorrido" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <Box component="section" role="region" aria-label="Vista previa del recorrido" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                     <Typography variant="subtitle2">Recorrido</Typography>
                     {previewError
                         ? <Typography role="alert" color="error">{previewError} Corregí el cifrado o las vueltas para actualizar la vista previa.</Typography>
                         : preview.length > 0
-                            ? <Typography variant="body2">{preview.join(' → ')}</Typography>
-                            : <Typography variant="body2">La vista previa aparece cuando el cifrado esté completo.</Typography>}
+                            ? <Typography aria-live="polite" variant="body2">{preview.join(' → ')}</Typography>
+                            : <Typography aria-live="polite" variant="body2">La vista previa aparece cuando el cifrado esté completo.</Typography>}
                 </Box>
             </Stack>
         </Collapse>
