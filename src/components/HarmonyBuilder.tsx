@@ -4,7 +4,7 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
 import { useHarmonySettings, STYLES, OCTAVES, type ChordStep } from '../hooks/useHarmonySettings';
 import { usePlayback } from '../state/PlaybackContext';
-import { canApplyDominant, KEYS, MODES } from '../theory/harmony';
+import { canApplyDominant, KEYS, MODES, parallelModesFor, type ModeId } from '../theory/harmony';
 import { createVoicedStep, symbolForStep } from '../theory/chordVoicing';
 import { getGroupCount, isCompoundMeter, type TimeSignature } from '../rhythms/meter';
 import {
@@ -12,12 +12,52 @@ import {
     pulseCount,
     type AppliedDominant,
     type AppliedDominantKind,
+    type BorrowedChord,
     type DiatonicExtension,
 } from '../theory/harmonicRhythm';
 import HarmonyStepRow from './HarmonyStepRow';
 import HarmonyExtensionsPicker from './HarmonyExtensionsPicker';
 
-type HarmonicFunctionChoice = 'diatonic' | AppliedDominantKind;
+type HarmonicFunctionChoice = 'diatonic' | AppliedDominantKind | 'borrowed';
+
+function buildAvailableDegrees(params: {
+    rootKey: string;
+    mode: ModeId;
+    octave: number;
+    sevenths: boolean;
+    inversion: number;
+    leading: boolean;
+    extensions: readonly DiatonicExtension[] | undefined;
+    functionMode: HarmonicFunctionChoice;
+    borrowedMode: ModeId;
+}) {
+    const { rootKey, mode, octave, sevenths, inversion, leading, extensions, functionMode, borrowedMode } = params;
+    const isApplied = functionMode === 'secondary' || functionMode === 'tritone';
+    const indices = [0, 1, 2, 3, 4, 5, 6].filter(index => !isApplied || canApplyDominant(rootKey, mode, index));
+    return indices.map(index => {
+        const applied: AppliedDominant | undefined = isApplied
+            ? { kind: functionMode, targetDegreeIndex: index }
+            : undefined;
+        const borrowed: BorrowedChord | undefined = functionMode === 'borrowed'
+            ? { sourceMode: borrowedMode }
+            : undefined;
+        const voiced = createVoicedStep(
+            rootKey,
+            mode,
+            index,
+            octave,
+            sevenths,
+            inversion,
+            leading,
+            { extensions, applied, borrowed },
+        );
+        return {
+            index,
+            voiced,
+            symbol: symbolForStep({ ...voiced, durationUnits: 2 }),
+        };
+    });
+}
 
 const INVERSION_LABELS = ['Fundamental', '1ª inv.', '2ª inv.', '3ª inv.'] as const;
 const TOUCH_TARGET_SX = { '@media (pointer: coarse)': { minHeight: 44, minWidth: 44 } };
@@ -46,40 +86,37 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
     const [leading, setLeading] = useState(false);
     const [extensions, setExtensions] = useState<readonly DiatonicExtension[]>([]);
     const [dominantMode, setDominantMode] = useState<HarmonicFunctionChoice>('diatonic');
+    const [borrowedSourceMode, setBorrowedSourceMode] = useState<ModeId>('minor');
     const chordIndex = usePlayback(s => s.chordIndex);
     const activeSlot = isPlaying ? chordIndex : -1;
     const maxInversion = sevenths ? 3 : 2;
     const effectiveInversion = Math.min(inversion, maxInversion);
     const effectiveExtensions = sevenths && extensions.length > 0 ? extensions : undefined;
-    const effectiveDominantMode: HarmonicFunctionChoice = sevenths ? dominantMode : 'diatonic';
+    const effectiveDominantMode: HarmonicFunctionChoice =
+        !sevenths && (dominantMode === 'secondary' || dominantMode === 'tritone')
+            ? 'diatonic'
+            : dominantMode;
+    const parallelModes = useMemo(() => parallelModesFor(mode), [mode]);
+    const effectiveBorrowedMode: ModeId = parallelModes.includes(borrowedSourceMode)
+        ? borrowedSourceMode
+        : (parallelModes[0] ?? 'minor');
 
     // The progression, style and volume reach the audio engine through `useHarmonySync` (in App),
     // so the sound does not depend on this card being on screen.
 
     const availableDegrees = useMemo(
-        () => [0, 1, 2, 3, 4, 5, 6]
-            .filter(index => effectiveDominantMode === 'diatonic' || canApplyDominant(rootKey, mode, index))
-            .map(index => {
-                const applied: AppliedDominant | undefined = effectiveDominantMode === 'diatonic'
-                    ? undefined
-                    : { kind: effectiveDominantMode, targetDegreeIndex: index };
-                const voiced = createVoicedStep(
-                    rootKey,
-                    mode,
-                    index,
-                    octave,
-                    sevenths,
-                    effectiveInversion,
-                    leading,
-                    { extensions: effectiveExtensions, applied },
-                );
-                return {
-                    index,
-                    voiced,
-                    symbol: symbolForStep({ ...voiced, durationUnits: 2 }),
-                };
-            }),
-        [rootKey, mode, octave, sevenths, effectiveInversion, leading, effectiveExtensions, effectiveDominantMode],
+        () => buildAvailableDegrees({
+            rootKey,
+            mode,
+            octave,
+            sevenths,
+            inversion: effectiveInversion,
+            leading,
+            extensions: effectiveExtensions,
+            functionMode: effectiveDominantMode,
+            borrowedMode: effectiveBorrowedMode,
+        }),
+        [rootKey, mode, octave, sevenths, effectiveInversion, leading, effectiveExtensions, effectiveDominantMode, effectiveBorrowedMode],
     );
 
     const addChord = useCallback((degreeIndex: number) => {
@@ -107,7 +144,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 c.voicing.sevenths,
                 nextInversion,
                 c.voicing.leading,
-                { extensions: c.voicing.extensions, applied: c.voicing.applied },
+                { extensions: c.voicing.extensions, applied: c.voicing.applied, borrowed: c.voicing.borrowed },
             );
             return {
                 ...c,
@@ -132,6 +169,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 {
                     extensions: nextExtensions.length > 0 ? nextExtensions : undefined,
                     applied: c.voicing.applied,
+                    borrowed: c.voicing.borrowed,
                 },
             );
             return {
@@ -156,7 +194,9 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
         if (!checked) {
             if (inversion > 2) setInversion(2);
             setExtensions([]);
-            setDominantMode('diatonic');
+            if (dominantMode === 'secondary' || dominantMode === 'tritone') {
+                setDominantMode('diatonic');
+            }
         }
     };
 
@@ -242,18 +282,35 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                     label={<Typography variant="body2">Conducción de voces</Typography>}
                 />
 
-                {sevenths && (
-                    <FormControl size="small" sx={{ minWidth: 148, ...TOUCH_SELECT_SX }}>
-                        <InputLabel id="harmony-dominant-mode-label">Función</InputLabel>
+                <FormControl size="small" sx={{ minWidth: 156, ...TOUCH_SELECT_SX }}>
+                    <InputLabel id="harmony-dominant-mode-label">Función</InputLabel>
+                    <Select
+                        value={effectiveDominantMode}
+                        labelId="harmony-dominant-mode-label"
+                        label="Función"
+                        onChange={(e) => setDominantMode(e.target.value)}
+                    >
+                        <MenuItem value="diatonic">Diatónico</MenuItem>
+                        {sevenths && <MenuItem value="secondary">Dominante</MenuItem>}
+                        {sevenths && <MenuItem value="tritone">Sustituto tritonal</MenuItem>}
+                        <MenuItem value="borrowed">Intercambio modal</MenuItem>
+                    </Select>
+                </FormControl>
+
+                {effectiveDominantMode === 'borrowed' && (
+                    <FormControl size="small" sx={{ minWidth: 156, ...TOUCH_SELECT_SX }}>
+                        <InputLabel id="harmony-borrowed-mode-label">Modo prestado</InputLabel>
                         <Select
-                            value={dominantMode}
-                            labelId="harmony-dominant-mode-label"
-                            label="Función"
-                            onChange={(e) => setDominantMode(e.target.value)}
+                            value={effectiveBorrowedMode}
+                            labelId="harmony-borrowed-mode-label"
+                            label="Modo prestado"
+                            onChange={(e) => setBorrowedSourceMode(e.target.value)}
                         >
-                            <MenuItem value="diatonic">Diatónico</MenuItem>
-                            <MenuItem value="secondary">Dominante</MenuItem>
-                            <MenuItem value="tritone">Sustituto tritonal</MenuItem>
+                            {parallelModes.map(m => (
+                                <MenuItem key={m} value={m}>
+                                    {MODES.find(info => info.id === m)?.label ?? m}
+                                </MenuItem>
+                            ))}
                         </Select>
                     </FormControl>
                 )}

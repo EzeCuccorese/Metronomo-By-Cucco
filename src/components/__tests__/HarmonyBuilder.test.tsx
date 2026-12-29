@@ -299,21 +299,31 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         expect(screen.queryByRole('button', { name: /Tensiones de/ })).toBeNull();
     });
 
-    it('shows the compact Función selector only with Séptimas and resets it when disabled', async () => {
+    it('hides applied dominant options without Séptimas, resets them on disable, and keeps Intercambio modal', async () => {
         renderBuilder();
-        expect(screen.queryByRole('combobox', { name: 'Función' })).toBeNull();
+        expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Diatónico');
+        expect(screen.queryByRole('combobox', { name: 'Modo prestado' })).toBeNull();
+
+        fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Función' }));
+        const triadList = await screen.findByRole('listbox');
+        expect(within(triadList).getByRole('option', { name: 'Diatónico' })).toBeInTheDocument();
+        expect(within(triadList).getByRole('option', { name: 'Intercambio modal' })).toBeInTheDocument();
+        expect(within(triadList).queryByRole('option', { name: 'Dominante' })).toBeNull();
+        expect(within(triadList).queryByRole('option', { name: 'Sustituto tritonal' })).toBeNull();
+        fireEvent.keyDown(triadList, { key: 'Escape' });
 
         fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
-        expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Diatónico');
-
         await choose('Función', 'Dominante');
         expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Dominante');
 
         fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
-        expect(screen.queryByRole('combobox', { name: 'Función' })).toBeNull();
-
-        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
         expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Diatónico');
+
+        await choose('Función', 'Intercambio modal');
+        expect(screen.getByRole('combobox', { name: 'Modo prestado' })).toHaveTextContent('Menor (Natural)');
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        expect(screen.getByRole('combobox', { name: 'Función' })).toHaveTextContent('Intercambio modal');
     });
 
     it('filters invalid targets in Dominante and Sustituto tritonal modes and shows real symbols', async () => {
@@ -371,5 +381,49 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         });
         expect(saved.voicing.extensions).toEqual([9]);
         expect(saved.voicing.inversion).toBe(1);
+    });
+
+    it('adds a borrowed triad and preserves borrowed when changing inversion', async () => {
+        renderBuilder();
+        await choose('Función', 'Intercambio modal');
+        expect(screen.getByRole('combobox', { name: 'Modo prestado' })).toHaveTextContent('Menor (Natural)');
+        expect(screen.getByText('iv')).toBeInTheDocument();
+        expect(screen.getByText('Fm')).toBeInTheDocument();
+        expect(screen.getByText('bVI')).toBeInTheDocument();
+        expect(screen.getByText('Ab')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('iv'));
+        const [step] = screen.getAllByTestId('harmony-step');
+        expect(within(step).getByText('iv')).toBeInTheDocument();
+        expect(within(step).getByTestId('harmony-symbol')).toHaveTextContent('Fm');
+        expect(stored('harmony.sequence')[0].voicing.borrowed).toEqual({ sourceMode: 'minor' });
+
+        fireEvent.mouseDown(within(step).getByRole('combobox', { name: 'Inversión de iv' }));
+        fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: '1ª inv.' }));
+        expect(within(step).getByTestId('harmony-symbol')).toHaveTextContent('Fm/Ab');
+        expect(stored('harmony.sequence')[0].voicing.borrowed).toEqual({ sourceMode: 'minor' });
+    });
+
+    it('preserves borrowed on seventh chord extension edits and switches parallel mode cleanly on home mode change', async () => {
+        renderBuilder();
+        fireEvent.click(screen.getByRole('switch', { name: 'Séptimas' }));
+        await choose('Función', 'Intercambio modal');
+        expect(screen.getByRole('combobox', { name: 'Modo prestado' })).toHaveTextContent('Menor (Natural)');
+
+        fireEvent.click(screen.getByText('bVImaj7'));
+        const [step] = screen.getAllByTestId('harmony-step');
+        expect(within(step).getByTestId('harmony-symbol')).toHaveTextContent('Abmaj7');
+        expect(stored('harmony.sequence')[0].voicing.borrowed).toEqual({ sourceMode: 'minor' });
+
+        fireEvent.click(within(step).getByRole('button', { name: 'Tensiones de bVImaj7' }));
+        fireEvent.click(within(step).getByRole('button', { name: '9ª tensión de bVImaj7' }));
+        const saved = stored('harmony.sequence')[0];
+        expect(saved.voicing.borrowed).toEqual({ sourceMode: 'minor' });
+        expect(saved.voicing.extensions).toEqual([9]);
+
+        await choose('Modo', 'Menor (Natural)');
+        expect(screen.getByRole('combobox', { name: 'Modo prestado' })).toHaveTextContent('Mayor (Natural)');
+        expect(screen.getByText('Imaj7')).toBeInTheDocument();
+        expect(screen.getByText('Cmaj7')).toBeInTheDocument();
     });
 });

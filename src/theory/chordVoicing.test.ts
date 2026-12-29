@@ -137,4 +137,24 @@ describe('chordVoicing', () => {
         expect(isHarmonyStep({ ...subVOfI, durationUnits: 2 })).toBe(true);
         expect(symbolForStep({ ...subVOfI, durationUnits: 2 })).toBe('Db7(#11)/F');
     });
+
+    it('creates and formats borrowed chords without adding borrowed metadata to diatonic steps', () => {
+        const diatonic = createVoicedStep('C', 'major', 3, 4, false, 0, false);
+        expect('borrowed' in diatonic.voicing!).toBe(false);
+
+        const iv = createVoicedStep('C', 'major', 3, 4, false, 1, false, {
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(iv.degree).toBe('iv');
+        expect(iv.voicing?.borrowed).toEqual({ sourceMode: 'minor' });
+        expect(isHarmonyStep({ ...iv, durationUnits: 2 })).toBe(true);
+        expect(symbolForStep({ ...iv, durationUnits: 2 })).toBe('Fm/Ab');
+
+        const bVImaj7 = createVoicedStep('C', 'major', 5, 4, true, 1, true, {
+            extensions: [11],
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(bVImaj7.degree).toBe('bVImaj7');
+        expect(symbolForStep({ ...bVImaj7, durationUnits: 2 })).toBe('Abmaj7(#11)/C');
+    });
 });

@@ -330,4 +330,48 @@ describe('transpose', () => {
         expect(transpose(makeSettings([vOfIii]), 4).sequence[0].voicing?.root).toBe('D#'); // V7/iii in E -> D#7
         expect(transpose(makeSettings([bVOfIi], 'B'), 0).sequence[0].voicing?.root).toBe('G#'); // V7/ii in B -> G#7
     });
+
+    it('transposes borrowed chords across all 12 keys preserving metadata, inversion, and extensions', () => {
+        const iv: ChordStep = {
+            id: 'step-iv',
+            ...createVoicedStep('C', 'major', 3, 4, false, 1, false, {
+                borrowed: { sourceMode: 'minor' },
+            }),
+            durationUnits: 2,
+            pulses: 3,
+        };
+        const bVImaj7: ChordStep = {
+            id: 'step-bvi',
+            ...createVoicedStep('C', 'major', 5, 4, true, 1, true, {
+                extensions: [11],
+                borrowed: { sourceMode: 'minor' },
+            }),
+            durationUnits: 2,
+        };
+        const source = makeSettings([iv, bVImaj7]);
+
+        const up2 = transpose(source, 2);
+        expect(up2.sequence[0].degree).toBe('iv');
+        expect(up2.sequence[0].voicing?.root).toBe('G');
+        expect(up2.sequence[0].voicing?.borrowed).toEqual({ sourceMode: 'minor' });
+        expect(symbolForStep(up2.sequence[0])).toBe('Gm/Bb');
+        expect(up2.sequence[1].degree).toBe('bVImaj7');
+        expect(up2.sequence[1].voicing?.root).toBe('Bb');
+        expect(up2.sequence[1].voicing?.borrowed).toEqual({ sourceMode: 'minor' });
+        expect(up2.sequence[1].voicing?.extensions).toEqual([11]);
+        expect(symbolForStep(up2.sequence[1])).toBe('Bbmaj7(#11)/D');
+
+        for (let semitones = 0; semitones < 12; semitones++) {
+            const moved = transpose(source, semitones);
+            for (const step of moved.sequence) {
+                expect(isHarmonyStep(step)).toBe(true);
+            }
+            const back = transpose(moved, -semitones);
+            expect(symbolForStep(back.sequence[0])).toBe('Fm/Ab');
+            expect(symbolForStep(back.sequence[1])).toBe('Abmaj7(#11)/C');
+            if (semitones !== 6) {
+                expect(back).toEqual(source);
+            }
+        }
+    });
 });

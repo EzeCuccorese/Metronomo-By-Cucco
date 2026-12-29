@@ -182,4 +182,41 @@ describe('useHarmonySettings voicing persistence', () => {
             expect(isHarmonySettings({ ...baseSettings, sequence: [badStep] })).toBe(false);
         }
     });
+
+    it('restores, imports, and rejects invalid borrowed chord metadata', () => {
+        const bVI: ChordStep = {
+            id: 'step-bvi',
+            ...createVoicedStep('C', 'major', 5, 4, true, 1, false, {
+                extensions: [11],
+                borrowed: { sourceMode: 'minor' },
+            }),
+            durationUnits: 2,
+            pulses: 3,
+        };
+        const saved = makeSettings([bVI, legacyStep()]);
+        expect(isSequence([bVI, legacyStep()])).toBe(true);
+        expect(isHarmonySettings(saved)).toBe(true);
+
+        const { result } = renderHook(() => useHarmonySettings());
+        act(() => {
+            result.current.restore(saved);
+        });
+        const stored = JSON.parse(
+            window.localStorage.getItem(`${STORAGE_PREFIX}harmony.sequence`)!,
+        ) as ChordStep[];
+        expect(stored[0].voicing?.borrowed).toEqual({ sourceMode: 'minor' });
+        expect(stored[1].voicing).toBeUndefined();
+
+        const baseSettings = makeSettings([bVI]);
+        const invalidCases = [
+            { ...bVI, voicing: { ...bVI.voicing!, applied: { kind: 'secondary', targetDegreeIndex: 5 } } },
+            { ...bVI, voicing: { ...bVI.voicing!, borrowed: { sourceMode: 'major' } } },
+            { ...bVI, voicing: { ...bVI.voicing!, borrowed: { sourceMode: 'locrian' } } },
+            { ...bVI, voicing: { ...bVI.voicing!, root: 'A' } },
+        ];
+        for (const badStep of invalidCases) {
+            expect(isSequence([badStep])).toBe(false);
+            expect(isHarmonySettings({ ...baseSettings, sequence: [badStep] })).toBe(false);
+        }
+    });
 });
