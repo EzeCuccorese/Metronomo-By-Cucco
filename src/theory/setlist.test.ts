@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { arrange, isSong } from './setlist';
+import { arrange, isBarRange, isSong } from './setlist';
 import { chordSymbol } from './harmony';
 import { buildPianoSegment } from '../audio/piano/pianoAccompaniment';
 
@@ -12,6 +12,26 @@ describe('stand charts', () => {
         expect(loop.sequence.map(s => chordSymbol(s.notes))).toEqual(['C#','F#','G#7','C#']);
         expect(arrange(chart, -1, 0).sequence[0].notes[0]).toBe('Ab4');
         expect(isSong({ id: 'a', title: 'first', chart, shift: -1, rhythm: 'zamba', bpm: 90 })).toBe(true);
+    });
+    it('selects an inclusive one-based range from the expanded repeated theme without changing its root', () => {
+        const full = arrange(chart);
+        const selected = arrange(chart, 0, -1, { start: 2, end: 5 });
+        expect(selected.sequence.map(s => s.id)).toEqual(full.sequence.slice(1, 5).map(s => s.id));
+        expect(selected.sequence.map(s => chordSymbol(s.notes))).toEqual(['Dm', 'E7', 'Am', 'Am']);
+        expect(selected.rootKey).toBe(full.rootKey);
+        expect(arrange(chart, 0, -1, { start: 4, end: 4 }).sequence.map(s => chordSymbol(s.notes))).toEqual(['Am']);
+        expect(isBarRange({ start: 1, end: 1 })).toBe(true);
+        expect(isBarRange({ start: 0, end: 1 })).toBe(false);
+    });
+    it.each([
+        [{ start: 0, end: 2 }],
+        [{ start: 3, end: 2 }],
+        [{ start: 1, end: 13 }],
+    ])('rejects impossible inclusive ranges %o', range => {
+        expect(() => arrange(chart, 0, -1, range as { start: number; end: number })).toThrow();
+    });
+    it('rejects combining a section loop with an explicit bar range', () => {
+        expect(() => arrange(chart, 0, 0, { start: 1, end: 1 })).toThrow(/Todo/);
     });
     it.each(['A | Am | 0', 'A | ???', 'A | D | 9', 'B | ', 'A | C | 3 | 2', 'A | ' + 'C '.repeat(513)])('rejects invalid charts', text => {
         expect(() => arrange(text)).toThrow();

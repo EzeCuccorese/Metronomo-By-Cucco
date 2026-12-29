@@ -1,0 +1,122 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useSetlist } from './useSetlist';
+import { STORAGE_PREFIX } from '../state/storage';
+import type { Song } from '../theory/setlist';
+
+const song: Song = { id: 'one', title: 'Tema uno', chart: 'A | Am Dm | 2\nB | C G | 1', rhythm: 'zamba', bpm: 88, shift: 0 };
+const second: Song = { ...song, id: 'two', title: 'Tema dos', bpm: 104 };
+
+function setup(playing = false) {
+    const transport = { isPlaying: playing, stop: vi.fn(() => { transport.isPlaying = false; }), start: vi.fn(async () => {}) };
+    const harmony = { settings: { style: 'band_zamba', sequence: [] as { id?: string }[], rootKey: 'C' }, restore: vi.fn((next: typeof harmony.settings) => { harmony.settings = next; }) };
+    const library = { active: null, bpm: 92, finish: vi.fn(), harmony };
+    const prepare = vi.fn();
+    const hook = renderHook(() => useSetlist(library as never, transport as never, prepare));
+    return { ...hook, transport, library, prepare };
+}
+
+afterEach(() => localStorage.clear());
+
+describe('useSetlist bar range', () => {
+    it('applies an inclusive range, preserves it and tempo on transposition, and restarts a playing transport', () => {
+        const { result, library, transport, prepare } = setup(true);
+        act(() => result.current.save(song));
+        act(() => result.current.load(song, -1, { start: 2, end: 5 }));
+        expect(result.current.range).toEqual({ start: 2, end: 5 });
+        expect(result.current.loop).toBe(-1);
+        expect(library.harmony.settings.sequence.map(s => s.id)).toEqual(['one-1', 'one-2', 'one-3', 'one-4']);
+        expect(transport.stop).toHaveBeenCalled();
+        expect(transport.start).toHaveBeenCalled();
+
+        act(() => result.current.save({ ...song, shift: 1 }));
+        expect(result.current.range).toEqual({ start: 2, end: 5 });
+        expect(library.harmony.settings.sequence).toHaveLength(4);
+        expect(prepare).toHaveBeenLastCalledWith({ ...song, shift: 1, bpm: 92 });
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}songs.selection`)!)).toMatchObject({ id: 'one', loop: -1, range: { start: 2, end: 5 } });
+    });
+
+    it('clears the range when loading a different section or theme', () => {
+        const { result } = setup();
+        act(() => result.current.save(song));
+        act(() => result.current.load(song, -1, { start: 2, end: 3 }));
+        act(() => result.current.load(song, 0));
+        expect(result.current.range).toBeUndefined();
+        expect(result.current.loop).toBe(0);
+        act(() => result.current.load(second));
+        expect(result.current.range).toBeUndefined();
+        expect(result.current.loop).toBe(-1);
+    });
+
+    it('reads legacy selection records without a range', () => {
+        localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify([song]));
+        localStorage.setItem(`${STORAGE_PREFIX}songs.selection`, JSON.stringify({ id: 'one', loop: -1 }));
+        const { result } = setup();
+        expect(result.current.loop).toBe(-1);
+        expect(result.current.range).toBeUndefined();
+    });
+
+    it('rejects an impossible range before changing the loaded song', () => {
+        const { result, library, transport } = setup();
+        act(() => result.current.save(song));
+        const previousSequence = library.harmony.settings.sequence;
+        expect(() => result.current.load(song, -1, { start: 1, end: 7 })).toThrow();
+        expect(library.harmony.settings.sequence).toBe(previousSequence);
+        expect(transport.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns to all bars when the active chart is shortened', () => {
+        const { result, library } = setup();
+        act(() => result.current.save(song));
+        act(() => result.current.load(song, -1, { start: 2, end: 5 }));
+        const shortened = { ...song, chart: 'A | Am Dm | 1\nB | C G | 1' };
+
+        act(() => result.current.save(shortened));
+
+        expect(result.current.range).toBeUndefined();
+        expect(result.current.loop).toBe(-1);
+        expect(result.current.songs[0]).toEqual(shortened);
+        expect(library.harmony.settings.sequence).toHaveLength(4);
+    });
+
+    it('clears a persisted range that no longer fits its saved chart', () => {
+        const shortened = { ...song, chart: 'A | Am Dm | 1\nB | C G | 1' };
+        localStorage.setItem(`${STORAGE_PREFIX}songs.v1`, JSON.stringify([shortened]));
+        localStorage.setItem(`${STORAGE_PREFIX}songs.selection`, JSON.stringify({
+            id: 'one', loop: -1, range: { start: 2, end: 5 }
+        }));
+        const { result, library } = setup();
+
+        act(() => result.current.save(shortened));
+
+        expect(result.current.range).toBeUndefined();
+        expect(result.current.loop).toBe(-1);
+        expect(library.harmony.settings.sequence).toHaveLength(4);
+    });
+
+    it('does not inherit a range when saving an explicit section', () => {
+        const { result, library } = setup();
+        act(() => result.current.save(song));
+        act(() => result.current.load(song, -1, { start: 2, end: 5 }));
+
+        act(() => result.current.save(song, 1));
+
+        expect(result.current.range).toBeUndefined();
+        expect(result.current.loop).toBe(1);
+        expect(library.harmony.settings.sequence).toHaveLength(2);
+    });
+
+    it('does not persist a song when its explicit range is invalid', () => {
+        const { result, library, transport } = setup();
+        act(() => result.current.save(song));
+        const previousSongs = result.current.songs;
+        const previousSequence = library.harmony.settings.sequence;
+        const changed = { ...song, title: 'Título que no debe guardarse' };
+
+        expect(() => act(() => result.current.save(changed, -1, { start: 1, end: 7 }))).toThrow();
+
+        expect(result.current.songs).toBe(previousSongs);
+        expect(library.harmony.settings.sequence).toBe(previousSequence);
+        expect(transport.stop).toHaveBeenCalledTimes(1);
+    });
+});
