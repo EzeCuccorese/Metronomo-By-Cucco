@@ -6,6 +6,7 @@ import type { RoutineControls } from '../hooks/useRoutines';
 import { formatTime } from '../hooks/usePomodoro';
 import { transpose } from '../theory/transpose';
 import { StudyProgress } from './StudyProgress';
+import { StudyReview } from './StudyReview';
 import './practice.css';
 
 export interface DeskProps {
@@ -86,6 +87,15 @@ function Logbook({ library, routine }: DeskProps) {
     const scrolledRequest = useRef(0);
     const lastSubmission = useRef<{ exercise: string; result: string; notes: string; at: number } | null>(null);
     return <Stack spacing={1.5}>
+        <StudyReview history={routine.history} exercises={library.items} routineActive={!!routine.current}
+            onLoadExercise={id => {
+                const exercise = library.items.find(item => item.id === id);
+                if (exercise && !routine.current) library.load(exercise);
+            }} onOpenRecord={id => {
+                nextRecordRequest.current += 1;
+                openRecord({ id, request: nextRecordRequest.current });
+                choose('');
+            }} />
         <StudyProgress history={routine.history} onOpenRecord={id => {
             nextRecordRequest.current += 1;
             openRecord({ id, request: nextRecordRequest.current });
