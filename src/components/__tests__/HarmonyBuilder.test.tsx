@@ -475,4 +475,59 @@ describe('HarmonyBuilder (Tonal.js)', () => {
         expect(new Set(saved.map((s: { id: string }) => s.id)).size).toBe(4);
         expect(screen.getByText(/Vuelta · 4 compases/)).toBeInTheDocument();
     });
+
+    it('generates reproducible random exercises, shows real mode degrees, handles impossible constraints and appends without overwriting', async () => {
+        localStorage.setItem(`${STORAGE_PREFIX}harmony.sequence`, JSON.stringify([
+            {
+                id: 'keep-me',
+                degree: 'I',
+                durationUnits: 2,
+                notes: ['C4', 'E4', 'G4'],
+            },
+        ]));
+        renderBuilder();
+
+        const toggle = screen.getByRole('button', { name: 'Ejercicio aleatorio' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+        // Degrees match active mode (C major -> A minor)
+        expect(screen.getByRole('button', { name: 'Permitir grado I' })).toBeInTheDocument();
+        await choose('Modo', 'Menor (Natural)');
+        expect(screen.getByRole('button', { name: 'Permitir grado i' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Permitir grado ii°' })).toBeInTheDocument();
+
+        // Same seed produces the exact same preview
+        const seedInput = screen.getByLabelText('Semilla') as HTMLInputElement;
+        fireEvent.change(seedInput, { target: { value: '123' } });
+        const firstPreview = screen.getByTestId('harmony-exercise-preview').textContent;
+        fireEvent.change(seedInput, { target: { value: '456' } });
+        fireEvent.change(seedInput, { target: { value: '123' } });
+        expect(screen.getByTestId('harmony-exercise-preview').textContent).toBe(firstPreview);
+
+        // Leave only 2 degrees (i and ii°) with odd length 3 + avoidRepeats -> impossible due to loop wrap
+        for (const degLabel of ['III', 'iv', 'v', 'VI', 'VII']) {
+            fireEvent.click(screen.getByRole('button', { name: `Permitir grado ${degLabel}` }));
+        }
+        const lengthInput = screen.getByLabelText('Longitud') as HTMLInputElement;
+        fireEvent.change(lengthInput, { target: { value: '3' } });
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Agregar ejercicio/ })).toBeDisabled();
+
+        // Length 4 with 2 degrees works cleanly
+        fireEvent.change(lengthInput, { target: { value: '4' } });
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Agregar ejercicio de 4 acordes' })).toBeEnabled();
+
+        // Append without overwriting existing step and with unique IDs
+        const expectedPreview = screen.getByTestId('harmony-exercise-preview').textContent ?? '';
+        fireEvent.click(screen.getByRole('button', { name: 'Agregar ejercicio de 4 acordes' }));
+        const saved = stored('harmony.sequence');
+        expect(saved).toHaveLength(5);
+        expect(saved[0].id).toBe('keep-me');
+        expect(saved.slice(1).every((s: { durationUnits: number }) => s.durationUnits === 2)).toBe(true);
+        expect(new Set(saved.map((s: { id: string }) => s.id)).size).toBe(5);
+        expect(expectedPreview.split(' → ')).toHaveLength(4);
+    });
 });
