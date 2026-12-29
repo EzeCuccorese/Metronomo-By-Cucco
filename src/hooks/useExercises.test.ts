@@ -1,4 +1,4 @@
-import { circle } from '../state/routine';
+import { circle, type SessionSnapshot } from '../state/routine';
 import { mergeArchive, parseArchive, type Archive } from '../state/backup';
 import { useRoutines } from './useRoutines';
 import { useSetlist } from './useSetlist';
@@ -64,8 +64,48 @@ describe('practice snapshots', () => {
         act(() => { vi.advanceTimersByTime(6000); });
         act(() => { window.dispatchEvent(new Event('pagehide')); });
         expect(result.current.active).toMatchObject({ elapsedMs: 9000, playingMs: 6000 });
+        expect(result.current.session).toEqual({ title: details.title, focusMs: 9000, playingMs: 6000, elapsedMs: 9000 });
+        let closed: SessionSnapshot | null = null;
+        act(() => { closed = result.current.takeSession(); });
+        expect(closed).toEqual({ title: details.title, focusMs: 9000, playingMs: 6000, elapsedMs: 9000 });
+        expect(result.current.session).toEqual({ title: details.title, focusMs: 0, playingMs: 0, elapsedMs: 0 });
+        let duplicate: SessionSnapshot | null = null;
+        act(() => { duplicate = result.current.takeSession(); });
+        expect(duplicate).toBeNull();
         act(() => result.current.finish());
         expect(result.current.active).toBeUndefined();
+    });
+
+    it('persists an active session for reload without counting time away', () => {
+        vi.useFakeTimers();
+        const first = renderHook(() => useExample(false));
+        act(() => first.result.current.save(details));
+        act(() => first.result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(4000); });
+        act(() => { window.dispatchEvent(new Event('pagehide')); });
+        first.unmount();
+        act(() => { vi.advanceTimersByTime(12000); });
+
+        const resumed = renderHook(() => useExample(false));
+        expect(resumed.result.current.active?.title).toBe(details.title);
+        expect(resumed.result.current.session).toEqual({ title: details.title, focusMs: 4000, playingMs: 0, elapsedMs: 4000 });
+        act(() => resumed.result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(2000); });
+        act(() => { expect(resumed.result.current.takeSession()?.elapsedMs).toBe(6000); });
+    });
+
+    it('starts a separate session when switching exercises', () => {
+        vi.useFakeTimers();
+        const { result } = renderHook(() => useExample(false));
+        act(() => result.current.save(details));
+        act(() => result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(2500); });
+        act(() => result.current.save({ ...details, title: 'Huayno' }));
+
+        expect(result.current.session).toEqual({ title: 'Huayno', focusMs: 0, playingMs: 0, elapsedMs: 0 });
+        expect(result.current.items.find(item => item.title === details.title)?.elapsedMs).toBe(2500);
+        act(() => { result.current.takeSession(); });
+        expect(result.current.session?.title).toBe('Huayno');
     });
 
     it('stores custom performance settings, omits defaults, and avoids conflicts with legacy exercises', () => {

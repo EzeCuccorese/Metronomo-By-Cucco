@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Dialog, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
-import { circle, type Block, type Routine } from '../state/routine';
+import { circle, type Block, type Routine, type SessionSnapshot } from '../state/routine';
 import type { ExerciseLibrary } from '../hooks/useExercises';
 import type { RoutineControls } from '../hooks/useRoutines';
 import { formatTime } from '../hooks/usePomodoro';
@@ -13,6 +13,25 @@ export interface DeskProps {
 }
 
 const days = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+function formatDuration(milliseconds: number) {
+    const totalSeconds = Math.floor(milliseconds / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor(totalSeconds % 3600 / 60);
+    const seconds = totalSeconds % 60;
+    return hours > 0
+        ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+        : `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+function SessionMeasures({ session }: { session: SessionSnapshot }) {
+    return <div aria-label="Medidas de sesión">
+        <div>Foco activo: {formatDuration(session.focusMs)}</div>
+        <div>Reproducción de la app: {formatDuration(session.playingMs)}</div>
+        <div>Tiempo total observado: {formatDuration(session.elapsedMs)}</div>
+        <small>El total cuenta el solapamiento una sola vez.</small>
+    </div>;
+}
 
 function describe(block: Block, library: ExerciseLibrary) {
     if (!block.exercise) return 'Descanso';
@@ -61,16 +80,29 @@ function Logbook({ library, routine }: DeskProps) {
     const [notes, write] = useState('');
     const [result, rate] = useState('En proceso');
     const [filter, choose] = useState('');
+    const lastSubmission = useRef<{ exercise: string; result: string; notes: string; at: number } | null>(null);
     return <Stack spacing={1.5}>
         {library.active && <>
             <b>{library.active.title} · {library.bpm} BPM</b>
-            <TextField label="Dificultades y próximos pasos" multiline value={notes} onChange={e => write(e.target.value)} />
+            <TextField label="Notas personales" multiline value={notes} onChange={e => write(e.target.value)} />
             <div className="desk-actions">
-                <select aria-label="Resultado" value={result} onChange={e => rate(e.target.value)}>
+                <label>Autoevaluación personal
+                    <select aria-label="Autoevaluación personal" value={result} onChange={e => rate(e.target.value)}>
                     {['Difícil','En proceso','Dominado'].map(label => <option key={label}>{label}</option>)}
-                </select>
-                <Button onClick={() => { if (library.active) routine.log(library.active.id, result, notes); write(''); }}>Registrar avance</Button>
+                    </select>
+                </label>
+                <Button onClick={() => {
+                    if (!library.active) return;
+                    const now = Date.now();
+                    const previous = lastSubmission.current;
+                    if (previous && previous.exercise === library.active.id && now - previous.at < 1000 &&
+                        previous.result === result && (previous.notes === notes || notes === '')) return;
+                    lastSubmission.current = { exercise: library.active.id, result, notes, at: now };
+                    routine.log(library.active.id, result, notes);
+                    write('');
+                }}>Registrar avance</Button>
             </div>
+            {library.session && <SessionMeasures session={library.session} />}
         </>}
         <select aria-label="Filtrar historial" value={filter} onChange={e => choose(e.target.value)}>
             <option value="">Todos los ejercicios</option>
@@ -78,8 +110,9 @@ function Logbook({ library, routine }: DeskProps) {
         </select>
         {!routine.history.length && <p>Cargá un ejercicio y registrá cómo te salió al terminar.</p>}
         {routine.history.filter(entry => !filter || filter === entry.exercise).map(entry => <article key={entry.id}>
-            <b>{library.items.find(item => item.id === entry.exercise)?.title ?? 'Ejercicio archivado'} · {entry.bpm} BPM</b>
-            <div>{new Date(entry.date).toLocaleDateString('es-AR')} · {entry.result}</div>
+            <b>{entry.session?.title ?? library.items.find(item => item.id === entry.exercise)?.title ?? 'Ejercicio archivado'} · {entry.bpm} BPM</b>
+            <div>{new Date(entry.date).toLocaleDateString('es-AR')} · {entry.result || 'Sin autoevaluación'}</div>
+            {entry.session && <SessionMeasures session={entry.session} />}
             <div>{entry.notes}</div>
         </article>)}
     </Stack>;

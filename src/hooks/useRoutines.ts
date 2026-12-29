@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { isCursor, isLogEntry, isRoutine, type Cursor, type LogEntry, type Routine } from '../state/routine';
+import { isCursor, isLogEntry, isRoutine, type Cursor, type LogEntry, type Routine, type SessionSnapshot } from '../state/routine';
 import { transpose } from '../theory/transpose';
 import { usePersistentState } from './usePersistentState';
 import type { ExerciseLibrary } from './useExercises';
@@ -67,6 +67,7 @@ export function useRoutines(library: ExerciseLibrary, transport: Transport, fini
         if (clock.timeLeft > 0) {
             if (clock.timeLeft !== cursor?.remaining) checkpoint({ id: current.id, index, remaining: clock.timeLeft });
         } else if (!finishCycle || !isPlaying || !block.exercise) {
+            if (block.exercise) recordNaturalEnd(block.exercise);
             enter(current, index + 1);
         }
     });
@@ -82,9 +83,20 @@ export function useRoutines(library: ExerciseLibrary, transport: Transport, fini
         engage(false);
     }
 
-    function log(exercise: string, result: string, notes: string) {
-        const entry = { id: crypto.randomUUID(), exercise, date: Date.now(), bpm: library.bpm, result, notes };
+    function appendLog(exercise: string, result: string, notes: string, session?: SessionSnapshot) {
+        const entry = { id: crypto.randomUUID(), exercise, date: Date.now(), bpm: library.bpm, result, notes,
+            ...(session ? { session } : {}) };
         setHistory(prev => [entry, ...prev]);
+    }
+
+    function log(exercise: string, result: string, notes: string) {
+        const session = library.takeSession();
+        appendLog(exercise, result, notes, session ?? undefined);
+    }
+
+    function recordNaturalEnd(exercise: string) {
+        const session = library.takeSession();
+        if (session) appendLog(exercise, '', '', session);
     }
 
     const extend = () => {
