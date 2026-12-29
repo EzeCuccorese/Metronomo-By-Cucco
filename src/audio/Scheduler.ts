@@ -72,6 +72,8 @@ export interface TrainerConfig {
 /** Snapshot delivered to the UI exactly when the corresponding step is heard. */
 export interface PlaybackEvent {
     step: number;
+    /** Monotonic pattern activation boundary captured when this visual step is scheduled. */
+    patternGeneration: number;
     bpm: number;
     /** Bars elapsed in the current speed-trainer interval. */
     trainerBar: number;
@@ -264,6 +266,7 @@ class Scheduler {
 
     private onPlaybackUpdate: ((event: PlaybackEvent) => void) | null = null;
     private onStopped: ((reason: 'form_finished' | 'cycle_finished') => void) | null = null;
+    private patternGeneration = 0;
 
     constructor() {
         this.audioContext = AudioContextManager.getInstance().getContext();
@@ -689,6 +692,7 @@ class Scheduler {
         const continuity = patternContinuityChange(previousPattern, pattern);
         if (this.isPlaying && continuity.interruptPad) this.interruptGroupedPad(this.nextNoteTime);
         this.currentPattern = pattern;
+        this.patternGeneration++;
         this.queuedPattern = null;
         this.stepCache = buildStepCache(pattern);
         if (this.harmonySequence && continuity.rebuildHarmony) {
@@ -698,6 +702,10 @@ class Scheduler {
 
     public getQueuedPatternId(): string | null {
         return this.queuedPattern ? this.queuedPattern.id : null;
+    }
+
+    public getPatternGeneration(): number {
+        return this.patternGeneration;
     }
 
     public configureTrainer(config: TrainerConfig) {
@@ -1303,6 +1311,7 @@ class Scheduler {
 
         const baseEvent = {
             step: this.currentStepIndex,
+            patternGeneration: this.patternGeneration,
             bpm: Math.round(this.tempo),
             trainerBar: this.trainerCurrentBarCount,
             totalBars: this.totalBarsPracticed,
@@ -1413,6 +1422,7 @@ class Scheduler {
         this.stop();
         this.onPlaybackUpdate?.({
             step: 0,
+            patternGeneration: this.patternGeneration,
             bpm: Math.round(this.tempo),
             trainerBar: 0,
             totalBars: this.totalBarsPracticed,

@@ -10,8 +10,21 @@ class MockScheduler {
     onUpdate: ((e: PlaybackEvent) => void) | null = null;
     onStopped: (() => void) | null = null;
     queued: RhythmPattern | null = null;
-    setPattern = vi.fn((p: RhythmPattern) => { if (this.playing && p.id !== this.current?.id) this.queued = p; else this.current = p; });
+    setPattern = vi.fn((p: RhythmPattern) => {
+        if (this.current === p) {
+            this.queued = null;
+        } else if (!this.playing || !this.current) {
+            this.current = p;
+            this.queued = null;
+            this.patternGeneration++;
+        } else if (p.id === this.current.id) {
+            this.current = p;
+        } else {
+            this.queued = p;
+        }
+    });
     current: RhythmPattern | null = null;
+    patternGeneration = 0;
     playing = false;
     setTempo = vi.fn((bpm: number) => { this.requestedTempo = bpm; });
     requestedTempo = 120;
@@ -21,7 +34,15 @@ class MockScheduler {
     dispose = vi.fn();
     resetPracticeStats = vi.fn();
     getQueuedPatternId = () => this.queued?.id ?? null;
+    getPatternGeneration = () => this.patternGeneration;
+    activateQueued = (p: RhythmPattern) => {
+        if (this.queued !== p) return;
+        this.current = p;
+        this.queued = null;
+        this.patternGeneration++;
+    };
     setOnPlaybackUpdate = (cb: (e: PlaybackEvent) => void) => { this.onUpdate = cb; };
+    emitPlayback = (playbackEvent: PlaybackEvent) => { this.onUpdate?.(playbackEvent); };
     setOnStopped = (cb: () => void) => { this.onStopped = cb; };
     setChannelVolume = vi.fn();
     setChannelPan = vi.fn();
@@ -66,7 +87,7 @@ const pattern = (id: string, extra: Partial<RhythmPattern> = {}): RhythmPattern 
 });
 
 const event = (p: RhythmPattern, extra: Partial<PlaybackEvent> = {}): PlaybackEvent => ({
-    step: 0, bpm: 120, trainerBar: 0, totalBars: 0, pattern: p, formState: null, chordIndex: -1, queuedPatternId: null, melodyState: 'idle', recordingBar: 0, ...extra
+    step: 0, patternGeneration: 1, bpm: 120, trainerBar: 0, totalBars: 0, pattern: p, formState: null, chordIndex: -1, queuedPatternId: null, melodyState: 'idle', recordingBar: 0, ...extra
 });
 
 describe('useMetronomeEngine', () => {
@@ -93,7 +114,7 @@ describe('useMetronomeEngine', () => {
                 onBpmChange: setBpm,
                 onPatternChange: setCurrentPattern,
             });
-            return { bpm, setBpm, currentPattern, engine };
+            return { bpm, setBpm, currentPattern, setCurrentPattern, engine };
         });
         return { ...hook, scheduler: () => instances.at(-1)! };
     };
@@ -135,13 +156,150 @@ describe('useMetronomeEngine', () => {
         const b = pattern('b');
         act(() => result.current.queuePattern(b));
         expect(result.current.store.getSnapshot().queuedPatternId).toBe('b');
-        act(() => scheduler().onUpdate!(event(b)));
+        act(() => scheduler().onUpdate!(event(b, { patternGeneration: 2 })));
         expect(onPatternChange).toHaveBeenCalledWith(b);
 
         const freshA = pattern('a');
+        scheduler().current = b;
+        scheduler().patternGeneration = 2;
+        scheduler().queued = null;
         act(() => result.current.queuePattern(freshA));
-        act(() => scheduler().onUpdate!(event(freshA)));
+        act(() => scheduler().onUpdate!(event(freshA, { patternGeneration: 3 })));
         expect(onPatternChange).toHaveBeenCalledWith(freshA);
+    });
+
+    it('keeps the latest queued selection through stale visual events until it activates', async () => {
+        const active = pattern('active');
+        const { result, scheduler, onPatternChange } = setup(active);
+        await act(async () => { await result.current.start(); });
+        const firstRequest = pattern('first');
+        const latestRequest = pattern('latest');
+        const beforeSelection = event(active, { queuedPatternId: null });
+
+        act(() => result.current.queuePattern(firstRequest));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBe('first');
+        act(() => scheduler().onUpdate!(beforeSelection));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBe('first');
+        act(() => scheduler().onUpdate!(event(active, {
+            formState: { sectionName: 'ESTROFA', sectionBar: 1, sectionTotalBars: 4, totalFormBars: 3, part: 1, isFinal: false },
+        })));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBe('first');
+
+        act(() => result.current.queuePattern(latestRequest));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBe('latest');
+        act(() => scheduler().onUpdate!(event(active, { queuedPatternId: 'first' })));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBe('latest');
+
+        act(() => scheduler().onUpdate!(event(latestRequest, { patternGeneration: 2 })));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBeNull();
+        expect(onPatternChange).toHaveBeenCalledWith(latestRequest);
+        act(() => scheduler().onUpdate!(event(active, { queuedPatternId: 'latest' })));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBeNull();
+    });
+
+    it('syncs an activated pattern without canceling a newer pattern already queued in the scheduler', async () => {
+        const active = pattern('chacarera');
+        const { result, scheduler } = setupStateful(active);
+        await act(async () => { await result.current.engine.start(); });
+        const trunca = pattern('trunca');
+        const samba = pattern('samba');
+
+        act(() => result.current.engine.queuePattern(trunca));
+        scheduler().activateQueued(trunca); // the audio bar line has scheduled Trunca before its visual event.
+        act(() => result.current.engine.queuePattern(samba));
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('samba');
+        const syncCallsBeforeVisualActivation = scheduler().setPattern.mock.calls.length;
+
+        act(() => scheduler().emitPlayback(event(trunca, { patternGeneration: 2 })));
+        expect(result.current.currentPattern).toBe(trunca);
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('samba');
+        expect(scheduler().queued).toBe(samba);
+        expect(scheduler().setPattern).toHaveBeenCalledTimes(syncCallsBeforeVisualActivation);
+
+        scheduler().activateQueued(samba);
+        act(() => scheduler().emitPlayback(event(samba, { patternGeneration: 3 })));
+        expect(result.current.currentPattern).toBe(samba);
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBeNull();
+        expect(scheduler().queued).toBeNull();
+
+        act(() => result.current.engine.queuePattern(pattern('later')));
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('later');
+        act(() => result.current.engine.queuePattern(samba));
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBeNull();
+        act(() => scheduler().emitPlayback(event(samba, { patternGeneration: 3, queuedPatternId: 'later' })));
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBeNull();
+    });
+
+    it('waits for a later activation when an old event shares the late return pattern object', async () => {
+        const chacarera = pattern('chacarera');
+        const { result, scheduler } = setupStateful(chacarera);
+        await act(async () => { await result.current.engine.start(); });
+        const trunca = pattern('trunca');
+
+        act(() => result.current.engine.queuePattern(trunca));
+        scheduler().activateQueued(trunca);
+        act(() => result.current.engine.queuePattern(chacarera));
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('chacarera');
+
+        act(() => scheduler().emitPlayback(event(chacarera, { patternGeneration: 1 })));
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('chacarera');
+        expect(result.current.currentPattern).toBe(chacarera);
+
+        const callsBeforeTruncaVisualEvent = scheduler().setPattern.mock.calls.length;
+        act(() => scheduler().emitPlayback(event(trunca, { patternGeneration: 2 })));
+        expect(result.current.currentPattern).toBe(trunca);
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('chacarera');
+        expect(scheduler().queued).toBe(chacarera);
+        expect(scheduler().setPattern).toHaveBeenCalledTimes(callsBeforeTruncaVisualEvent);
+
+        const editedTrunca = pattern('trunca', { steps: [{ step: 2, instrument: 'kick', velocity: 0.9 }] });
+        act(() => result.current.setCurrentPattern(editedTrunca));
+        expect(scheduler().current).toBe(editedTrunca);
+        expect(scheduler().queued).toBe(chacarera);
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBe('chacarera');
+
+        scheduler().activateQueued(chacarera);
+        act(() => scheduler().emitPlayback(event(chacarera, { patternGeneration: 3 })));
+        expect(result.current.currentPattern).toBe(chacarera);
+        expect(result.current.engine.store.getSnapshot().queuedPatternId).toBeNull();
+        expect(scheduler().queued).toBeNull();
+    });
+
+    it('cancels a queued selection when the active pattern is chosen and ignores stale queue snapshots', async () => {
+        const active = pattern('active');
+        const { result, scheduler } = setup(active);
+        await act(async () => { await result.current.start(); });
+        act(() => result.current.queuePattern(pattern('next')));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBe('next');
+
+        act(() => result.current.queuePattern(active));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBeNull();
+        act(() => scheduler().onUpdate!(event(active, { queuedPatternId: 'next' })));
+        expect(result.current.store.getSnapshot().queuedPatternId).toBeNull();
+    });
+
+    it('clears queued selections on stop or completed forms without stale events restoring them', async () => {
+        const active = pattern('active');
+        const stopped = setup(active);
+        await act(async () => { await stopped.result.current.start(); });
+        const next = pattern('next', { recommendedTempo: 90 });
+        act(() => stopped.result.current.queuePattern(next));
+        act(() => stopped.result.current.stop());
+        expect(stopped.result.current.store.getSnapshot().queuedPatternId).toBeNull();
+        expect(stopped.onPatternChange).toHaveBeenCalledWith(next);
+        act(() => stopped.scheduler().onUpdate!(event(active, { queuedPatternId: 'next' })));
+        expect(stopped.result.current.store.getSnapshot().queuedPatternId).toBeNull();
+
+        const completed = setup(active);
+        await act(async () => { await completed.result.current.start(); });
+        act(() => completed.result.current.queuePattern(next));
+        act(() => completed.scheduler().onUpdate!(event(next, {
+            formState: { sectionName: '¡TERMINÓ!', sectionBar: 0, sectionTotalBars: 0, totalFormBars: 1, part: 2, isFinal: true, finished: true },
+        })));
+        act(() => completed.scheduler().onStopped!());
+        expect(completed.result.current.store.getSnapshot().queuedPatternId).toBeNull();
+        act(() => completed.scheduler().onUpdate!(event(active, { queuedPatternId: 'next' })));
+        expect(completed.result.current.store.getSnapshot().queuedPatternId).toBeNull();
     });
 
     it('reports tempo changes made by the engine', async () => {

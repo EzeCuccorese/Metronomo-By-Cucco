@@ -21,8 +21,8 @@ test.describe('contrast', () => {
         await openApp(page, { keepStorage: true });
     });
 
-    test('axe: no color-contrast violations across all tabs and skins', async ({ page }) => {
-        for (const skin of SKIN_IDS) {
+    for (const skin of SKIN_IDS) {
+        test(`axe: no serious or critical color-contrast violations across all tabs (${skin})`, async ({ page }) => {
             await page.getByTestId('skin-switcher').click();
             await page.getByTestId(`skin-option-${skin}`).click();
             await expect(page.locator('html')).toHaveAttribute('data-skin', skin);
@@ -34,8 +34,8 @@ test.describe('contrast', () => {
                     bad.map(v => `${skin}/${tab} ${v.id}: ${v.nodes.slice(0, 4).map(n => `${n.target.join(' ')} ${n.any[0]?.data?.fgColor}/${n.any[0]?.data?.bgColor}`).join(' | ')}`),
                 ).toEqual([]);
             }
-        }
-    });
+        });
+    }
 
     // axe cannot judge text over gradients, so the mixer's small print is checked directly against its dark strip.
     test('mixer labels, scales and readouts are at least 11 px and 4.5:1 across all skins', async ({ page }) => {
