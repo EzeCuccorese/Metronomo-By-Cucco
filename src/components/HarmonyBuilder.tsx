@@ -7,8 +7,9 @@ import { usePlayback } from '../state/PlaybackContext';
 import { KEYS, MODES } from '../theory/harmony';
 import { createVoicedStep, symbolForStep } from '../theory/chordVoicing';
 import { getGroupCount, isCompoundMeter, type TimeSignature } from '../rhythms/meter';
-import { harmonyGrid, pulseCount } from '../theory/harmonicRhythm';
+import { harmonyGrid, pulseCount, type DiatonicExtension } from '../theory/harmonicRhythm';
 import HarmonyStepRow from './HarmonyStepRow';
+import HarmonyExtensionsPicker from './HarmonyExtensionsPicker';
 
 const INVERSION_LABELS = ['Fundamental', '1ª inv.', '2ª inv.', '3ª inv.'] as const;
 const TOUCH_TARGET_SX = { '@media (pointer: coarse)': { minHeight: 44, minWidth: 44 } };
@@ -35,24 +36,35 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
     const { rootKey, mode, octave, volume, style, sevenths, sequence } = settings;
     const [inversion, setInversion] = useState(0);
     const [leading, setLeading] = useState(false);
+    const [extensions, setExtensions] = useState<readonly DiatonicExtension[]>([]);
     const chordIndex = usePlayback(s => s.chordIndex);
     const activeSlot = isPlaying ? chordIndex : -1;
     const maxInversion = sevenths ? 3 : 2;
     const effectiveInversion = Math.min(inversion, maxInversion);
+    const effectiveExtensions = sevenths && extensions.length > 0 ? extensions : undefined;
 
     // The progression, style and volume reach the audio engine through `useHarmonySync` (in App),
     // so the sound does not depend on this card being on screen.
 
     const availableDegrees = useMemo(
         () => [0, 1, 2, 3, 4, 5, 6].map(index => {
-            const voiced = createVoicedStep(rootKey, mode, index, octave, sevenths, effectiveInversion, leading);
+            const voiced = createVoicedStep(
+                rootKey,
+                mode,
+                index,
+                octave,
+                sevenths,
+                effectiveInversion,
+                leading,
+                effectiveExtensions,
+            );
             return {
                 index,
                 voiced,
                 symbol: symbolForStep({ ...voiced, durationUnits: 2 }),
             };
         }),
-        [rootKey, mode, octave, sevenths, effectiveInversion, leading],
+        [rootKey, mode, octave, sevenths, effectiveInversion, leading, effectiveExtensions],
     );
 
     const addChord = useCallback((degreeIndex: number) => {
@@ -78,6 +90,29 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 c.voicing.sevenths,
                 nextInversion,
                 c.voicing.leading,
+                c.voicing.extensions,
+            );
+            return {
+                ...c,
+                degree: updated.degree,
+                notes: updated.notes,
+                voicing: updated.voicing,
+            };
+        }));
+    }, [setSequence]);
+
+    const changeExtensions = useCallback((id: string, nextExtensions: readonly DiatonicExtension[]) => {
+        setSequence(prev => prev.map(c => {
+            if (c.id !== id || !c.voicing || !c.voicing.sevenths) return c;
+            const updated = createVoicedStep(
+                c.voicing.rootKey,
+                c.voicing.mode,
+                c.voicing.degreeIndex,
+                c.voicing.octave,
+                c.voicing.sevenths,
+                c.voicing.inversion,
+                c.voicing.leading,
+                nextExtensions.length > 0 ? nextExtensions : undefined,
             );
             return {
                 ...c,
@@ -98,7 +133,10 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
 
     const handleSeventhsChange = (checked: boolean) => {
         setSevenths(checked);
-        if (!checked && inversion > 2) setInversion(2);
+        if (!checked) {
+            if (inversion > 2) setInversion(2);
+            setExtensions([]);
+        }
     };
 
     const handleVolume = (_: Event, val: number | number[]) => {
@@ -182,6 +220,15 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                     control={<Switch size="small" checked={leading} onChange={(e) => setLeading(e.target.checked)} />}
                     label={<Typography variant="body2">Conducción de voces</Typography>}
                 />
+
+                {sevenths && (
+                    <HarmonyExtensionsPicker
+                        selected={extensions}
+                        onChange={setExtensions}
+                        ariaContext="nuevo acorde"
+                        inline
+                    />
+                )}
             </Stack>
 
             <Divider sx={{ mb: 2, borderColor: '#333' }} />
@@ -244,6 +291,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                         beats={beats}
                         active={idx === activeSequenceIdx}
                         onInversionChange={changeInversion}
+                        onExtensionsChange={changeExtensions}
                         onDurationChange={changeDuration}
                         onRemove={removeChord}
                     />

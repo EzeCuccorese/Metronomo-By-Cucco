@@ -439,3 +439,133 @@ describe('transportable progressions', () => {
         expect(JSON.stringify(source)).toBe(snapshot);
     });
 });
+
+describe('diatonic extensions (9, 11, 13)', () => {
+    it('builds exact symbols according to real intervals without implying omitted extensions', () => {
+        const dm9 = buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [9] });
+        expect(dm9.symbol).toBe('Dm9');
+        expect(dm9.extensions).toEqual([9]);
+        expect(dm9.notes).toEqual(['D4', 'F4', 'A4', 'C5', 'E5']);
+        expect(dm9.intervals).toEqual(['1P', '3m', '5P', '7m', '9M']);
+        expect(dm9.semitones).toEqual([0, 3, 7, 10, 14]);
+
+        expect(buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [9, 11] }).symbol).toBe('Dm11');
+        expect(buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [9, 11, 13] }).symbol).toBe('Dm13');
+        expect(buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [11] }).symbol).toBe('Dm7(11)');
+        expect(buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [13] }).symbol).toBe('Dm7(13)');
+        expect(buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [9, 13] }).symbol).toBe('Dm7(9,13)');
+        expect(buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: true, extensions: [11, 13] }).symbol).toBe('Dm7(11,13)');
+
+        expect(buildDiatonicChordModel('C', 'major', 2, 4, { sevenths: true, extensions: [9] }).symbol).toBe('Em7(b9)');
+        expect(buildDiatonicChordModel('C', 'major', 2, 4, { sevenths: true, extensions: [9, 11, 13] }).symbol).toBe('Em7(b9,11,b13)');
+        expect(buildDiatonicChordModel('C', 'major', 3, 4, { sevenths: true, extensions: [11] }).symbol).toBe('Fmaj7(#11)');
+        expect(buildDiatonicChordModel('C', 'major', 3, 4, { sevenths: true, extensions: [9, 11] }).symbol).toBe('Fmaj7(9,#11)');
+        expect(buildDiatonicChordModel('C', 'major', 6, 4, { sevenths: true, extensions: [9, 11, 13] }).symbol).toBe('Bm7b5(b9,11,b13)');
+        expect(buildDiatonicChordModel('A', 'harmonic_minor', 4, 4, { sevenths: true, extensions: [9, 13] }).symbol).toBe('E7(b9,b13)');
+        expect(buildDiatonicChordModel('D', 'dorian', 0, 4, { sevenths: true, extensions: [9, 11, 13] }).symbol).toBe('Dm13');
+        expect(buildDiatonicChordModel('E', 'phrygian', 0, 4, { sevenths: true, extensions: [9] }).symbol).toBe('Em7(b9)');
+        expect(buildDiatonicChordModel('F', 'lydian', 0, 4, { sevenths: true, extensions: [9, 11, 13] }).symbol).toBe('Fmaj7(9,#11,13)');
+    });
+
+    it('keeps inversions anchored to the four core tones and ignores extensions on triads', () => {
+        const triad = buildDiatonicChordModel('C', 'major', 1, 4, { sevenths: false, extensions: [9] });
+        expect(triad.symbol).toBe('Dm');
+        expect(triad.extensions).toBeUndefined();
+        expect(triad.notes).toEqual(['D4', 'F4', 'A4']);
+
+        const dm9OverF = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            inversion: 1,
+            extensions: [9],
+        });
+        expect(dm9OverF.symbol).toBe('Dm9/F');
+        expect(dm9OverF.notes).toEqual(['F4', 'A4', 'C5', 'D5', 'E5']);
+        expect(dm9OverF.bass).toBe('F');
+
+        const dm13Inv3 = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            inversion: 3,
+            extensions: [9, 11, 13],
+        });
+        expect(dm13Inv3.symbol).toBe('Dm13/C');
+        expect(dm13Inv3.inversion).toBe(3);
+        expect(dm13Inv3.notes).toEqual(['C5', 'D5', 'F5', 'A5', 'E6', 'G6', 'B6']);
+        expect(dm13Inv3.bass).toBe('C');
+
+        const dm13Inv2 = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            inversion: 2,
+            extensions: [9, 11, 13],
+        });
+        expect(dm13Inv2.symbol).toBe('Dm13/A');
+        expect(dm13Inv2.notes).toEqual(['A4', 'C5', 'D5', 'F5', 'E6', 'G6', 'B6']);
+
+        const cmaj13Inv3 = buildDiatonicChordModel('C', 'major', 0, 4, {
+            sevenths: true,
+            inversion: 3,
+            extensions: [9, 11, 13],
+        });
+        expect(cmaj13Inv3.symbol).toBe('Cmaj13/B');
+        expect(cmaj13Inv3.notes).toEqual(['B4', 'C5', 'E5', 'G5', 'D6', 'F6', 'A6']);
+
+        const em13Inv3 = buildDiatonicChordModel('C', 'major', 2, 4, {
+            sevenths: true,
+            inversion: 3,
+            extensions: [9, 11, 13],
+        });
+        expect(em13Inv3.symbol).toBe('Em7(b9,11,b13)/D');
+        expect(em13Inv3.notes).toEqual(['D5', 'E5', 'G5', 'B5', 'F6', 'A6', 'C7']);
+    });
+
+    it('keeps notes strictly ascending with tensions above the core across all degrees and inversions', () => {
+        const cases = [0, 1, 2, 3, 4, 5, 6].flatMap(degree =>
+            [0, 1, 2, 3].map(inversion => ({ degree, inversion })),
+        );
+        for (const { degree, inversion } of cases) {
+            const chord = buildDiatonicChordModel('C', 'major', degree, 4, {
+                sevenths: true,
+                inversion,
+                extensions: [9, 11, 13],
+            });
+            const midis = chord.notes.map(note => Note.midi(note)!);
+            expect(midis).toHaveLength(7);
+            expect(midis.every((midi, i) => i === 0 || midi > midis[i - 1])).toBe(true);
+            expect(chord.spelledNotes.map(note => Note.midi(note))).toEqual(midis);
+            expect(Note.pitchClass(chord.notes[0])).toBe(Note.pitchClass(chord.bass));
+            expect(chord.notes.every(note => /^[A-G](#|##|b|bb)?[0-8]$/.test(note))).toBe(true);
+        }
+
+        const dm11Inv2 = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            inversion: 2,
+            extensions: [11],
+        });
+        expect(dm11Inv2.notes).toEqual(['A4', 'C5', 'D5', 'F5', 'G5']);
+
+        const dm11Inv3 = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            inversion: 3,
+            extensions: [11],
+        });
+        expect(dm11Inv3.notes).toEqual(['C5', 'D5', 'F5', 'A5', 'G6']);
+    });
+
+    it('keeps all 12 keys, 7 degrees, and octaves 3..5 strictly ascending within engine note regex [0-8]', () => {
+        const combinations = KEYS.flatMap(key =>
+            [3, 4, 5].flatMap(octave =>
+                [0, 1, 2, 3, 4, 5, 6].map(degree => ({ key, octave, degree })),
+            ),
+        );
+        for (const { key, octave, degree } of combinations) {
+            const chord = buildDiatonicChordModel(key, 'major', degree, octave, {
+                sevenths: true,
+                inversion: 3,
+                extensions: [9, 11, 13],
+            });
+            const midis = chord.notes.map(note => Note.midi(note)!);
+            expect(midis).toHaveLength(7);
+            expect(midis.every((midi, i) => i === 0 || midi > midis[i - 1])).toBe(true);
+            expect(chord.notes.every(note => /^[A-G](#|##|b|bb)?[0-8]$/.test(note))).toBe(true);
+        }
+    });
+});

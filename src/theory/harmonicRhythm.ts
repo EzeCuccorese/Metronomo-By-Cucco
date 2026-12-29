@@ -2,6 +2,10 @@ import { getGroupCount, getMeterGrouping, type TimeSignature } from '../rhythms/
 import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
 import { buildDiatonicChordModel, isModeId, type ModeId } from './harmony';
 
+export type DiatonicExtension = 9 | 11 | 13;
+
+export const DIATONIC_EXTENSIONS: readonly DiatonicExtension[] = [9, 11, 13];
+
 export interface ChordVoicing {
     root: string;
     inversion: number;
@@ -11,6 +15,8 @@ export interface ChordVoicing {
     mode: ModeId;
     octave: number;
     leading: boolean;
+    /** Optional diatonic upper tensions in strictly ascending unique order (requires sevenths: true). */
+    extensions?: readonly DiatonicExtension[];
 }
 
 export interface HarmonyStep {
@@ -39,6 +45,21 @@ const isIntInRange = (v: unknown, min: number, max: number): v is number =>
 const hasValidInversion = (inversion: unknown, sevenths: boolean): inversion is number =>
     isIntInRange(inversion, 0, sevenths ? 3 : 2);
 
+const hasValidExtensions = (
+    extensions: unknown,
+    sevenths: boolean,
+): extensions is readonly DiatonicExtension[] | undefined => {
+    if (extensions === undefined) return true;
+    if (!sevenths || !Array.isArray(extensions) || extensions.length === 0) return false;
+    let prev = 0;
+    for (const ext of extensions) {
+        if (ext !== 9 && ext !== 11 && ext !== 13) return false;
+        if (ext <= prev) return false;
+        prev = ext;
+    }
+    return true;
+};
+
 const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknown> & ChordVoicing =>
     isPitchClass(v.root) &&
     isPitchClass(v.rootKey) &&
@@ -47,12 +68,14 @@ const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknow
     isBoolean(v.sevenths) &&
     isIntInRange(v.octave, 0, 8) &&
     hasValidInversion(v.inversion, v.sevenths) &&
+    hasValidExtensions(v.extensions, v.sevenths) &&
     isBoolean(v.leading);
 
 const matchesDiatonicRoot = (voicing: ChordVoicing): boolean =>
     buildDiatonicChordModel(voicing.rootKey, voicing.mode, voicing.degreeIndex, voicing.octave, {
         sevenths: voicing.sevenths,
         inversion: voicing.inversion,
+        extensions: voicing.extensions,
     }).root === voicing.root;
 
 export const isChordVoicing = (v: unknown): v is ChordVoicing =>

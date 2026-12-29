@@ -1,5 +1,5 @@
 import * as Note from '@tonaljs/note';
-import type { HarmonyStep } from './harmonicRhythm';
+import type { ChordVoicing, DiatonicExtension, HarmonyStep } from './harmonicRhythm';
 import { buildDiatonicChordModel, chordSymbol, type ModeId } from './harmony';
 
 function pitchClassSignature(notes: readonly string[]): { bass: number; chromas: number[] } | null {
@@ -34,24 +34,28 @@ export function createVoicedStep(
     sevenths: boolean,
     inversion: number,
     leading: boolean,
+    extensions?: readonly DiatonicExtension[],
 ): Pick<HarmonyStep, 'degree' | 'notes' | 'voicing'> {
     const model = buildDiatonicChordModel(rootKey, mode, degreeIndex, octave, {
         sevenths,
         inversion,
+        extensions,
     });
+    const voicing: ChordVoicing = {
+        root: model.root,
+        inversion: model.inversion,
+        degreeIndex: model.degreeIndex,
+        sevenths: model.sevenths,
+        rootKey: model.rootKey,
+        mode: model.mode,
+        octave: model.octave,
+        leading,
+        ...(model.extensions && model.extensions.length > 0 ? { extensions: model.extensions } : {}),
+    };
     return {
         degree: model.degree,
         notes: [...model.notes],
-        voicing: {
-            root: model.root,
-            inversion: model.inversion,
-            degreeIndex: model.degreeIndex,
-            sevenths: model.sevenths,
-            rootKey: model.rootKey,
-            mode: model.mode,
-            octave: model.octave,
-            leading,
-        },
+        voicing,
     };
 }
 
@@ -70,7 +74,11 @@ export function symbolForStep(step: HarmonyStep): string {
         voicing.mode,
         voicing.degreeIndex,
         voicing.octave,
-        { sevenths: voicing.sevenths, inversion: voicing.inversion },
+        {
+            sevenths: voicing.sevenths,
+            inversion: voicing.inversion,
+            extensions: voicing.extensions,
+        },
     );
     if (samePitchClassSignature(step.notes, model.notes)) {
         return model.symbol;

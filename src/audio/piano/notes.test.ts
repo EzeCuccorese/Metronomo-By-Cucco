@@ -75,6 +75,31 @@ describe('voiceLead', () => {
             expect(n).toBeLessThanOrEqual(79);
         });
     });
+
+    it('keeps extensions above the voice-led 4-note core without collapsing into a scale cluster', () => {
+        // Dm13/F: F4(65), A4(69), C5(72), D5(74) + E5(76), G5(79), B5(83) following C major [60, 64, 67]
+        const dm13 = [65, 69, 72, 74, 76, 79, 83];
+        const voiced = voiceLead(dm13, [60, 64, 67]);
+        expect(voiced).toHaveLength(7);
+        expect(new Set(voiced.map(pitchClass))).toEqual(new Set(dm13.map(pitchClass)));
+        expect(voiced.slice(0, 4)).toEqual([60, 62, 65, 69]); // voice-led core C4-D4-F4-A4
+        expect(voiced.slice(4)).toEqual([76, 79, 83]); // E5-G5-B5 above core
+        for (let i = 1; i < voiced.length; i++) {
+            expect(voiced[i]).toBeGreaterThan(voiced[i - 1]);
+            expect(voiced[i] - voiced[i - 1]).toBeGreaterThan(1); // no minor-second crunch
+        }
+
+        // Unsorted inv=2 Dm13/A: A4(69), C5(72), D5(74), F5(77) + E5(76), G5(79), B5(83)
+        const dm13Inv2 = [69, 72, 74, 77, 76, 79, 83];
+        const voicedInv2 = voiceLead(dm13Inv2, [60, 64, 67]);
+        expect(new Set(voicedInv2.map(pitchClass))).toEqual(new Set(dm13Inv2.map(pitchClass)));
+        for (let i = 1; i < voicedInv2.length; i++) {
+            expect(voicedInv2[i]).toBeGreaterThan(voicedInv2[i - 1]);
+            expect(voicedInv2[i]).toBeLessThanOrEqual(108);
+        }
+        // Core max is strictly below all placed extensions.
+        expect(Math.max(...voicedInv2.slice(0, 4))).toBeLessThan(Math.min(...voicedInv2.slice(4)));
+    });
 });
 
 describe('computer keyboard layout', () => {

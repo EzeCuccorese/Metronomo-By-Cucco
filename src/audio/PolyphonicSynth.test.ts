@@ -308,4 +308,74 @@ describe('PolyphonicSynth', () => {
             expect(freqs[0]).toBeCloseTo(164.81, 1); // E3 (E4 dropped one octave)
         });
     });
+
+    describe('polyphony gain scaling', () => {
+        const envPeaksFor = (notes: string[], style: 'pad' | 'quarters' | 'offbeats' | 'zamba_base' | 'arpeggio_8' = 'pad') => {
+            vi.clearAllMocks();
+            synth = new PolyphonicSynth();
+            synth.setVolume(1.0);
+            synth.playChord(notes, 2.0, 0, style, [], style === 'zamba_base' ? 3 : 2);
+            return mockAudioContext.createGain.mock.results
+                .map(r => r.value as any)
+                .flatMap(g => g.gain.linearRampToValueAtTime.mock.calls as [number, number][])
+                .filter(([val]) => val > 0)
+                .map(([val]) => val);
+        };
+
+        it('leaves 1–3 voice pad envelope peaks unchanged at 0.28 per voice', () => {
+            for (const notes of [
+                ['C4'],
+                ['C4', 'E4'],
+                ['C4', 'E4', 'G4'],
+            ]) {
+                const peaks = envPeaksFor(notes, 'pad');
+                expect(peaks).toHaveLength(notes.length);
+                peaks.forEach(p => expect(p).toBeCloseTo(0.28, 6));
+            }
+        });
+
+        it('scales 4–7 voice pad and simultaneous rhythmic chords to 3 / notes.length', () => {
+            const chords = [
+                ['F4', 'A4', 'C5', 'D5'],
+                ['F4', 'A4', 'C5', 'D5', 'E5'],
+                ['F4', 'A4', 'C5', 'D5', 'E5', 'G5'],
+                ['F4', 'A4', 'C5', 'D5', 'E5', 'G5', 'B5'],
+            ];
+            for (const notes of chords) {
+                const expectedPadPeak = 0.28 * (3 / notes.length);
+                const padPeaks = envPeaksFor(notes, 'pad');
+                expect(padPeaks).toHaveLength(notes.length);
+                padPeaks.forEach(p => expect(p).toBeCloseTo(expectedPadPeak, 6));
+                expect(padPeaks.reduce((sum, p) => sum + p, 0)).toBeCloseTo(0.28 * 3, 5);
+
+                const expectedShortPeak = 0.35 * (3 / notes.length);
+                for (const style of ['quarters', 'offbeats'] as const) {
+                    const peaks = envPeaksFor(notes, style);
+                    expect(peaks).toHaveLength(notes.length * 2); // 2 beats
+                    peaks.forEach(p => expect(p).toBeCloseTo(expectedShortPeak, 6));
+                }
+            }
+        });
+
+        it('keeps zamba_base bass unscaled while capping 4+ simultaneous upper voices', () => {
+            const notes = ['F4', 'A4', 'C5', 'D5', 'E5', 'G5']; // 1 bass + 5 upper
+            const peaks = envPeaksFor(notes, 'zamba_base');
+            // Beat 1 bass is unscaled (0.35); beats 2 and 3 have 5 upper voices scaled by 3 / 5.
+            expect(peaks[0]).toBeCloseTo(0.35, 6);
+            peaks.slice(1).forEach(p => expect(p).toBeCloseTo(0.35 * (3 / 5), 6));
+        });
+
+        it('keeps isolated single notes (playNote) unscaled at full velocity', () => {
+            vi.clearAllMocks();
+            synth = new PolyphonicSynth();
+            synth.setVolume(1.0);
+            synth.playNote('C4', 1.0, 0, 1.0);
+            const peaks = mockAudioContext.createGain.mock.results
+                .map(r => r.value as any)
+                .flatMap(g => g.gain.linearRampToValueAtTime.mock.calls as [number, number][])
+                .filter(([val]) => val > 0)
+                .map(([val]) => val);
+            expect(peaks).toEqual([0.28]);
+        });
+    });
 });

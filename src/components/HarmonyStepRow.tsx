@@ -2,7 +2,8 @@ import { Box, Button, MenuItem, Select, Stack, Typography } from '@mui/material'
 import DeleteIcon from '@mui/icons-material/Delete';
 import type { ChordStep } from '../hooks/useHarmonySettings';
 import { symbolForStep } from '../theory/chordVoicing';
-import { pulseCount } from '../theory/harmonicRhythm';
+import { pulseCount, type DiatonicExtension } from '../theory/harmonicRhythm';
+import HarmonyExtensionsPicker from './HarmonyExtensionsPicker';
 
 const COMPACT_INVERSION_LABELS = ['Fund.', '1ª inv.', '2ª inv.', '3ª inv.'] as const;
 const STEP_TOUCH_SELECT_SX = {
@@ -17,12 +18,30 @@ const STEP_TOUCH_SELECT_SX = {
     },
 };
 
+const stepDurationValue = (step: ChordStep, beats: number): number =>
+    step.pulses || step.durationUnits === 1 ? -pulseCount(step, beats) : step.durationUnits;
+
+const stepRowSx = (active: boolean) => ({
+    p: 1,
+    borderRadius: 1,
+    bgcolor: active ? 'rgba(var(--skin-accent-rgb), 0.15)' : 'background.paper',
+    border: active ? '1px solid var(--skin-accent)' : '1px solid transparent',
+    boxShadow: active ? '0 0 10px rgba(var(--skin-accent-rgb), 0.2)' : 'none',
+    transition: 'all 0.2s ease-in-out',
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+});
+
 interface HarmonyStepRowProps {
     step: ChordStep;
     index: number;
     beats: number;
     active: boolean;
     onInversionChange: (id: string, inversion: number) => void;
+    onExtensionsChange: (id: string, extensions: readonly DiatonicExtension[]) => void;
     onDurationChange: (id: string, units: number) => void;
     onRemove: (id: string) => void;
 }
@@ -33,30 +52,19 @@ export default function HarmonyStepRow({
     beats,
     active,
     onInversionChange,
+    onExtensionsChange,
     onDurationChange,
     onRemove,
 }: HarmonyStepRowProps) {
     const voicing = step.voicing;
     const maxInversion = voicing?.sevenths ? 3 : 2;
-    const durationValue = step.pulses || step.durationUnits === 1 ? -pulseCount(step, beats) : step.durationUnits;
+    const durationValue = stepDurationValue(step, beats);
 
     return (
         <Box
             data-testid="harmony-step"
             data-active={active}
-            sx={{
-                p: 1,
-                borderRadius: 1,
-                bgcolor: active ? 'rgba(var(--skin-accent-rgb), 0.15)' : 'background.paper',
-                border: active ? '1px solid var(--skin-accent)' : '1px solid transparent',
-                boxShadow: active ? '0 0 10px rgba(var(--skin-accent-rgb), 0.2)' : 'none',
-                transition: 'all 0.2s ease-in-out',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 1,
-            }}
+            sx={stepRowSx(active)}
         >
             <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0, flex: '1 1 160px' }}>
                 <Box
@@ -137,6 +145,16 @@ export default function HarmonyStepRow({
                     <DeleteIcon sx={{ fontSize: 16 }} />
                 </Button>
             </Stack>
+
+            {voicing?.sevenths && (
+                <Box sx={{ flexBasis: '100%', minWidth: 0 }}>
+                    <HarmonyExtensionsPicker
+                        selected={voicing.extensions ?? []}
+                        onChange={(next) => onExtensionsChange(step.id, next)}
+                        ariaContext={step.degree}
+                    />
+                </Box>
+            )}
         </Box>
     );
 }

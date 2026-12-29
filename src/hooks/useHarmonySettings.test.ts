@@ -100,4 +100,38 @@ describe('useHarmonySettings voicing persistence', () => {
         const { result } = renderHook(() => useHarmonySettings());
         expect(result.current.settings.sequence).toEqual([]);
     });
+
+    it('restores, imports, and rejects invalid diatonic extensions metadata', () => {
+        const extended: ChordStep = {
+            id: 'step-dm9-f',
+            ...createVoicedStep('C', 'major', 1, 4, true, 1, true, [9, 13]),
+            durationUnits: 2,
+            pulses: 3,
+        };
+        const saved = makeSettings([extended, legacyStep()]);
+        expect(isSequence([extended, legacyStep()])).toBe(true);
+        expect(isHarmonySettings(saved)).toBe(true);
+
+        const { result } = renderHook(() => useHarmonySettings());
+        act(() => {
+            result.current.restore(saved);
+        });
+        const stored = JSON.parse(
+            window.localStorage.getItem(`${STORAGE_PREFIX}harmony.sequence`)!,
+        ) as ChordStep[];
+        expect(stored[0].voicing?.extensions).toEqual([9, 13]);
+        expect(stored[1].voicing).toBeUndefined();
+
+        const baseSettings = makeSettings([extended]);
+        const invalidCases = [
+            { ...extended, voicing: { ...extended.voicing!, extensions: [] } },
+            { ...extended, voicing: { ...extended.voicing!, extensions: [11, 9] } },
+            { ...extended, voicing: { ...extended.voicing!, extensions: [9, 9] } },
+            { ...extended, voicing: { ...extended.voicing!, sevenths: false, extensions: [9] } },
+        ];
+        for (const badStep of invalidCases) {
+            expect(isSequence([badStep])).toBe(false);
+            expect(isHarmonySettings({ ...baseSettings, sequence: [badStep] })).toBe(false);
+        }
+    });
 });

@@ -401,5 +401,38 @@ describe('piano accompaniment', () => {
                 expect(s3.voicing).toEqual([57, 60, 65]);
             }
         });
+
+        it('keeps extensions above the voice-led core in piano, band_bossa and piano_arpeggio', () => {
+            const dm13 = ['F4', 'A4', 'C5', 'D5', 'E5', 'G5', 'B5'];
+            const dm13Voicing = {
+                root: 'D',
+                inversion: 1,
+                degreeIndex: 1,
+                sevenths: true,
+                rootKey: 'C',
+                mode: 'major' as const,
+                octave: 4,
+                leading: true,
+            };
+
+            for (const style of ['piano', 'band_bossa', 'piano_arpeggio'] as const) {
+                const res = buildPianoSegment(style, {
+                    chord: dm13,
+                    previous: [60, 64, 67],
+                    duration: 2.0,
+                    beats: 4,
+                    barBeats: 4,
+                    timeSignature: [4, 4],
+                    pulsesPerBeat: 2,
+                    voicing: dm13Voicing,
+                });
+                expect(res.voicing).toEqual([60, 62, 65, 69, 76, 79, 83]);
+                if (style === 'band_bossa') {
+                    expect(res.bassLine!.map(n => n.midi)).toEqual([41, 41, 45, 45]);
+                } else {
+                    expect(res.notes[0].midi).toBe(41);
+                }
+            }
+        });
     });
 });
