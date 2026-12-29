@@ -67,8 +67,10 @@ describe('PlayRoom', () => {
         const activeV = document.querySelector('.room-chords span[aria-current="true"]');
         expect(activeV).toHaveTextContent('G');
         expect(activeV).toHaveTextContent('V');
-        const hiddenI = document.querySelector('.room-chords [aria-label="Acorde oculto"]');
-        expect(screen.getAllByLabelText('Acorde oculto')).toHaveLength(1);
+        expect(document.querySelectorAll('.room-chords span[aria-current="true"]')).toHaveLength(1);
+        const hiddenI = document.querySelector('.room-chords span[aria-hidden="true"]');
+        expect(screen.queryByLabelText('Acorde oculto')).not.toBeInTheDocument();
+        expect(hiddenI).not.toHaveAttribute('aria-current');
         expect(hiddenI).toHaveTextContent('···');
         expect(hiddenI).not.toHaveTextContent('C');
         expect(hiddenI).not.toHaveTextContent('I');
@@ -82,8 +84,10 @@ describe('PlayRoom', () => {
         const activeI = document.querySelector('.room-chords span[aria-current="true"]');
         expect(activeI).toHaveTextContent('C');
         expect(activeI).toHaveTextContent('I');
-        const hiddenV = document.querySelector('.room-chords [aria-label="Acorde oculto"]');
-        expect(screen.getAllByLabelText('Acorde oculto')).toHaveLength(1);
+        expect(document.querySelectorAll('.room-chords span[aria-current="true"]')).toHaveLength(1);
+        const hiddenV = document.querySelector('.room-chords span[aria-hidden="true"]');
+        expect(screen.queryByLabelText('Acorde oculto')).not.toBeInTheDocument();
+        expect(hiddenV).not.toHaveAttribute('aria-current');
         expect(hiddenV).toHaveTextContent('···');
         expect(hiddenV).not.toHaveTextContent('G');
         expect(hiddenV).not.toHaveTextContent('V');

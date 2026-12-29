@@ -53,7 +53,7 @@ function Chart({ pattern, library, playing, edit }: Pick<Props,'pattern'|'librar
             <button onClick={() => edit('armonia')}>Editar</button></div>
         {sequence.length ? <div ref={strip} className="room-chords">{sequence.map((step, i) => {
             const hidden = !showUpcomingChord && i !== current;
-            return <span key={step.id} aria-current={i === current || undefined} aria-label={hidden ? 'Acorde oculto' : undefined}>
+            return <span key={step.id} aria-current={i === current || undefined} aria-hidden={hidden || undefined}>
                 {hidden ? <span aria-hidden="true">···</span> : <>{symbolForStep(step)}<small>{step.degree}</small></>}
             </span>;
         })}</div> :
