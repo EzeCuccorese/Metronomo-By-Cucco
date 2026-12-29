@@ -91,7 +91,8 @@ function Logbook({ library, routine }: DeskProps) {
                     {['Difícil','En proceso','Dominado'].map(label => <option key={label}>{label}</option>)}
                     </select>
                 </label>
-                <Button onClick={() => {
+                <Button disabled={routine.historyBlocked} onClick={() => {
+                    if (routine.historyBlocked) return;
                     if (!library.active) return;
                     const now = Date.now();
                     const previous = lastSubmission.current;
@@ -102,8 +103,10 @@ function Logbook({ library, routine }: DeskProps) {
                     write('');
                 }}>Registrar avance</Button>
             </div>
+            {routine.historyBlocked && <p role="alert">No se pudo respaldar el historial dañado. Registrar avance está deshabilitado para proteger los datos.</p>}
             {library.session && <SessionMeasures session={library.session} />}
         </>}
+        {!library.active && routine.historyBlocked && <p role="alert">No se pudo respaldar el historial dañado. El historial se puede leer, pero registrar avances está deshabilitado.</p>}
         <select aria-label="Filtrar historial" value={filter} onChange={e => choose(e.target.value)}>
             <option value="">Todos los ejercicios</option>
             {library.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}

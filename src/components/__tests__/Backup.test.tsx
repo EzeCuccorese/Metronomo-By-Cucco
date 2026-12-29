@@ -21,9 +21,9 @@ function deferred<T>() {
     return { promise, resolve };
 }
 
-function renderBackup() {
+function renderBackup(historyBlocked = false) {
     const library = { items: [], clock: { isActive: false }, setItems: vi.fn() };
-    const routine = { engaged: false, history: [], plans: [], cursor: null, setPlans: vi.fn(), setHistory: vi.fn(), checkpoint: vi.fn() };
+    const routine = { engaged: false, historyBlocked, history: [], plans: [], cursor: null, setPlans: vi.fn(), setHistory: vi.fn(), checkpoint: vi.fn() };
     const list = { songs: [], setSongs: vi.fn() };
     const props = { library, routine, list, playing: false } as unknown as Parameters<typeof Backup>[0];
     render(<Backup {...props} />);
@@ -71,5 +71,19 @@ describe('Backup import lifecycle', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
         expect(screen.getByRole('dialog')).toBeInTheDocument();
         await act(async () => { restoring.resolve(0); await restoring.promise; });
+    });
+
+    it('keeps export available but blocks combining and PDF restoration when history recovery failed', async () => {
+        parseBackup.mockResolvedValueOnce(backup(1));
+        renderBackup(true);
+        fireEvent.change(screen.getByLabelText('Importar copia'), { target: { files: [new File(['json'], 'ready.json')] } });
+        await screen.findByText(/PDFs para agregar · 1/);
+
+        expect(screen.getByRole('alert')).toHaveTextContent(/No se pudo respaldar el historial dañado/);
+        expect(screen.getByRole('button', { name: 'Combinar y mantener mi posición' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Combinar y mantener mi posición' }));
+        expect(restoreSongPdfs).not.toHaveBeenCalled();
+
+        expect(screen.getByRole('button', { name: 'Exportar copia' })).toBeEnabled();
     });
 });

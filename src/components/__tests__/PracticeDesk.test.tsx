@@ -22,7 +22,7 @@ function props(overrides: Partial<DeskProps> = {}) {
             session: snapshot,
             takeSession,
         },
-        routine: { history: [], log },
+        routine: { history: [], historyBlocked: false, log },
     } as unknown as DeskProps;
     return { value: { ...base, ...overrides }, takeSession, log };
 }
@@ -92,5 +92,20 @@ describe('PracticeDesk session history', () => {
 
         expect(log).toHaveBeenCalledTimes(2);
         expect(log).toHaveBeenLastCalledWith('exercise-1', 'Dominado', '');
+    });
+
+    it('shows the recovery warning and prevents recording when history backup failed', () => {
+        const blockedLog = vi.fn();
+        const { value } = props({
+            routine: { history: [], historyBlocked: true, log: blockedLog } as unknown as DeskProps['routine'],
+        });
+        render(<PracticeDesk {...value} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Historial' }));
+
+        expect(screen.getByRole('alert')).toHaveTextContent(/No se pudo respaldar el historial dañado/);
+        expect(screen.getByRole('button', { name: 'Registrar avance' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Registrar avance' }));
+        expect(blockedLog).not.toHaveBeenCalled();
+        expect(screen.getByText(/Cargá un ejercicio y registrá cómo te salió/)).toBeInTheDocument();
     });
 });

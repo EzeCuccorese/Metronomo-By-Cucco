@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLogEntry, isSessionSnapshot, type LogEntry } from './routine';
+import { isLogEntry, isSessionSnapshot, sanitizeLogHistory, type LogEntry } from './routine';
 
 const legacy: LogEntry = {
     id: 'entry-1', exercise: 'exercise-1', date: 1, bpm: 80, notes: 'nota anterior', result: 'bien',
@@ -26,5 +26,17 @@ describe('session history validation', () => {
     ])('rejects invalid session data: %o', session => {
         expect(isSessionSnapshot(session)).toBe(false);
         expect(isLogEntry({ ...legacy, session })).toBe(false);
+    });
+});
+
+describe('log history repair', () => {
+    it('keeps valid entries when an adjacent stored entry is invalid', () => {
+        const valid = { ...legacy, id: 'kept' };
+        expect(sanitizeLogHistory([valid, { ...legacy, session: { title: 'bad', focusMs: -1, playingMs: 0, elapsedMs: 0 } }]))
+            .toEqual([valid]);
+    });
+
+    it('does not interpret a non-array history as an empty repair', () => {
+        expect(sanitizeLogHistory({ entry: legacy })).toBeUndefined();
     });
 });

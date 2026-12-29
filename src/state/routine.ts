@@ -31,6 +31,11 @@ export const isLogEntry = (v: unknown): v is LogEntry =>
     integer(v.bpm, 300) && isString(v.notes) && isString(v.result) &&
     (v.session === undefined || isSessionSnapshot(v.session));
 
+export function sanitizeLogHistory(value: unknown): LogEntry[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    return value.filter(isLogEntry);
+}
+
 export function circle(exercise: string, minutes: number): Block[] {
     return Array.from({ length: 12 }, (_, i) => ({ exercise, minutes, shift: i * 5 % 12 }));
 }

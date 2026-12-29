@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STORAGE_PREFIX } from '../state/storage';
 import type { SessionSnapshot } from '../state/routine';
 import type { ExerciseLibrary } from './useExercises';
 import { useRoutines } from './useRoutines';
@@ -64,6 +65,80 @@ describe('routine session logging', () => {
 
         expect(hook.takeSession).not.toHaveBeenCalled();
         expect(hook.result.current.routine.history).toEqual([]);
+        expect(hook.result.current.routine.cursor).toEqual({ id: 'routine-1', index: 0, remaining: 60 });
+    });
+
+    it('backs up the original log, keeps valid entries, and reloads the repaired history', async () => {
+        const valid = { id: 'kept', exercise: 'exercise-1', date: 1, bpm: 80, notes: 'ok', result: 'bien' };
+        const invalid = { id: 'broken', exercise: 'exercise-1', date: 2, bpm: 80, notes: 'bad', result: 'bien',
+            session: { title: 'Métrica inválida', focusMs: -1, playingMs: 0, elapsedMs: 0 } };
+        const original = JSON.stringify([valid, invalid]);
+        localStorage.setItem(`${STORAGE_PREFIX}log.v1`, original);
+        const library = { takeSession: vi.fn(() => null), bpm: 80, clock: { timeLeft: 0, isActive: false } } as unknown as ExerciseLibrary;
+
+        const first = renderHook(() => useRoutines(library, transport, false));
+        await act(async () => { await Promise.resolve(); });
+
+        expect(first.result.current.history).toEqual([valid]);
+        expect(localStorage.getItem(`${STORAGE_PREFIX}log.v1.recovery`)).toBe(original);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}log.v1`)!)).toEqual([valid]);
+        expect(first.result.current.message).toMatch(/copia local/);
+        first.unmount();
+
+        const reloaded = renderHook(() => useRoutines(library, transport, false));
+        expect(reloaded.result.current.history).toEqual([valid]);
+        expect(reloaded.result.current.message).toBe('');
+        expect(localStorage.getItem(`${STORAGE_PREFIX}log.v1.recovery`)).toBe(original);
+    });
+
+    it('leaves invalid history untouched and reports the backup failure', async () => {
+        const valid = { id: 'kept', exercise: 'exercise-1', date: 1, bpm: 80, notes: 'ok', result: 'bien' };
+        const invalid = { id: 'broken', session: { focusMs: -1 } };
+        const original = JSON.stringify([valid, invalid]);
+        localStorage.setItem(`${STORAGE_PREFIX}log.v1`, original);
+        const originalSetItem = Storage.prototype.setItem;
+        const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+            if (key.startsWith(`${STORAGE_PREFIX}log.v1.recovery`)) throw new Error('quota');
+            originalSetItem.call(this, key, value);
+        });
+        const library = { takeSession: vi.fn(() => null), bpm: 80, clock: { timeLeft: 0, isActive: false } } as unknown as ExerciseLibrary;
+
+        const hook = renderHook(() => useRoutines(library, transport, false));
+        await act(async () => { await Promise.resolve(); });
+
+        expect(localStorage.getItem(`${STORAGE_PREFIX}log.v1`)).toBe(original);
+        expect(hook.result.current.message).toMatch(/No pude guardar una copia/);
+        expect(hook.result.current.historyBlocked).toBe(true);
+        expect(hook.result.current.history).toEqual([valid]);
+
+        act(() => {
+            hook.result.current.setHistory([]);
+            hook.result.current.log('exercise-1', 'Bien', 'no guardar');
+        });
+
+        expect(hook.result.current.history).toEqual([valid]);
+        expect(localStorage.getItem(`${STORAGE_PREFIX}log.v1`)).toBe(original);
+        expect(library.takeSession).not.toHaveBeenCalled();
+        setItem.mockRestore();
+    });
+
+    it.each([
+        ['malformed JSON', '[{bad json'],
+        ['unknown object', '{"future":"format"}'],
+    ])('backs up %s exactly before allowing the next log', async (_name, original) => {
+        localStorage.setItem(`${STORAGE_PREFIX}log.v1`, original);
+        const library = { takeSession: vi.fn(() => session), bpm: 80,
+            clock: { timeLeft: 0, isActive: false } } as unknown as ExerciseLibrary;
+        const hook = renderHook(() => useRoutines(library, transport, false));
+        await act(async () => { await Promise.resolve(); });
+
+        expect(localStorage.getItem(`${STORAGE_PREFIX}log.v1.recovery`)).toBe(original);
+        expect(JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}log.v1`)!)).toEqual([]);
+        expect(hook.result.current.historyBlocked).toBe(false);
+        expect(hook.result.current.message).toMatch(/copia local/);
+
+        act(() => hook.result.current.log('exercise-1', 'Bien', 'nuevo'));
+        expect(hook.result.current.history).toHaveLength(1);
     });
 
     it('closes once and advances naturally from exercise to a break across rerenders', () => {
