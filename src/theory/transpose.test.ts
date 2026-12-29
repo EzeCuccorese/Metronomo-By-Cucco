@@ -256,4 +256,78 @@ describe('transpose', () => {
             }
         }
     });
+
+    it('transposes secondary dominants and tritone substitutions across 12 keys preserving bass and octave continuity', () => {
+        const vOfIi: ChordStep = {
+            id: 'step-v7-ii',
+            ...createVoicedStep('C', 'major', 1, 4, true, 1, false, {
+                extensions: [9],
+                applied: { kind: 'secondary', targetDegreeIndex: 1 },
+            }),
+            durationUnits: 2,
+            pulses: 4,
+        };
+        const subVOfI: ChordStep = {
+            id: 'step-subv7-i',
+            ...createVoicedStep('C', 'major', 0, 4, true, 1, true, {
+                extensions: [11],
+                applied: { kind: 'tritone', targetDegreeIndex: 0 },
+            }),
+            durationUnits: 2,
+        };
+        const source = makeSettings([vOfIi, subVOfI]);
+
+        const up2 = transpose(source, 2);
+        expect(up2.sequence[0].degree).toBe('V7/ii');
+        expect(up2.sequence[0].voicing?.root).toBe('B');
+        expect(up2.sequence[0].voicing?.applied).toEqual({ kind: 'secondary', targetDegreeIndex: 1 });
+        expect(symbolForStep(up2.sequence[0])).toBe('B7(b9)/D#');
+        expect(up2.sequence[1].degree).toBe('subV7/I');
+        expect(up2.sequence[1].voicing?.root).toBe('Eb');
+        expect(up2.sequence[1].voicing?.applied).toEqual({ kind: 'tritone', targetDegreeIndex: 0 });
+        expect(symbolForStep(up2.sequence[1])).toBe('Eb7(#11)/G');
+
+        const vOfIiMidis = up2.sequence[0].notes.map(note => noteToMidi(note)!);
+        expect(resolveBassPitchForChord(vOfIiMidis, up2.sequence[0].voicing)).toEqual({
+            bass: 39, // D#2 (3rd of B7)
+            fifth: 42, // F#2 (5th of B7)
+        });
+
+        for (let semitones = 0; semitones < 12; semitones++) {
+            const moved = transpose(source, semitones);
+            for (const step of moved.sequence) {
+                expect(isHarmonyStep(step)).toBe(true);
+            }
+            const back = transpose(moved, -semitones);
+            expect(symbolForStep(back.sequence[0])).toBe('A7(b9)/C#');
+            expect(symbolForStep(back.sequence[1])).toBe('Db7(#11)/F');
+            if (semitones !== 6) {
+                expect(back).toEqual(source);
+            }
+        }
+
+        // Verify continuous octave wrap B4 -> C5 without jumping an extra octave.
+        const bVOfIi: ChordStep = {
+            id: 'b-v7-ii',
+            ...createVoicedStep('B', 'major', 1, 4, true, 0, false, {
+                applied: { kind: 'secondary', targetDegreeIndex: 1 },
+            }),
+            durationUnits: 2,
+        };
+        const wrapped = transpose(makeSettings([bVOfIi], 'B'), 1);
+        expect(wrapped.sequence[0].notes.map(n => noteToMidi(n)!))
+            .toEqual(bVOfIi.notes.map(n => noteToMidi(n)! + 1));
+
+        // Verify functional enharmonic spelling when transposing to E major and B major.
+        expect(transpose(source, 4).sequence[1].voicing?.root).toBe('F'); // subV7/I in E -> F7
+        const vOfIii: ChordStep = {
+            id: 'c-v7-iii',
+            ...createVoicedStep('C', 'major', 2, 4, true, 0, false, {
+                applied: { kind: 'secondary', targetDegreeIndex: 2 },
+            }),
+            durationUnits: 2,
+        };
+        expect(transpose(makeSettings([vOfIii]), 4).sequence[0].voicing?.root).toBe('D#'); // V7/iii in E -> D#7
+        expect(transpose(makeSettings([bVOfIi], 'B'), 0).sequence[0].voicing?.root).toBe('G#'); // V7/ii in B -> G#7
+    });
 });

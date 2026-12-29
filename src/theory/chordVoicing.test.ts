@@ -114,4 +114,27 @@ describe('chordVoicing', () => {
         const gapped = createVoicedStep('C', 'major', 1, 4, true, 1, false, [9, 13]);
         expect(symbolForStep({ ...gapped, durationUnits: 2 })).toBe('Dm7(9,13)/F');
     });
+
+    it('creates and formats secondary dominants and tritone substitutions without polluting diatonic steps', () => {
+        const diatonic = createVoicedStep('C', 'major', 1, 4, true, 0, false);
+        expect('applied' in diatonic.voicing!).toBe(false);
+
+        const vOfIi = createVoicedStep('C', 'major', 1, 4, true, 1, false, {
+            applied: { kind: 'secondary', targetDegreeIndex: 1 },
+        });
+        expect(vOfIi.degree).toBe('V7/ii');
+        expect(vOfIi.voicing?.root).toBe('A');
+        expect(vOfIi.voicing?.applied).toEqual({ kind: 'secondary', targetDegreeIndex: 1 });
+        expect(isHarmonyStep({ ...vOfIi, durationUnits: 2 })).toBe(true);
+        expect(symbolForStep({ ...vOfIi, durationUnits: 2 })).toBe('A7/C#');
+
+        const subVOfI = createVoicedStep('C', 'major', 0, 4, true, 1, true, {
+            extensions: [11],
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        });
+        expect(subVOfI.degree).toBe('subV7/I');
+        expect(subVOfI.voicing?.root).toBe('Db');
+        expect(isHarmonyStep({ ...subVOfI, durationUnits: 2 })).toBe(true);
+        expect(symbolForStep({ ...subVOfI, durationUnits: 2 })).toBe('Db7(#11)/F');
+    });
 });

@@ -1,5 +1,5 @@
 import * as Note from '@tonaljs/note';
-import type { ChordVoicing, DiatonicExtension, HarmonyStep } from './harmonicRhythm';
+import type { AppliedDominant, ChordVoicing, DiatonicExtension, HarmonyStep } from './harmonicRhythm';
 import { buildDiatonicChordModel, chordSymbol, type ModeId } from './harmony';
 
 function pitchClassSignature(notes: readonly string[]): { bass: number; chromas: number[] } | null {
@@ -22,9 +22,19 @@ function samePitchClassSignature(left: readonly string[], right: readonly string
     return a.chromas.every((chroma, index) => chroma === b.chromas[index]);
 }
 
+export interface CreateVoicedStepOptions {
+    extensions?: readonly DiatonicExtension[];
+    applied?: AppliedDominant;
+}
+
+const isExtensionList = (
+    value: readonly DiatonicExtension[] | CreateVoicedStepOptions | undefined,
+): value is readonly DiatonicExtension[] => Array.isArray(value);
+
 /**
  * Builds the chord degree, engine notes, and theoretical voicing metadata for a step
  * using the diatonic chord model.
+ * Accepts either a legacy `extensions` array or `{ extensions, applied }` as the 8th argument.
  */
 export function createVoicedStep(
     rootKey: string,
@@ -34,12 +44,16 @@ export function createVoicedStep(
     sevenths: boolean,
     inversion: number,
     leading: boolean,
-    extensions?: readonly DiatonicExtension[],
+    extensionsOrOptions?: readonly DiatonicExtension[] | CreateVoicedStepOptions,
 ): Pick<HarmonyStep, 'degree' | 'notes' | 'voicing'> {
+    const options: CreateVoicedStepOptions = isExtensionList(extensionsOrOptions)
+        ? { extensions: extensionsOrOptions }
+        : (extensionsOrOptions ?? {});
     const model = buildDiatonicChordModel(rootKey, mode, degreeIndex, octave, {
         sevenths,
         inversion,
-        extensions,
+        extensions: options.extensions,
+        applied: options.applied,
     });
     const voicing: ChordVoicing = {
         root: model.root,
@@ -51,6 +65,7 @@ export function createVoicedStep(
         octave: model.octave,
         leading,
         ...(model.extensions && model.extensions.length > 0 ? { extensions: model.extensions } : {}),
+        ...(model.applied ? { applied: model.applied } : {}),
     };
     return {
         degree: model.degree,
@@ -78,6 +93,7 @@ export function symbolForStep(step: HarmonyStep): string {
             sevenths: voicing.sevenths,
             inversion: voicing.inversion,
             extensions: voicing.extensions,
+            applied: voicing.applied,
         },
     );
     if (samePitchClassSignature(step.notes, model.notes)) {

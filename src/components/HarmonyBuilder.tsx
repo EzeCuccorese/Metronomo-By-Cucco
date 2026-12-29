@@ -4,12 +4,20 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import type { AccompanimentStyle } from '../audio/PolyphonicSynth';
 import { useHarmonySettings, STYLES, OCTAVES, type ChordStep } from '../hooks/useHarmonySettings';
 import { usePlayback } from '../state/PlaybackContext';
-import { KEYS, MODES } from '../theory/harmony';
+import { canApplyDominant, KEYS, MODES } from '../theory/harmony';
 import { createVoicedStep, symbolForStep } from '../theory/chordVoicing';
 import { getGroupCount, isCompoundMeter, type TimeSignature } from '../rhythms/meter';
-import { harmonyGrid, pulseCount, type DiatonicExtension } from '../theory/harmonicRhythm';
+import {
+    harmonyGrid,
+    pulseCount,
+    type AppliedDominant,
+    type AppliedDominantKind,
+    type DiatonicExtension,
+} from '../theory/harmonicRhythm';
 import HarmonyStepRow from './HarmonyStepRow';
 import HarmonyExtensionsPicker from './HarmonyExtensionsPicker';
+
+type HarmonicFunctionChoice = 'diatonic' | AppliedDominantKind;
 
 const INVERSION_LABELS = ['Fundamental', '1ª inv.', '2ª inv.', '3ª inv.'] as const;
 const TOUCH_TARGET_SX = { '@media (pointer: coarse)': { minHeight: 44, minWidth: 44 } };
@@ -37,38 +45,47 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
     const [inversion, setInversion] = useState(0);
     const [leading, setLeading] = useState(false);
     const [extensions, setExtensions] = useState<readonly DiatonicExtension[]>([]);
+    const [dominantMode, setDominantMode] = useState<HarmonicFunctionChoice>('diatonic');
     const chordIndex = usePlayback(s => s.chordIndex);
     const activeSlot = isPlaying ? chordIndex : -1;
     const maxInversion = sevenths ? 3 : 2;
     const effectiveInversion = Math.min(inversion, maxInversion);
     const effectiveExtensions = sevenths && extensions.length > 0 ? extensions : undefined;
+    const effectiveDominantMode: HarmonicFunctionChoice = sevenths ? dominantMode : 'diatonic';
 
     // The progression, style and volume reach the audio engine through `useHarmonySync` (in App),
     // so the sound does not depend on this card being on screen.
 
     const availableDegrees = useMemo(
-        () => [0, 1, 2, 3, 4, 5, 6].map(index => {
-            const voiced = createVoicedStep(
-                rootKey,
-                mode,
-                index,
-                octave,
-                sevenths,
-                effectiveInversion,
-                leading,
-                effectiveExtensions,
-            );
-            return {
-                index,
-                voiced,
-                symbol: symbolForStep({ ...voiced, durationUnits: 2 }),
-            };
-        }),
-        [rootKey, mode, octave, sevenths, effectiveInversion, leading, effectiveExtensions],
+        () => [0, 1, 2, 3, 4, 5, 6]
+            .filter(index => effectiveDominantMode === 'diatonic' || canApplyDominant(rootKey, mode, index))
+            .map(index => {
+                const applied: AppliedDominant | undefined = effectiveDominantMode === 'diatonic'
+                    ? undefined
+                    : { kind: effectiveDominantMode, targetDegreeIndex: index };
+                const voiced = createVoicedStep(
+                    rootKey,
+                    mode,
+                    index,
+                    octave,
+                    sevenths,
+                    effectiveInversion,
+                    leading,
+                    { extensions: effectiveExtensions, applied },
+                );
+                return {
+                    index,
+                    voiced,
+                    symbol: symbolForStep({ ...voiced, durationUnits: 2 }),
+                };
+            }),
+        [rootKey, mode, octave, sevenths, effectiveInversion, leading, effectiveExtensions, effectiveDominantMode],
     );
 
     const addChord = useCallback((degreeIndex: number) => {
-        const { degree, notes, voicing } = availableDegrees[degreeIndex].voiced;
+        const entry = availableDegrees.find(d => d.index === degreeIndex);
+        if (!entry) return;
+        const { degree, notes, voicing } = entry.voiced;
         const newChord: ChordStep = {
             id: Math.random().toString(36).slice(2, 11),
             degree,
@@ -90,7 +107,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 c.voicing.sevenths,
                 nextInversion,
                 c.voicing.leading,
-                c.voicing.extensions,
+                { extensions: c.voicing.extensions, applied: c.voicing.applied },
             );
             return {
                 ...c,
@@ -112,7 +129,10 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                 c.voicing.sevenths,
                 c.voicing.inversion,
                 c.voicing.leading,
-                nextExtensions.length > 0 ? nextExtensions : undefined,
+                {
+                    extensions: nextExtensions.length > 0 ? nextExtensions : undefined,
+                    applied: c.voicing.applied,
+                },
             );
             return {
                 ...c,
@@ -136,6 +156,7 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
         if (!checked) {
             if (inversion > 2) setInversion(2);
             setExtensions([]);
+            setDominantMode('diatonic');
         }
     };
 
@@ -220,6 +241,22 @@ export default function HarmonyBuilder({ isPlaying = false, meter = [4, 4], grou
                     control={<Switch size="small" checked={leading} onChange={(e) => setLeading(e.target.checked)} />}
                     label={<Typography variant="body2">Conducción de voces</Typography>}
                 />
+
+                {sevenths && (
+                    <FormControl size="small" sx={{ minWidth: 148, ...TOUCH_SELECT_SX }}>
+                        <InputLabel id="harmony-dominant-mode-label">Función</InputLabel>
+                        <Select
+                            value={dominantMode}
+                            labelId="harmony-dominant-mode-label"
+                            label="Función"
+                            onChange={(e) => setDominantMode(e.target.value)}
+                        >
+                            <MenuItem value="diatonic">Diatónico</MenuItem>
+                            <MenuItem value="secondary">Dominante</MenuItem>
+                            <MenuItem value="tritone">Sustituto tritonal</MenuItem>
+                        </Select>
+                    </FormControl>
+                )}
 
                 {sevenths && (
                     <HarmonyExtensionsPicker

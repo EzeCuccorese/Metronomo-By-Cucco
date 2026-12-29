@@ -8,7 +8,7 @@
 import * as Chord from '@tonaljs/chord';
 import * as Note from '@tonaljs/note';
 import * as Scale from '@tonaljs/scale';
-import type { DiatonicExtension } from './harmonicRhythm';
+import type { AppliedDominant, DiatonicExtension } from './harmonicRhythm';
 
 export type ModeId =
     | 'major' | 'minor' | 'dorian' | 'phrygian' | 'lydian' | 'mixolydian' | 'locrian'
@@ -192,6 +192,8 @@ export interface BuildDiatonicChordOptions {
     inversion?: number;
     /** Optional diatonic upper tensions (9, 11, 13). Applied only when `sevenths` is true. */
     extensions?: readonly DiatonicExtension[];
+    /** Optional applied dominant (`V7/x` or `subV7/x`) targeting a non-diminished degree (requires `sevenths: true`). */
+    applied?: AppliedDominant;
 }
 
 export interface DiatonicChord extends BuiltChord {
@@ -205,6 +207,8 @@ export interface DiatonicChord extends BuiltChord {
     sevenths: boolean;
     /** Optional diatonic upper tensions (sorted, unique) when present on a seventh chord. */
     extensions?: readonly DiatonicExtension[];
+    /** Optional applied dominant metadata when this chord resolves to `degreeIndex`. */
+    applied?: AppliedDominant;
     /** Reference octave of the key tonic (not necessarily the chord root when degree > 0). */
     octave: number;
     /** Mode-aware functional role: tonic, subdominant, dominant, or modal (contextual). */
@@ -507,6 +511,160 @@ export function harmonicFunction(degreeIndex: number, mode: ModeId = 'major'): H
 }
 
 /**
+ * Returns whether a secondary dominant (`V7/x`) or tritone substitution (`subV7/x`)
+ * can target `degreeIndex` in `(rootKey, mode)` (requires a non-diminished, non-augmented
+ * diatonic triad with a perfect fifth, `fifth === 7`).
+ */
+export function canApplyDominant(rootKey: string, mode: ModeId, degreeIndex: number): boolean {
+    if (!Number.isFinite(degreeIndex)) return false;
+    const normalizedDegree = wrap(Math.trunc(degreeIndex), 7);
+    const built = spellChordNotes(rootKey, mode, normalizedDegree, 4, false);
+    return built.fifth === 7;
+}
+
+const APPLIED_FLAT_ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+const RARE_APPLIED_ACCIDENTAL = /(##|bb|E#|B#|Fb|Cb)/;
+
+function simplifyAppliedRoot(name: string, chroma: number): string {
+    if (!name || RARE_APPLIED_ACCIDENTAL.test(name)) {
+        const simplified = Note.simplify(name);
+        if (simplified && !RARE_APPLIED_ACCIDENTAL.test(simplified)) return simplified;
+        return APPLIED_FLAT_ROOTS[wrap(chroma, 12)];
+    }
+    return name;
+}
+
+function resolveAppliedRoot(targetRoot: string, targetChroma: number, kind: AppliedDominant['kind']): string {
+    const raw = kind === 'tritone'
+        ? Scale.get(`${targetRoot} phrygian`).notes[1]
+        : Scale.get(`${targetRoot} major`).notes[4];
+    const targetOffset = kind === 'tritone' ? 1 : 7;
+    return simplifyAppliedRoot(raw ?? '', wrap(targetChroma + targetOffset, 12));
+}
+
+function appliedExtensionSemitones(
+    kind: AppliedDominant['kind'],
+    targetIsMinor: boolean,
+    ext: DiatonicExtension,
+): number {
+    if (kind === 'tritone') {
+        return ext === 11 ? 18 : NATURAL_EXTENSION_SEMITONES[ext];
+    }
+    if (targetIsMinor && ext === 9) return 13;
+    if (targetIsMinor && ext === 13) return 20;
+    return NATURAL_EXTENSION_SEMITONES[ext];
+}
+
+function appliedScaleName(kind: AppliedDominant['kind'], targetIsMinor: boolean): string {
+    if (kind === 'tritone') return 'lydian dominant';
+    return targetIsMinor ? 'phrygian dominant' : 'mixolydian';
+}
+
+function spellAppliedTone(theoreticalName: string, rootMidi: number, semitoneOffset: number): {
+    spelled: string;
+    engine: string;
+} {
+    const engineName = /(##|bb)/.test(theoreticalName) ? Note.simplify(theoreticalName) : theoreticalName;
+    const midi = rootMidi + semitoneOffset;
+    return {
+        spelled: formatTone(theoreticalName, midi),
+        engine: formatTone(engineName, midi),
+    };
+}
+
+function buildAppliedDominantModel(
+    rootKey: string,
+    mode: ModeId,
+    safeOctave: number,
+    requestedInversion: number,
+    extensions: readonly DiatonicExtension[],
+    applied: AppliedDominant,
+): DiatonicChord {
+    const target = spellChordNotes(rootKey, mode, applied.targetDegreeIndex, safeOctave, false);
+    const targetRoot = Note.pitchClass(target.spelledNotes[0]);
+    const targetChroma = Note.chroma(targetRoot);
+    const targetRootMidi = Note.midi(target.notes[0]) ?? (safeOctave + 1) * 12 + targetChroma;
+    const targetDegree = romanNumeral(target.degreeIndex, target.third, target.fifth, null);
+    const targetIsMinor = target.third === 3;
+
+    const root = resolveAppliedRoot(targetRoot, targetChroma, applied.kind);
+    const appliedRootMidi = applied.kind === 'tritone' ? targetRootMidi + 1 : targetRootMidi - 5;
+    const scale = Scale.get(`${root} ${appliedScaleName(applied.kind, targetIsMinor)}`).notes;
+
+    const coreSpecs: [number, number][] = [[0, 0], [2, 4], [4, 7], [6, 10]];
+    const coreTones = coreSpecs.map(([scaleIdx, semi]) => spellAppliedTone(scale[scaleIdx] ?? root, appliedRootMidi, semi));
+    const extScaleIndex: Record<DiatonicExtension, number> = { 9: 1, 11: 3, 13: 5 };
+    const extSemitones = extensions.map(ext => appliedExtensionSemitones(applied.kind, targetIsMinor, ext));
+    const extTones = extensions.map((ext, idx) =>
+        spellAppliedTone(scale[extScaleIndex[ext]] ?? root, appliedRootMidi, extSemitones[idx]),
+    );
+
+    const { intervals, semitones } = chordIntervals(4, 7, 10, extensions, extSemitones);
+    const baseSymbol = formatExtendedBaseSymbol(root, '7', extensions, extSemitones);
+    const invertedSpelled = invertNotes(coreTones.map(t => t.spelled), requestedInversion);
+    const invertedEngine = invertNotes(coreTones.map(t => t.engine), requestedInversion);
+    const placed = placeExtensionsAboveCore(
+        invertedSpelled.notes,
+        invertedEngine.notes,
+        extTones.map(t => t.spelled),
+        extTones.map(t => t.engine),
+    );
+    const bass = Note.pitchClass(invertedSpelled.notes[0]) || root;
+    const symbol = invertedSpelled.inversion > 0 ? `${baseSymbol}/${bass}` : baseSymbol;
+    const degree = applied.kind === 'tritone' ? `subV7/${targetDegree}` : `V7/${targetDegree}`;
+
+    return {
+        rootKey: target.key,
+        mode,
+        degreeIndex: target.degreeIndex,
+        sevenths: true,
+        ...(extensions.length > 0 ? { extensions } : {}),
+        applied: { kind: applied.kind, targetDegreeIndex: target.degreeIndex },
+        octave: safeOctave,
+        degree,
+        function: 'dominant',
+        root,
+        bass,
+        inversion: invertedSpelled.inversion,
+        intervals,
+        semitones,
+        baseSymbol,
+        symbol,
+        spelledNotes: placed.spelledNotes,
+        notes: placed.notes,
+    };
+}
+
+function resolveAppliedDominant(
+    rootKey: string,
+    mode: ModeId,
+    safeOctave: number,
+    requestedInversion: number,
+    sevenths: boolean,
+    extensions: readonly DiatonicExtension[],
+    applied?: AppliedDominant,
+): DiatonicChord | null {
+    if (!applied || !sevenths || !canApplyDominant(rootKey, mode, applied.targetDegreeIndex)) {
+        return null;
+    }
+    return buildAppliedDominantModel(rootKey, mode, safeOctave, requestedInversion, extensions, applied);
+}
+
+function resolveDiatonicBaseSymbol(
+    root: string,
+    spelledNotes: readonly string[],
+    third: number,
+    fifth: number,
+    seventh: number | null,
+    extensions: readonly DiatonicExtension[],
+    extSemitones: readonly number[],
+): string {
+    if (extensions.length === 0) return chordSymbol(spelledNotes, root);
+    const key = seventh === null ? `${third},${fifth}` : `${third},${fifth},${seventh}`;
+    return formatExtendedBaseSymbol(root, SUFFIXES[key] ?? '', extensions, extSemitones);
+}
+
+/**
  * Full transportable diatonic chord model on `degreeIndex` (0-6) of `rootKey` in `mode`.
  * Preserves theoretical diatonic spelling (including double accidentals) in `spelledNotes`,
  * `root`, `bass`, `baseSymbol` and `symbol`, while keeping `notes` simplified for the engine
@@ -523,6 +681,16 @@ export function buildDiatonicChordModel(
     const sevenths = options?.sevenths ?? false;
     const requestedInversion = options?.inversion ?? 0;
     const extensions = normalizeExtensions(options?.extensions, sevenths);
+    const appliedModel = resolveAppliedDominant(
+        rootKey,
+        mode,
+        safeOctave,
+        requestedInversion,
+        sevenths,
+        extensions,
+        options?.applied,
+    );
+    if (appliedModel) return appliedModel;
     const built = spellChordNotes(rootKey, mode, degreeIndex, safeOctave, sevenths, extensions);
     const { intervals, semitones } = chordIntervals(
         built.third,
@@ -533,12 +701,15 @@ export function buildDiatonicChordModel(
     );
     const degree = romanNumeral(built.degreeIndex, built.third, built.fifth, built.seventh);
     const root = Note.pitchClass(built.spelledNotes[0]);
-    const coreSuffix = sevenths
-        ? (SUFFIXES[`${built.third},${built.fifth},${built.seventh}`] ?? '')
-        : (SUFFIXES[`${built.third},${built.fifth}`] ?? '');
-    const baseSymbol = extensions.length > 0
-        ? formatExtendedBaseSymbol(root, coreSuffix, extensions, built.extSemitones)
-        : chordSymbol(built.spelledNotes, root);
+    const baseSymbol = resolveDiatonicBaseSymbol(
+        root,
+        built.spelledNotes,
+        built.third,
+        built.fifth,
+        built.seventh,
+        extensions,
+        built.extSemitones,
+    );
     const invertedSpelled = invertNotes(built.spelledNotes, requestedInversion);
     const invertedEngine = invertNotes(built.notes, requestedInversion);
     const placed = placeExtensionsAboveCore(

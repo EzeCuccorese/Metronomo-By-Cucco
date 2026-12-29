@@ -4,6 +4,7 @@ import {
     buildDiatonicChord,
     buildDiatonicChordModel,
     buildDiatonicProgression,
+    canApplyDominant,
     chordSymbol,
     harmonicFunction,
     isModeId,
@@ -566,6 +567,162 @@ describe('diatonic extensions (9, 11, 13)', () => {
             expect(midis).toHaveLength(7);
             expect(midis.every((midi, i) => i === 0 || midi > midis[i - 1])).toBe(true);
             expect(chord.notes.every(note => /^[A-G](#|##|b|bb)?[0-8]$/.test(note))).toBe(true);
+        }
+    });
+});
+
+describe('applied dominants (secondary and tritone substitution)', () => {
+    it('gates tonicizable targets with canApplyDominant', () => {
+        expect([0, 1, 2, 3, 4, 5].map(deg => canApplyDominant('C', 'major', deg))).toEqual([
+            true, true, true, true, true, true,
+        ]);
+        expect(canApplyDominant('C', 'major', 6)).toBe(false); // vii°
+        expect(canApplyDominant('A', 'minor', 1)).toBe(false); // ii°
+        expect(canApplyDominant('A', 'minor', 3)).toBe(true);  // iv
+        expect(canApplyDominant('A', 'harmonic_minor', 2)).toBe(false); // III+
+        expect(canApplyDominant('A', 'harmonic_minor', 6)).toBe(false); // vii°
+        expect(canApplyDominant('C', 'major', Number.NaN)).toBe(false);
+    });
+
+    it('builds secondary dominants and tritone substitutions with shared guide tones and exact function', () => {
+        const vOfIi = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            applied: { kind: 'secondary', targetDegreeIndex: 1 },
+        });
+        expect(vOfIi.degree).toBe('V7/ii');
+        expect(vOfIi.symbol).toBe('A7');
+        expect(vOfIi.function).toBe('dominant');
+        expect(vOfIi.root).toBe('A');
+        expect(vOfIi.applied).toEqual({ kind: 'secondary', targetDegreeIndex: 1 });
+        expect(vOfIi.intervals).toEqual(['1P', '3M', '5P', '7m']);
+
+        const vOfV = buildDiatonicChordModel('C', 'major', 4, 4, {
+            sevenths: true,
+            applied: { kind: 'secondary', targetDegreeIndex: 4 },
+        });
+        expect(vOfV.symbol).toBe('D7');
+        expect(vOfV.degree).toBe('V7/V');
+
+        const subVOfV = buildDiatonicChordModel('C', 'major', 4, 4, {
+            sevenths: true,
+            applied: { kind: 'tritone', targetDegreeIndex: 4 },
+        });
+        expect(subVOfV.degree).toBe('subV7/V');
+        expect(subVOfV.symbol).toBe('Ab7');
+        expect(subVOfV.function).toBe('dominant');
+        expect(subVOfV.root).toBe('Ab');
+
+        // Shared tritone guide tones (3rd and 7th swapped enharmonically)
+        const vOfVGuides = [Note.chroma(vOfV.notes[1]), Note.chroma(vOfV.notes[3])].sort((a, b) => a - b);
+        const subVOfVGuides = [Note.chroma(subVOfV.notes[1]), Note.chroma(subVOfV.notes[3])].sort((a, b) => a - b);
+        expect(subVOfVGuides).toEqual(vOfVGuides);
+
+        const subVOfI = buildDiatonicChordModel('C', 'major', 0, 4, {
+            sevenths: true,
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        });
+        expect(subVOfI.degree).toBe('subV7/I');
+        expect(subVOfI.symbol).toBe('Db7');
+        expect(subVOfI.function).toBe('dominant');
+    });
+
+    it('uses functional enharmonic spelling for sharp and flat keys while keeping readable MIDI-equivalent roots', () => {
+        // V7/iii in E major targets G#m -> D#7 (not Eb7)
+        const vOfIiiInE = buildDiatonicChordModel('E', 'major', 2, 4, {
+            sevenths: true,
+            applied: { kind: 'secondary', targetDegreeIndex: 2 },
+        });
+        expect(vOfIiiInE.root).toBe('D#');
+        expect(vOfIiiInE.symbol).toBe('D#7');
+
+        // V7/ii in B major targets C#m -> G#7 (not Ab7)
+        const vOfIiInB = buildDiatonicChordModel('B', 'major', 1, 4, {
+            sevenths: true,
+            applied: { kind: 'secondary', targetDegreeIndex: 1 },
+        });
+        expect(vOfIiInB.root).toBe('G#');
+        expect(vOfIiInB.symbol).toBe('G#7');
+
+        // subV7/I in E major -> F7, in C major -> Db7
+        const subVInE = buildDiatonicChordModel('E', 'major', 0, 4, {
+            sevenths: true,
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        });
+        expect(subVInE.root).toBe('F');
+        expect(subVInE.symbol).toBe('F7');
+
+        // Flat keys simplify rare double/white enharmonics to readable MIDI-equivalent roots
+        const subVInEb = buildDiatonicChordModel('Eb', 'major', 0, 4, {
+            sevenths: true,
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        });
+        expect(subVInEb.root).toBe('E');
+        expect(subVInEb.symbol).toBe('E7');
+        expect(Note.chroma(subVInEb.root)).toBe((Note.chroma('Eb') + 1) % 12);
+
+        const subVInAb = buildDiatonicChordModel('Ab', 'major', 0, 4, {
+            sevenths: true,
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        });
+        expect(subVInAb.root).toBe('A');
+        expect(subVInAb.symbol).toBe('A7');
+        expect(Note.chroma(subVInAb.root)).toBe((Note.chroma('Ab') + 1) % 12);
+    });
+
+    it('supports inversions and deterministic tensions for major, minor, and tritone targets', () => {
+        const vOfV9 = buildDiatonicChordModel('C', 'major', 4, 4, {
+            sevenths: true,
+            extensions: [9],
+            applied: { kind: 'secondary', targetDegreeIndex: 4 },
+        });
+        expect(vOfV9.symbol).toBe('D9');
+
+        const vOfViAltered = buildDiatonicChordModel('C', 'major', 5, 4, {
+            sevenths: true,
+            extensions: [9, 13],
+            applied: { kind: 'secondary', targetDegreeIndex: 5 },
+        });
+        expect(vOfViAltered.symbol).toBe('E7(b9,b13)');
+
+        const subVOfILydianDom = buildDiatonicChordModel('C', 'major', 0, 4, {
+            sevenths: true,
+            inversion: 1,
+            extensions: [9, 11, 13],
+            applied: { kind: 'tritone', targetDegreeIndex: 0 },
+        });
+        expect(subVOfILydianDom.symbol).toBe('Db7(9,#11,13)/F');
+        const midis = subVOfILydianDom.notes.map(n => Note.midi(n)!);
+        expect(midis.every((m, i) => i === 0 || m > midis[i - 1])).toBe(true);
+
+        const vOfIiInv3 = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            inversion: 3,
+            extensions: [9, 11, 13],
+            applied: { kind: 'secondary', targetDegreeIndex: 1 },
+        });
+        expect(vOfIiInv3.symbol).toBe('A7(b9,11,b13)/G');
+        const inv3Midis = vOfIiInv3.notes.map(n => Note.midi(n)!);
+        expect(inv3Midis.every((m, i) => i === 0 || m > inv3Midis[i - 1])).toBe(true);
+    });
+
+    it('stays valid and strictly ascending across all 12 keys and octaves 3..5', () => {
+        const combos = KEYS.flatMap(key =>
+            [3, 4, 5].flatMap(octave =>
+                (['secondary', 'tritone'] as const).map(kind => ({ key, octave, kind })),
+            ),
+        );
+        for (const { key, octave, kind } of combos) {
+            const chord = buildDiatonicChordModel(key, 'major', 1, octave, {
+                sevenths: true,
+                inversion: 3,
+                extensions: [9, 11, 13],
+                applied: { kind, targetDegreeIndex: 1 },
+            });
+            const midis = chord.notes.map(n => Note.midi(n)!);
+            expect(midis).toHaveLength(7);
+            expect(midis.every((m, i) => i === 0 || m > midis[i - 1])).toBe(true);
+            expect(chord.notes.every(n => /^[A-G](#|##|b|bb)?[0-8]$/.test(n))).toBe(true);
+            expect(chord.function).toBe('dominant');
         }
     });
 });
