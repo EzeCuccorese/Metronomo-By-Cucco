@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Dialog, DialogTitle, DialogContent, Stack, TextField } from '@mui/material';
 import { arrange, type Song } from '../theory/setlist';
+import { getSongNavigation } from '../theory/setlistNavigation';
 import type { Setlist } from '../hooks/useSetlist';
 
 const empty: Song = { id: '', title: '', rhythm: 'zamba', bpm: 90, chart: '', shift: 0 };
@@ -23,11 +24,18 @@ export function Repertoire({ list }: { list: Setlist }) {
         <Dialog open={open} onClose={() => show(false)} className="practice-dialog" fullWidth>
             <DialogTitle className="desk-row">Repertorio<Button onClick={() => show(false)}>Cerrar</Button></DialogTitle>
             <DialogContent><Stack spacing={2}>
-                {list.songs.map(item => <article key={item.id} className="desk-row">
+                {list.songs.map((item, index) => {
+                    const uniqueId = list.songs.filter(song => song.id === item.id).length === 1;
+                    return <article key={item.id} className="desk-row">
                     <Button onClick={() => { list.load(item); show(false); }}>{item.title} · {item.bpm}</Button>
+                    <Button size="small" sx={{ minWidth: 40, minHeight: 40, px: 1 }} aria-label={`Subir ${item.title}`}
+                        disabled={!uniqueId || index === 0} onClick={() => list.moveSong(item.id, -1)}>↑</Button>
+                    <Button size="small" sx={{ minWidth: 40, minHeight: 40, px: 1 }} aria-label={`Bajar ${item.title}`}
+                        disabled={!uniqueId || index === list.songs.length - 1} onClick={() => list.moveSong(item.id, 1)}>↓</Button>
                     <Button onClick={() => edit(item)}>Editar</Button>
                     <Button onClick={() => list.setSongs(all => all.filter(s => s.id !== item.id))}>Quitar</Button>
-                </article>)}
+                </article>;
+                })}
                 <TextField label="Nombre del tema" value={song.title} onChange={e => edit({ ...song, title: e.target.value })}/>
                 <div className="desk-actions">
                     <select aria-label="Arreglo" value={song.rhythm} onChange={e => edit({ ...song, rhythm: e.target.value as Song['rhythm'] })}>
@@ -90,9 +98,11 @@ function StandControlsContent({ list }: { list: Setlist }) {
         resetRangeEditor();
         list.load(active, -1, undefined);
     };
-    const next = (offset: number) => {
+    const navigation = getSongNavigation(songs, active.id);
+    const navigate = (song?: Song) => {
+        if (!song) return;
         resetRangeEditor();
-        list.load(songs[(songs.indexOf(active) + offset + songs.length) % songs.length]);
+        list.load(song);
     };
     const shift = (delta: number) => list.save({ ...active, shift: (active.shift + delta) % 12 }, range ? -1 : loop, range);
     const repeatValue = range ? 'range' : String(loop);
@@ -102,9 +112,9 @@ function StandControlsContent({ list }: { list: Setlist }) {
         list.load(active, Number(value));
     };
     return <div className="stand-controls">
-        <Button aria-label="Tema anterior" onClick={() => next(-1)}>‹</Button>
+        <Button aria-label="Tema anterior" disabled={!navigation} onClick={() => navigate(navigation?.previous)}>‹</Button>
         <b>{active.title}</b>
-        <Button aria-label="Tema siguiente" onClick={() => next(1)}>›</Button>
+        <Button aria-label="Tema siguiente" disabled={!navigation} onClick={() => navigate(navigation?.next)}>›</Button>
         <select aria-label="Repetir sección" value={repeatValue} onChange={e => selectRepeat(e.target.value)}>
             <option value={-1}>Todo</option>
             {range && <option value="range">A–B</option>}

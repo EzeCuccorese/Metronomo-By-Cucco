@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { StandControls } from '../Repertoire';
+import { Repertoire, StandControls } from '../Repertoire';
 import type { Setlist } from '../../hooks/useSetlist';
 import type { Song } from '../../theory/setlist';
 
@@ -15,6 +15,8 @@ function setup(range?: { start: number; end: number }) {
         range,
         load: vi.fn(),
         save: vi.fn(),
+        setSongs: vi.fn(),
+        moveSong: vi.fn(),
     } as unknown as Setlist;
     const view = render(<StandControls list={list} />);
     return { list, active, view };
@@ -97,5 +99,50 @@ describe('StandControls bar range', () => {
         expect(list.load).toHaveBeenLastCalledWith(active, 1);
         expect(screen.queryByLabelText('A')).not.toBeInTheDocument();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('offers named, keyboard-focusable move buttons and disables list boundaries', () => {
+        const { list, view: standView } = setup();
+        standView.unmount();
+        const view = render(<Repertoire list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Repertorio' }));
+        const upFirst = screen.getByRole('button', { name: 'Subir Prueba' });
+        const downFirst = screen.getByRole('button', { name: 'Bajar Prueba' });
+        const upSecond = screen.getByRole('button', { name: 'Subir Tema B' });
+        const downSecond = screen.getByRole('button', { name: 'Bajar Tema B' });
+        expect(upFirst).toBeDisabled();
+        expect(downFirst).toBeEnabled();
+        expect(upSecond).toBeEnabled();
+        expect(downSecond).toBeDisabled();
+
+        list.moveSong = vi.fn((id, offset) => {
+            const index = list.songs.findIndex(item => item.id === id);
+            const reordered = [...list.songs];
+            [reordered[index], reordered[index + offset]] = [reordered[index + offset], reordered[index]];
+            Object.assign(list, { songs: reordered });
+        });
+        upSecond.focus();
+        fireEvent.click(upSecond);
+        view.rerender(<Repertoire list={list} />);
+        expect(document.activeElement).toBe(upSecond);
+        expect(list.moveSong).toHaveBeenCalledWith('song-b', -1);
+        expect(list.songs.map(item => item.id)).toEqual(['song-b', 'song-a']);
+        view.unmount();
+    });
+
+    it('navigates the reordered list by active ID and disables navigation for a missing ID', () => {
+        const { list, active, view } = setup();
+        const following = list.songs[1];
+        Object.assign(list, { songs: [following, active] });
+        view.rerender(<StandControls list={list} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Tema siguiente' }));
+        expect(list.load).toHaveBeenLastCalledWith(following);
+
+        Object.assign(list, { active: { ...active, id: 'missing' } });
+        view.rerender(<StandControls list={list} />);
+        expect(screen.getByRole('button', { name: 'Tema anterior' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Tema siguiente' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Tema siguiente' }));
+        expect(list.load).toHaveBeenCalledTimes(1);
     });
 });
