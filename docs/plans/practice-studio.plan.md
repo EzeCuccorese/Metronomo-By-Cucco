@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8: 8.1–8.8 integradas (PR #110–#118) · Fase 9: 9.1 A–B, 9.2 A–B, 9.3–9.5 integradas (PR #119–#125) · 9.6 en revisión (PR #126) · 9.7 implementada, en verificación · 29 de diciembre de 2026**
+**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8: 8.1–8.8 integradas (PR #110–#118) · Fase 9: 9.1 A–B, 9.2 A–B, 9.3–9.7 integradas (PR #119–#127) · Fase 10: 10.1 y 10.2 en revisión (#128–#129), 10.3 en verificación y 10.4 pendiente · 29 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -214,7 +214,7 @@ Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tension
 
 **Salida.** Transportar una progresión a doce tonalidades conservando función, bajo e intervalos. Comparar las notas de piano, diapasón y reproducción en métricas simples, compuestas e irregulares.
 
-## Fase 9 — Repertorio y ensayo · 9.1 A–B, 9.2 A–B, 9.3–9.5 integradas (#119–#125) · 9.6 en revisión (#126) · 9.7 implementada, en verificación (PR #127)
+## Fase 9 — Repertorio y ensayo · 9.1–9.7 integradas en `main` (#119–#127)
 
 **Alcance completo.** Editar compases y secciones en una línea temporal común; conservar repeticiones y agregar primera/segunda casilla, introducción y coda; seleccionar loops inclusivos por rango de compases; programar aumento de BPM; ordenar la lista de temas; importar MIDI y MusicXML del usuario con avisos de compatibilidad; guardar PDFs locales en IndexedDB; y avanzar/retroceder con teclado o pedal MIDI, con una validación física aparte de pedales Bluetooth. La salida de fase seguirá siendo recorrer un tema con casillas y coda, ensayar un rango con aumento de tempo y pasar al siguiente tema desde el atril sin perder lugar ni partitura.
 
@@ -229,14 +229,21 @@ Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tension
 5. **9.3 · Recorrido estructural (integrada, PR #123).** El editor y compilador resuelven secciones, repeticiones, primera y segunda casilla, introducción y coda en una línea reproducible con mapa al compás fuente. Las pruebas versionadas cubren la compilación de introducción, cuerpos y casillas, varios grupos de casillas, loops aislados y el límite de 512 compases. La prueba de navegación cubre orden, vuelta y selección por ID estable. La validación con músicos sigue pendiente.
 6. **9.4 · Importación MIDI (integrada, PR #124).** Los archivos admitidos se convierten en borrador editable y no reemplazan el tema antes de confirmar. El parser y conversor registran avisos para eventos omitidos o aproximados. Las pruebas cubren SMF 0, metadatos y notas, running status, orden global, firmas y límites inválidos, borradores 4/4 y 6/8, marcadores no reconocidos y entrada malformada. La suite local pasó 1227 pruebas unitarias, incluidas las de importación.
 7. **9.5 · Importación MusicXML (integrada, PR #125).** Importa una parte elegida por vez y convierte compases, cifrados, tempo inicial y algunas repeticiones a un borrador con avisos y confirmación antes de aplicar. Admite MusicXML `score-partwise` sin compresión MXL, hasta 2 MiB, 64 partes y 512 compases por parte. Solo conserva 4/4 o 6/8 inicial, el primer cifrado de cada compás y un tempo inicial. Omite notas, duraciones, voces, inversiones y articulaciones. Las formas no admitidas se linealizan con aviso. La suite local incluye pruebas de lectura de archivo, partes, acordes, métricas, forma e inválidos. La integración quedó aprobada en Chromium y WebKit.
-8. **9.6 · PDF local (en revisión, PR #126).** Los adjuntos se guardan por tema en IndexedDB y se pueden reemplazar o borrar. Una prueba independiente online en Chromium confirmó la navegación del visor desde el atril normal y en pantalla completa, incluido el cambio de imagen, la página 2, la descarga y el retorno al atril activo. Por separado, una prueba de recarga offline con CSP de producción y service worker comprobó la disponibilidad del visor. El respaldo mantiene el formato v1 sin PDFs y usa v2 al incluirlos. La ida y vuelta se probó con bytes PDF sintéticos. Hay pruebas para firma inválida, límites, restauración y cálculo de escala del visor. Queda pendiente la prueba en móvil físico.
-9. **9.7 · Pedal para avanzar y retroceder (implementada, en verificación, PR #127).** CC64 queda reservado para sustain. La navegación admite asignación por CC o nota y selección de canal. En Chromium con MIDI simulado se comprobaron solapamientos, navegación con el panel oculto, rebote y desconexión. La reproducción y la llegada al extremo del recorrido se verificaron con Scheduler simulado. Queda pendiente la validación con hardware físico.
+8. **9.6 · PDF local (integrada en `main`, PR #126).** Los adjuntos se guardan por tema en IndexedDB y se pueden reemplazar o borrar. Las pruebas en Chromium cubrieron el visor normal y en pantalla completa, cambio de imagen, página 2, descarga y retorno al atril activo. Una prueba offline con CSP de producción y service worker comprobó la disponibilidad del visor. El respaldo conserva v1 sin PDFs y usa v2 al incluirlos. La ida y vuelta se probó con bytes PDF sintéticos, además de firma inválida, límites, restauración y escala. La prueba en móvil físico sigue pendiente.
+9. **9.7 · Pedal para avanzar y retroceder (integrada en `main`, PR #127).** CC64 queda reservado para sustain. La navegación admite asignación por CC o nota y selección de canal. En Chromium con MIDI simulado se comprobaron solapamientos, navegación con el panel oculto, rebote y desconexión. La reproducción y llegada al extremo del recorrido se verificaron con Scheduler simulado. La validación con hardware físico sigue pendiente.
 
-## Fase 10 — Seguimiento del estudio
+## Fase 10 — Seguimiento del estudio · 10.1 y 10.2 en revisión (#128–#129) · 10.3 en verificación · 10.4 pendiente
 
-Registrar sesiones terminadas como eventos con identificador propio, ejercicio, tiempo, BPM y autoevaluación. Mantener el historial al editar ejercicios. Sumar objetivos semanales, evolución, repetición espaciada y sugerencias explicables. Distinguir tiempo de reproducción, tiempo de foco y desempeño medido.
+Registrar sesiones terminadas como eventos con identificador propio, ejercicio, tiempo, BPM y autoevaluación. Mantener el historial al editar ejercicios. Distinguir tiempo de reproducción, tiempo de foco y desempeño medido.
 
-**Salida.** Completar una rutina con pausas, recargar y combinar dos dispositivos. Verificar duraciones y ausencia de duplicados. Cada recomendación debe indicar los registros que la motivan.
+1. **10.1 · Historial y tiempos (en revisión, PR #128).** Conserva sesiones como eventos identificables y separa reproducción, foco y desempeño. **Criterio de salida:** al editar un ejercicio se mantiene el historial, los tiempos no se duplican y cada sesión conserva su ejercicio y BPM.
+2. **10.2 · Respaldo y combinación (en revisión, PR #129).** La verificación simulada cubre seis registros en secuencia A–B–A y recuperación con cuota. **Criterio de salida:** importar o combinar preserva sesiones y tiempos sin pérdidas ni duplicados y respeta la cuota al recuperar.
+3. **10.3 · Objetivos semanales (en verificación).** **Criterio de salida:** el avance semanal se calcula desde sesiones identificables, se conserva al recargar y refleja cambios de semana sin contar dos veces los registros.
+4. **10.4 · Repaso (pendiente).** Definir y verificar el repaso espaciado y sus sugerencias explicables. **Criterio de salida:** cada sugerencia identifica las sesiones que la justifican y puede omitirse sin alterar el historial.
+
+La recuperación, la cuota y los objetivos probados por simulación no validan sincronización entre dispositivos ni comportamiento físico. La fase no se considera validada para uso distribuido hasta completar pruebas reales de continuidad y combinación.
+
+**Salida de fase.** Completar una rutina con pausas, recargar y combinar dos dispositivos. Verificar duraciones y ausencia de duplicados. Cada recomendación debe indicar los registros que la motivan.
 
 ## Fase 11 — Escucha y entrenamiento
 
