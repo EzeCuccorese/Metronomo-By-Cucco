@@ -1,6 +1,6 @@
 import { getGroupCount, getMeterGrouping, type TimeSignature } from '../rhythms/meter';
 import { isBoolean, isNumber, isPlainObject, isString } from '../state/storage';
-import { buildDiatonicChordModel, canApplyDominant, isModeId, type ModeId } from './harmony';
+import { buildDiatonicChordModel, canApplyDominant, isModeId, parallelModesFor, type ModeId } from './harmony';
 
 export type DiatonicExtension = 9 | 11 | 13;
 
@@ -12,6 +12,11 @@ export interface AppliedDominant {
     kind: AppliedDominantKind;
     /** Target diatonic degree index (0..6) within (rootKey, mode). */
     targetDegreeIndex: number;
+}
+
+export interface BorrowedChord {
+    /** Parallel mode (same tonic `rootKey`) from which the chord is borrowed. */
+    sourceMode: ModeId;
 }
 
 export interface ChordVoicing {
@@ -27,6 +32,8 @@ export interface ChordVoicing {
     extensions?: readonly DiatonicExtension[];
     /** Optional applied dominant targeting a non-diminished diatonic degree (requires sevenths: true). */
     applied?: AppliedDominant;
+    /** Optional borrowed chord from a parallel mode (mutually exclusive with applied). */
+    borrowed?: BorrowedChord;
 }
 
 export interface HarmonyStep {
@@ -85,7 +92,25 @@ const hasValidAppliedDominant = (
     return canApplyDominant(rootKey, mode, applied.targetDegreeIndex);
 };
 
-const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknown> & ChordVoicing =>
+const hasValidBorrowedChord = (
+    borrowed: unknown,
+    applied: unknown,
+    mode: ModeId,
+): borrowed is BorrowedChord | undefined => {
+    if (borrowed === undefined) return true;
+    if (applied !== undefined || !isPlainObject(borrowed)) return false;
+    if (!isModeId(borrowed.sourceMode) || borrowed.sourceMode === mode) return false;
+    return parallelModesFor(mode).includes(borrowed.sourceMode);
+};
+
+const hasVoicingModifiers = (v: Record<string, unknown> & Omit<ChordVoicing, 'extensions' | 'applied' | 'borrowed'>): v is Record<string, unknown> & ChordVoicing =>
+    hasValidExtensions(v.extensions, v.sevenths) &&
+    hasValidAppliedDominant(v.applied, v.sevenths, v.degreeIndex, v.rootKey, v.mode) &&
+    hasValidBorrowedChord(v.borrowed, v.applied, v.mode);
+
+const hasVoicingCore = (
+    v: Record<string, unknown>,
+): v is Record<string, unknown> & Omit<ChordVoicing, 'extensions' | 'applied' | 'borrowed'> =>
     isPitchClass(v.root) &&
     isPitchClass(v.rootKey) &&
     isModeId(v.mode) &&
@@ -93,9 +118,10 @@ const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknow
     isBoolean(v.sevenths) &&
     isIntInRange(v.octave, 0, 8) &&
     hasValidInversion(v.inversion, v.sevenths) &&
-    hasValidExtensions(v.extensions, v.sevenths) &&
-    hasValidAppliedDominant(v.applied, v.sevenths, v.degreeIndex, v.rootKey, v.mode) &&
     isBoolean(v.leading);
+
+const hasVoicingShape = (v: Record<string, unknown>): v is Record<string, unknown> & ChordVoicing =>
+    hasVoicingCore(v) && hasVoicingModifiers(v);
 
 const matchesDiatonicRoot = (voicing: ChordVoicing): boolean =>
     buildDiatonicChordModel(voicing.rootKey, voicing.mode, voicing.degreeIndex, voicing.octave, {
@@ -103,6 +129,7 @@ const matchesDiatonicRoot = (voicing: ChordVoicing): boolean =>
         inversion: voicing.inversion,
         extensions: voicing.extensions,
         applied: voicing.applied,
+        borrowed: voicing.borrowed,
     }).root === voicing.root;
 
 export const isChordVoicing = (v: unknown): v is ChordVoicing =>

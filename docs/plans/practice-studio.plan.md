@@ -1,6 +1,6 @@
 # Cucco · Estudio de práctica musical
 
-**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8 en curso (8.1 y 8.2 en rama en validación) · 29 de diciembre de 2026**
+**Plan activo · Fases 6B y 7 integradas en `main` (PR #105–#108) · Fase 8 en curso (8.1–8.2, 8.3a PR #111, 8.3b PR #112 y 8.3c en rama en validación; 8.4+ pendientes) · 29 de diciembre de 2026**
 
 La meta es abrir la aplicación con el instrumento en la mano, empezar a tocar enseguida y retomar mañana el mismo ejercicio. El metrónomo sigue disponible sin crear una tarea, elegir una rutina ni iniciar sesión.
 
@@ -192,7 +192,7 @@ Siguen pendientes la revisión profesional del Pad, la evaluación de uso con m�
 
 **Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
 
-## Fase 8 — Laboratorio de armonía · En curso (8.1 y 8.2 en rama en validación)
+## Fase 8 — Laboratorio de armonía · En curso (8.1–8.2, 8.3a #111, 8.3b #112 y 8.3c en rama en validación)
 
 Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tensiones, sustituciones, intercambio modal y dominantes secundarios. Agregar ciclos de quintas y terceras, ejercicios aleatorios con restricciones, diapasón junto al piano y opción de ocultar el acorde siguiente.
 
@@ -203,7 +203,14 @@ Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tension
    - Los pasos con `voicing` permiten elegir inversión y conducción opcional (`leading`). Con `leading: false` se respetan las notas y el orden exactos; con `leading: true` se mantiene fijo el bajo seleccionado y se conducen las voces superiores por notas comunes y registro. Sin `voicing`, se conserva el comportamiento previo.
    - En `band_zamba` y `band_bossa` invertidos el bajo alternado usa la quinta real de `voicing.root` (o la raíz si no hay quinta justa); en 7/8 aplica el patrón neutral por pulso preservando los 7 ataques y sus voicings.
    - Incluye prueba permanente `src/audio/harmonyVoicing.browser.test.ts` (`OfflineAudioContext` real) pendiente de ejecución en CI; sin escucha humana ni CI verde prometidos todavía.
-3. **Vocabulario no diatónico** *(pendiente)* — teoría, estado persistido y `HarmonyBuilder`: incorporar por separado tensiones, dominantes secundarios/sustituciones e intercambio modal; probar cifrado, función y transposición, mostrar cada tipo sin perder secuencias anteriores y comparar las notas dibujadas con audio offline.
+3. **Vocabulario no diatónico** *(en ramas en validación; sin prometer merge ni escucha humana)* — teoría, estado persistido y `HarmonyBuilder`:
+   - **8.3a · Tensiones diatónicas (9, 11, 13)** *(PR #111, en validación)*: `voicing.extensions` opcional (ascendente único, solo con séptimas, omitido si vacío); cifrado exacto por intervalo real (`b9`, `#11`, `b13`, etc.) sin implicar extensiones omitidas; notas estrictamente ascendentes arriba del núcleo en rango `0..8`.
+   - **8.3b · Dominantes secundarios y sustituciones tritonales** *(PR #112, en validación)*: `voicing.applied` opcional (`V7/x` y `subV7/x`) hacia grados diatónicos no disminuidos (requiere séptima), conservando función dominante, ortografía enarmónica funcional, inversiones, tensiones y transposición.
+   - **8.3c · Intercambio modal** *(en rama en validación)*: `voicing.borrowed` opcional (`{ sourceMode }`, mutuamente excluyente con `applied`), grado romano cromático relativo a la escala mayor de la tónica, con subconjunto curado de modos paralelos por modo principal (no todos):
+     - Desde `mayor`: `menor`, `frigio`, `lidio`, `mixolidio`.
+     - Desde `menor` (`natural`, `armónica`, `melódica`): `mayor`, `dórico`, `frigio`, `lidio`.
+     - Desde otros modos (`dórico`, `frigio`, `lidio`, `mixolidio`, `locrio`): `mayor`, `menor`.
+   - **Ejemplo musical (Do mayor):** en **Función > Intercambio modal > Modo prestado**, elegí `Menor (Natural)` y agregá el **iv** (`Fm` / `Fm7`) para una cadencia plagal menor hacia Do (`C → Fm → C`). A diferencia de **V7/ii** (`A7`, que empuja hacia `Dm`) y **subV7/V** (`Ab7`, que resuelve por semitono descendente hacia `G`), el **iv** prestado toma prestado el acorde de un modo paralelo sin cambiar la función de destino; las **tensiones** (`9`, `11`, `13`) se suman sobre el propio acorde con séptima (`Dm9`, `Dm7(11)`, `Fm7(9)`) sin implicar grados omitidos.
 4. **Ciclos de quintas y terceras** *(pendiente)* — módulo puro de ciclos y editor: definir dirección y recorrido, probar cobertura y retorno, revisar controles accesibles y confirmar raíces, bajos y ataques en una reproducción de prueba.
 5. **Ejercicios aleatorios restringidos** *(pendiente)* — generador puro, estado y vista de práctica: probar repetibilidad con semilla, restricciones satisfechas e imposibles; verificar controles y estados accesibles, y que la secuencia reproducida sea la mostrada.
 6. **Diapasón junto al piano** *(pendiente)* — componente de diapasón y `PianoPanel`: definir afinación y mapa cuerda/traste; probar alturas y rangos, cotejar visualmente las notas resaltadas en ambas vistas a 320, 390, 844 y 1440 px, y escuchar que ambas disparen el mismo MIDI.

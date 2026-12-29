@@ -207,4 +207,26 @@ describe('harmonic rhythm', () => {
         expect(isChordVoicing({ ...vOfIi, degreeIndex: 6, root: 'F#', applied: { kind: 'secondary', targetDegreeIndex: 6 } })).toBe(false);
         expect(isChordVoicing({ ...vOfIi, root: 'D' })).toBe(false); // contradicts V7/ii root A
     });
+
+    it('validates optional borrowed chord metadata and enforces mutual exclusion with applied', () => {
+        const bVI: ChordVoicing = {
+            root: 'Ab',
+            inversion: 1,
+            degreeIndex: 5,
+            sevenths: true,
+            rootKey: 'C',
+            mode: 'major',
+            octave: 4,
+            leading: false,
+            borrowed: { sourceMode: 'minor' },
+        };
+        expect(isChordVoicing(bVI)).toBe(true);
+        expect(isHarmonyStep(bar)).toBe(true); // legacy without borrowed
+
+        expect(isChordVoicing({ ...bVI, applied: { kind: 'secondary', targetDegreeIndex: 5 } })).toBe(false);
+        expect(isChordVoicing({ ...bVI, borrowed: { sourceMode: 'major' } })).toBe(false); // self-borrow
+        expect(isChordVoicing({ ...bVI, borrowed: { sourceMode: 'locrian' } })).toBe(false); // outside parallelModesFor
+        expect(isChordVoicing({ ...bVI, borrowed: { sourceMode: 'invalid' } })).toBe(false);
+        expect(isChordVoicing({ ...bVI, root: 'A' })).toBe(false); // contradicts bVI root Ab
+    });
 });

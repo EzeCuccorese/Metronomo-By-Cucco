@@ -10,6 +10,7 @@ import {
     isModeId,
     KEYS,
     MODES,
+    parallelModesFor,
     scaleChromas,
     transposeChord,
     transposeKey,
@@ -723,6 +724,125 @@ describe('applied dominants (secondary and tritone substitution)', () => {
             expect(midis.every((m, i) => i === 0 || m > midis[i - 1])).toBe(true);
             expect(chord.notes.every(n => /^[A-G](#|##|b|bb)?[0-8]$/.test(n))).toBe(true);
             expect(chord.function).toBe('dominant');
+        }
+    });
+});
+
+describe('modal interchange (borrowed chords)', () => {
+    it('lists parallel modes excluding the home mode', () => {
+        expect(parallelModesFor('major')).toEqual(['minor', 'phrygian', 'lydian', 'mixolydian']);
+        expect(parallelModesFor('minor')).toEqual(['major', 'dorian', 'phrygian', 'lydian']);
+        expect(parallelModesFor('dorian')).toEqual(['major', 'minor']);
+        for (const { id } of MODES) {
+            expect(parallelModesFor(id)).not.toContain(id);
+        }
+    });
+
+    it('borrows chords in C major and A minor with chromatic roman numerals relative to the tonic major scale', () => {
+        const iv = buildDiatonicChordModel('C', 'major', 3, 4, {
+            sevenths: false,
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(iv.degree).toBe('iv');
+        expect(iv.symbol).toBe('Fm');
+        expect(iv.mode).toBe('major');
+        expect(iv.function).toBe('subdominant');
+        expect(iv.borrowed).toEqual({ sourceMode: 'minor' });
+
+        const bVImaj7 = buildDiatonicChordModel('C', 'major', 5, 4, {
+            sevenths: true,
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(bVImaj7.degree).toBe('bVImaj7');
+        expect(bVImaj7.symbol).toBe('Abmaj7');
+
+        const bVII = buildDiatonicChordModel('C', 'major', 6, 4, {
+            sevenths: false,
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(bVII.degree).toBe('bVII');
+        expect(bVII.symbol).toBe('Bb');
+
+        const bIII = buildDiatonicChordModel('C', 'major', 2, 4, {
+            sevenths: false,
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(bIII.degree).toBe('bIII');
+        expect(bIII.symbol).toBe('Eb');
+
+        const bII = buildDiatonicChordModel('C', 'major', 1, 4, {
+            sevenths: true,
+            borrowed: { sourceMode: 'phrygian' },
+        });
+        expect(bII.degree).toBe('bIImaj7');
+        expect(bII.symbol).toBe('Dbmaj7');
+
+        const sharpIv = buildDiatonicChordModel('C', 'major', 3, 4, {
+            sevenths: true,
+            borrowed: { sourceMode: 'lydian' },
+        });
+        expect(sharpIv.degree).toBe('#ivø7');
+        expect(sharpIv.symbol).toBe('F#m7b5');
+
+        // A minor borrowing from parallel major, dorian, phrygian
+        const picardy = buildDiatonicChordModel('A', 'minor', 0, 4, {
+            sevenths: false,
+            borrowed: { sourceMode: 'major' },
+        });
+        expect(picardy.degree).toBe('I');
+        expect(picardy.symbol).toBe('A');
+        expect(picardy.mode).toBe('minor');
+
+        const dorianIV7 = buildDiatonicChordModel('A', 'minor', 3, 4, {
+            sevenths: true,
+            borrowed: { sourceMode: 'dorian' },
+        });
+        expect(dorianIV7.degree).toBe('IV7');
+        expect(dorianIV7.symbol).toBe('D7');
+
+        const majorV = buildDiatonicChordModel('A', 'minor', 4, 4, {
+            sevenths: true,
+            borrowed: { sourceMode: 'major' },
+        });
+        expect(majorV.degree).toBe('V7');
+        expect(majorV.symbol).toBe('E7');
+        expect(majorV.function).toBe('dominant');
+
+        const neapolitan = buildDiatonicChordModel('A', 'minor', 1, 4, {
+            sevenths: true,
+            borrowed: { sourceMode: 'phrygian' },
+        });
+        expect(neapolitan.degree).toBe('bIImaj7');
+        expect(neapolitan.symbol).toBe('Bbmaj7');
+    });
+
+    it('preserves inversions, extensions, ascending order, and MIDI range across all 12 keys', () => {
+        const bVIInv1 = buildDiatonicChordModel('C', 'major', 5, 4, {
+            sevenths: true,
+            inversion: 1,
+            extensions: [11],
+            borrowed: { sourceMode: 'minor' },
+        });
+        expect(bVIInv1.symbol).toBe('Abmaj7(#11)/C');
+        const bVImidis = bVIInv1.notes.map(n => Note.midi(n)!);
+        expect(bVImidis.every((m, i) => i === 0 || m > bVImidis[i - 1])).toBe(true);
+
+        const combos = KEYS.flatMap(key =>
+            [3, 4, 5].map(octave => ({ key, octave })),
+        );
+        for (const { key, octave } of combos) {
+            const chord = buildDiatonicChordModel(key, 'major', 5, octave, {
+                sevenths: true,
+                inversion: 3,
+                extensions: [9, 11, 13],
+                borrowed: { sourceMode: 'minor' },
+            });
+            const midis = chord.notes.map(n => Note.midi(n)!);
+            expect(midis).toHaveLength(7);
+            expect(midis.every((m, i) => i === 0 || m > midis[i - 1])).toBe(true);
+            expect(chord.notes.every(n => /^[A-G](#|##|b|bb)?[0-8]$/.test(n))).toBe(true);
+            expect(chord.degree).toBe('bVImaj7');
+            expect(chord.borrowed).toEqual({ sourceMode: 'minor' });
         }
     });
 });

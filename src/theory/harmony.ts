@@ -8,7 +8,7 @@
 import * as Chord from '@tonaljs/chord';
 import * as Note from '@tonaljs/note';
 import * as Scale from '@tonaljs/scale';
-import type { AppliedDominant, DiatonicExtension } from './harmonicRhythm';
+import type { AppliedDominant, BorrowedChord, DiatonicExtension } from './harmonicRhythm';
 
 export type ModeId =
     | 'major' | 'minor' | 'dorian' | 'phrygian' | 'lydian' | 'mixolydian' | 'locrian'
@@ -194,6 +194,8 @@ export interface BuildDiatonicChordOptions {
     extensions?: readonly DiatonicExtension[];
     /** Optional applied dominant (`V7/x` or `subV7/x`) targeting a non-diminished degree (requires `sevenths: true`). */
     applied?: AppliedDominant;
+    /** Optional borrowed chord from a parallel mode (mutually exclusive with `applied`). */
+    borrowed?: BorrowedChord;
 }
 
 export interface DiatonicChord extends BuiltChord {
@@ -209,6 +211,8 @@ export interface DiatonicChord extends BuiltChord {
     extensions?: readonly DiatonicExtension[];
     /** Optional applied dominant metadata when this chord resolves to `degreeIndex`. */
     applied?: AppliedDominant;
+    /** Optional borrowed chord metadata when borrowed from a parallel mode. */
+    borrowed?: BorrowedChord;
     /** Reference octave of the key tonic (not necessarily the chord root when degree > 0). */
     octave: number;
     /** Mode-aware functional role: tonic, subdominant, dominant, or modal (contextual). */
@@ -635,6 +639,66 @@ function buildAppliedDominantModel(
     };
 }
 
+const PARALLEL_MODES: Record<ModeId, readonly ModeId[]> = {
+    major: ['minor', 'phrygian', 'lydian', 'mixolydian'],
+    minor: ['major', 'dorian', 'phrygian', 'lydian'],
+    harmonic_minor: ['major', 'dorian', 'phrygian', 'lydian'],
+    melodic_minor: ['major', 'dorian', 'phrygian', 'lydian'],
+    dorian: ['major', 'minor'],
+    phrygian: ['major', 'minor'],
+    lydian: ['major', 'minor'],
+    mixolydian: ['major', 'minor'],
+    locrian: ['major', 'minor'],
+};
+
+const MAJOR_DEGREE_OFFSETS = [0, 2, 4, 5, 7, 9, 11] as const;
+
+/** Parallel modes (same tonic) offered for modal interchange from `homeMode`. */
+export function parallelModesFor(homeMode: ModeId): readonly ModeId[] {
+    return PARALLEL_MODES[homeMode] ?? PARALLEL_MODES.major;
+}
+
+function chromaticDegreePrefix(rootKey: string, borrowedRoot: string, degreeIndex: number): string {
+    const tonicChroma = Note.chroma(normalizeKeyName(rootKey) ?? 'C');
+    const borrowedChroma = Note.chroma(borrowedRoot);
+    if (!Number.isFinite(tonicChroma) || !Number.isFinite(borrowedChroma)) return '';
+    const actualOffset = wrap(borrowedChroma - tonicChroma, 12);
+    const majorOffset = MAJOR_DEGREE_OFFSETS[wrap(degreeIndex, 7)];
+    const diff = wrap(actualOffset - majorOffset + 6, 12) - 6;
+    if (diff === -1) return 'b';
+    if (diff === 1) return '#';
+    return '';
+}
+
+function resolveBorrowedChord(
+    rootKey: string,
+    homeMode: ModeId,
+    degreeIndex: number,
+    safeOctave: number,
+    options: {
+        sevenths: boolean;
+        inversion: number;
+        extensions: readonly DiatonicExtension[];
+        borrowed?: BorrowedChord;
+    },
+): DiatonicChord | null {
+    const { borrowed } = options;
+    if (!borrowed || borrowed.sourceMode === homeMode) return null;
+    if (!parallelModesFor(homeMode).includes(borrowed.sourceMode)) return null;
+    const sourceModel = buildDiatonicChordModel(rootKey, borrowed.sourceMode, degreeIndex, safeOctave, {
+        sevenths: options.sevenths,
+        inversion: options.inversion,
+        extensions: options.extensions,
+    });
+    const prefix = chromaticDegreePrefix(sourceModel.rootKey, sourceModel.root, sourceModel.degreeIndex);
+    return {
+        ...sourceModel,
+        mode: homeMode,
+        degree: `${prefix}${sourceModel.degree}`,
+        borrowed: { sourceMode: borrowed.sourceMode },
+    };
+}
+
 function resolveAppliedDominant(
     rootKey: string,
     mode: ModeId,
@@ -691,6 +755,13 @@ export function buildDiatonicChordModel(
         options?.applied,
     );
     if (appliedModel) return appliedModel;
+    const borrowedModel = resolveBorrowedChord(rootKey, mode, degreeIndex, safeOctave, {
+        sevenths,
+        inversion: requestedInversion,
+        extensions,
+        borrowed: options?.borrowed,
+    });
+    if (borrowedModel) return borrowedModel;
     const built = spellChordNotes(rootKey, mode, degreeIndex, safeOctave, sevenths, extensions);
     const { intervals, semitones } = chordIntervals(
         built.third,
