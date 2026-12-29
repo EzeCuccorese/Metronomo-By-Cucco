@@ -5,6 +5,13 @@ import { pitchClass } from '../audio/piano/notes';
 import { KEYS } from './harmony';
 
 export interface Song { id: string; title: string; chart: string; rhythm: 'zamba' | 'bossa_nova'; bpm: number; shift: number }
+export type BarRange = { start: number; end: number };
+
+export function isBarRange(value: unknown): value is BarRange {
+    if (!isPlainObject(value) || !isNumber(value.start) || !Number.isInteger(value.start) ||
+        !isNumber(value.end) || !Number.isInteger(value.end)) return false;
+    return value.start >= 1 && value.end >= value.start;
+}
 
 function voices(symbol: string, shift: number, flat: boolean) {
     const chord = Chord.get(symbol);
@@ -28,14 +35,18 @@ function section(line: string, shift: number) {
     return { name, steps, count: Number(count) };
 }
 
-export function arrange(chart: string, shift = 0, loop = -1) {
+export function arrange(chart: string, shift = 0, loop = -1, range?: BarRange) {
     if (chart.length > 4000) throw Error('El cifrado supera los 4000 caracteres');
     const parts = chart.trim().split(/\n+/).map(line => section(line, shift));
     const selected = parts[loop] ? [parts[loop]] : parts;
     const steps = selected.flatMap(part => Array.from({ length: part.count }, () => part.steps).flat());
     if (steps.length > 512) throw Error('Máximo de 512 compases por tema');
-    const sequence = steps.map((step, i) => ({ ...step, id: 'bar-' + i }));
-    return { parts, sequence, rootKey: KEYS[Note.chroma(sequence[0].notes[0])] };
+    const expanded = steps.map((step, i) => ({ ...step, id: 'bar-' + i }));
+    const rootKey = KEYS[Note.chroma(expanded[0].notes[0])];
+    if (!range) return { parts, sequence: expanded, rootKey };
+    if (loop !== -1) throw Error('Elegí Todo para aplicar un rango de compases');
+    if (!isBarRange(range) || range.end > expanded.length) throw Error('El rango de compases no existe en el tema');
+    return { parts, sequence: expanded.slice(range.start - 1, range.end), rootKey };
 }
 
 function validChart(chart: string) {

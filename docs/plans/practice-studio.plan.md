@@ -192,38 +192,46 @@ Siguen pendientes la revisión profesional del Pad, la evaluación de uso con m�
 
 **Salida.** Encontrar un estilo desde el celular, escuchar una vuelta, cambiar de variante a compás y volver a la mezcla anterior. Probar la biblioteca sin red y revisar el fraseo con músicos antes de calificar un arreglo como representativo.
 
-## Fase 8 — Laboratorio de armonía · En curso (8.1–8.2, 8.3a #111, 8.3b #112 y 8.3c en rama en validación)
+## Fase 8 — Laboratorio de armonía · 8.1–8.6 integradas (#110–#116); 8.7–8.8 en validación (#117–#118)
 
 Unificar grados y cifrado, tonalidad, inversiones, conducción de voces, tensiones, sustituciones, intercambio modal y dominantes secundarios. Agregar ciclos de quintas y terceras, ejercicios aleatorios con restricciones, diapasón junto al piano y opción de ocultar el acorde siguiente.
 
-**Entregas pequeñas.** Cada entrega agrega sus pruebas antes de pasar a la siguiente:
+**Entregas integradas en `main`.** Se verificó el estado de cada PR en GitHub: #110–#116 figuran como `MERGED` contra `main`.
 
-1. **Modelo de acorde transportable** *(implementada en rama, en validación)* — `src/theory/harmony.ts`, `src/theory/harmonicRhythm.ts` y pruebas unitarias: representa función, cifrado, intervalos, bajo e inversión; cubre escritura enarmónica y acordes en las doce tonalidades.
-2. **Inversiones y conducción** *(implementada en rama, en validación)* — `src/audio/harmonyVoicing.ts`, `src/audio/piano/notes.ts`, `PolyphonicSynth`, `pianoAccompaniment`, `Scheduler` y `HarmonyBuilder`:
-   - Los pasos con `voicing` permiten elegir inversión y conducción opcional (`leading`). Con `leading: false` se respetan las notas y el orden exactos; con `leading: true` se mantiene fijo el bajo seleccionado y se conducen las voces superiores por notas comunes y registro. Sin `voicing`, se conserva el comportamiento previo.
-   - En `band_zamba` y `band_bossa` invertidos el bajo alternado usa la quinta real de `voicing.root` (o la raíz si no hay quinta justa); en 7/8 aplica el patrón neutral por pulso preservando los 7 ataques y sus voicings.
-   - Incluye prueba permanente `src/audio/harmonyVoicing.browser.test.ts` (`OfflineAudioContext` real) pendiente de ejecución en CI; sin escucha humana ni CI verde prometidos todavía.
-3. **Vocabulario no diatónico** *(en ramas en validación; sin prometer merge ni escucha humana)* — teoría, estado persistido y `HarmonyBuilder`:
-   - **8.3a · Tensiones diatónicas (9, 11, 13)** *(PR #111, en validación)*: `voicing.extensions` opcional (ascendente único, solo con séptimas, omitido si vacío); cifrado exacto por intervalo real (`b9`, `#11`, `b13`, etc.) sin implicar extensiones omitidas; notas estrictamente ascendentes arriba del núcleo en rango `0..8`.
-   - **8.3b · Dominantes secundarios y sustituciones tritonales** *(PR #112, en validación)*: `voicing.applied` opcional (`V7/x` y `subV7/x`) hacia grados diatónicos no disminuidos (requiere séptima), conservando función dominante, ortografía enarmónica funcional, inversiones, tensiones y transposición.
-   - **8.3c · Intercambio modal** *(en rama en validación)*: `voicing.borrowed` opcional (`{ sourceMode }`, mutuamente excluyente con `applied`), grado romano cromático relativo a la escala mayor de la tónica, con subconjunto curado de modos paralelos por modo principal (no todos):
-     - Desde `mayor`: `menor`, `frigio`, `lidio`, `mixolidio`.
-     - Desde `menor` (`natural`, `armónica`, `melódica`): `mayor`, `dórico`, `frigio`, `lidio`.
-     - Desde otros modos (`dórico`, `frigio`, `lidio`, `mixolidio`, `locrio`): `mayor`, `menor`.
-   - **Ejemplo musical (Do mayor):** en **Función > Intercambio modal > Modo prestado**, elegí `Menor (Natural)` y agregá el **iv** (`Fm` / `Fm7`) para una cadencia plagal menor hacia Do (`C → Fm → C`). A diferencia de **V7/ii** (`A7`, que empuja hacia `Dm`) y **subV7/V** (`Ab7`, que resuelve por semitono descendente hacia `G`), el **iv** prestado toma prestado el acorde de un modo paralelo sin cambiar la función de destino; las **tensiones** (`9`, `11`, `13`) se suman sobre el propio acorde con séptima (`Dm9`, `Dm7(11)`, `Fm7(9)`) sin implicar grados omitidos.
-4. **Ciclos de quintas y terceras** *(pendiente)* — módulo puro de ciclos y editor: definir dirección y recorrido, probar cobertura y retorno, revisar controles accesibles y confirmar raíces, bajos y ataques en una reproducción de prueba.
-5. **Ejercicios aleatorios restringidos** *(pendiente)* — generador puro, estado y vista de práctica: probar repetibilidad con semilla, restricciones satisfechas e imposibles; verificar controles y estados accesibles, y que la secuencia reproducida sea la mostrada.
-6. **Diapasón junto al piano** *(pendiente)* — componente de diapasón y `PianoPanel`: definir afinación y mapa cuerda/traste; probar alturas y rangos, cotejar visualmente las notas resaltadas en ambas vistas a 320, 390, 844 y 1440 px, y escuchar que ambas disparen el mismo MIDI.
-7. **Ocultar acorde siguiente** *(pendiente)* — estado, `HarmonyBuilder`, `StageMode` y `PlayRoom`: probar que el control oculte también cualquier anuncio accesible del próximo acorde sin alterar la progresión; comparar vistas visible/oculta y verificar que audio y tiempos no cambien.
-8. **Integración por métrica** *(pendiente)* — grilla, sincronización, scheduler y pruebas de componentes/audio: verificar posiciones de ataque y reinicio en métricas simples, compuestas y agrupaciones irregulares; comprobar que piano y diapasón resalten el acorde correcto y que el render offline conserve notas, bajo y tiempos.
+1. **8.1–8.2 · Modelo, inversiones y conducción (PR #110).** `voicing` representa función, cifrado, intervalos, bajo e inversión. Se puede elegir inversión y activar conducción opcional (`leading`): desactivada respeta las notas exactas y su orden; activada mantiene el bajo seleccionado y conduce las voces superiores por notas comunes y registro. Los pasos sin `voicing` conservan el comportamiento previo. En `band_zamba` y `band_bossa` el bajo alternado usa la quinta real de `voicing.root` (o la raíz si no hay quinta justa); en 7/8 usa el patrón neutral por pulso.
+2. **8.3a · Tensiones diatónicas (9, 11, 13; PR #111).** `voicing.extensions` es opcional, ascendente y sin repetidos; requiere séptimas y se omite si queda vacío. El cifrado expresa el intervalo real (`b9`, `#11`, `b13`, etc.) sin implicar extensiones omitidas.
+3. **8.3b · Dominantes secundarios y sustituciones tritonales (PR #112).** `voicing.applied` expresa `V7/x` y `subV7/x` hacia grados diatónicos no disminuidos, requiere séptima y conserva la función dominante, la escritura enarmónica, inversiones, tensiones y transposición.
+4. **8.3c · Intercambio modal (PR #113).** `voicing.borrowed` representa acordes prestados de modos paralelos curados y es mutuamente excluyente con `applied`:
+   - Desde `mayor`: `menor`, `frigio`, `lidio`, `mixolidio`.
+   - Desde `menor` (`natural`, `armónica`, `melódica`): `mayor`, `dórico`, `frigio`, `lidio`.
+   - Desde otros modos (`dórico`, `frigio`, `lidio`, `mixolidio`, `locrio`): `mayor`, `menor`.
+   - **Ejemplo musical (Do mayor):** en **Función > Intercambio modal > Modo prestado**, elegí `Menor (Natural)` y agregá **iv** (`Fm` / `Fm7`) para una cadencia `C → Fm → C`. **V7/ii** (`A7`) prepara `Dm` y **subV7/V** (`Ab7`) resuelve por semitono descendente hacia `G`; las tensiones (`9`, `11`, `13`) agregan color sobre el acorde con séptima (`Dm9`, `Dm7(11)`, `Fm7(9)`).
+5. **8.4 · Ciclos de quintas y terceras (PR #114).** El picker permite elegir quintas o terceras mayores/menores, sentido ascendente o descendente, inspeccionar la vista previa y agregar los acordes.
+6. **8.5 · Ejercicios aleatorios restringidos (PR #115).** El usuario puede configurar semilla, longitud, grados admitidos y evitar repetidos; la vista previa muestra la secuencia antes de agregarla.
+7. **8.6 · Diapasón junto al piano (PR #116).** El diapasón de guitarra en afinación estándar se abre desde `Piano`; comparte las notas del acorde y la raíz resaltada y permite tocar posiciones cuerda/traste.
+
+**En validación.** PR #117 (8.7, ocultar el próximo acorde durante la práctica) y #118 (8.8, integración de armonía, piano y diapasón por compás) siguen abiertos. No se consideran entregas integradas ni se da por aprobada CI.
+
+**Evidencia offline de 8.8 · 29 de diciembre de 2026.** Una sonda temporal en Chromium headless a través del servidor de desarrollo 4394 usó exclusivamente `OfflineAudioContext` de 48 kHz, en memoria; bloqueó el constructor `AudioContext` antes de cargar y observó cero intentos de crearlo. Con los acordes del test de integración —Imaj7 en primera inversión (`E4 G4 B4 C5`) y V7 en segunda (`D5 F5 G5 B5`)—, duración de un compás por acorde (`durationUnits: 2`, sin `pulses`) y dos vueltas, Scheduler agendó en orden Imaj7–V7–Imaj7–V7 en Pad y `band_bossa`. Los tiempos esperados/agendados fueron 0,05/2,05/4,05/6,05 s en 4/4; 0,05/1,55/3,05/4,55 s en 6/8; y 0,05/1,80/3,55/5,30 s en 7/8 con 2+2+3 y 3+2+2. `band_bossa` tocó E2 (MIDI 40), D2 (MIDI 38), E2 y D2 en las cuatro entradas; Pad no usa una voz `BassVoice` separada y conservó E4/D5 como notas más graves de esos voicings. Los máximos PCM medidos dentro de ventanas de 120 ms quedaron entre 0,5 y 13,4 ms después de cada marca esperada; los ocho renders fueron finitos. Esto acredita agendado y render digital, no una escucha humana, salida física, latencia acústica ni validación en dispositivos.
 
 **Salida.** Transportar una progresión a doce tonalidades conservando función, bajo e intervalos. Comparar las notas de piano, diapasón y reproducción en métricas simples, compuestas e irregulares.
 
-## Fase 9 — Repertorio y ensayo
+## Fase 9 — Repertorio y ensayo · 9.1 A en desarrollo; 9.1 B pendiente
 
-Editar compases, secciones, casillas, repeticiones, introducciones y codas con una línea temporal común. Sumar bucles por rango, aumento de BPM y listas ordenables. Importar archivos MIDI y MusicXML del usuario con avisos para elementos incompatibles. Guardar adjuntos PDF en IndexedDB. Incorporar avance y retroceso por teclado o pedal MIDI y probar los pedales Bluetooth compatibles.
+**Alcance completo.** Editar compases y secciones en una línea temporal común; conservar repeticiones y agregar primera/segunda casilla, introducción y coda; seleccionar loops inclusivos por rango de compases; programar aumento de BPM; ordenar la lista de temas; importar MIDI y MusicXML del usuario con avisos de compatibilidad; guardar PDFs locales en IndexedDB; y avanzar/retroceder con teclado o pedal MIDI, con una validación física aparte de pedales Bluetooth. La salida de fase seguirá siendo recorrer un tema con casillas y coda, ensayar un rango con aumento de tempo y pasar al siguiente tema desde el atril sin perder lugar ni partitura.
 
-**Salida.** Recorrer un tema con dos casillas y coda, ensayar cuatro compases con aumento de tempo y pasar al siguiente tema desde el atril sin perder el lugar ni la partitura.
+**Ya disponible, no duplicar en estas entregas.** Hay una lista de temas persistida y selección/carga, tempo por tema y ajuste manual, transposición, recorrido de tema o sección, y repeticiones simples de 1–8 vueltas por sección. La importación existente es respaldo JSON. El loop de melodía del piano es independiente del rango de compases del tema. Ninguno de estos puntos cubre por sí solo el recorrido estructural completo, un loop A–B de compases, orden manual de lista, una rampa de tempo, MIDI/MusicXML o PDF por tema.
+
+**Entregas pequeñas.** El inventario que guía estos cortes está en `/tmp/cc9-inventario.md`; conserva todo el alcance de fase.
+
+1. **9.1 A · Loop A–B por rango (en desarrollo).** Seleccionar compases inicial y final inclusivos sobre el tema cargado; al terminar el final, volver al inicio sin interferir con las repeticiones simples existentes. Cubrir un compás, un rango normal, límites inválidos, retorno, cambio y limpieza; comprobar los controles accesibles.
+2. **9.1 B · Ordenar la lista de temas (pendiente).** Agregar mover arriba/abajo con teclado y nombres accesibles, persistir el orden en `songs.v1`, manejar los extremos y resolver el tema seleccionado por ID estable al recargar.
+3. **9.2 · Rampa de tempo (pendiente).** Definir inicio/fin y recorrido determinista por compases o vueltas; probar límites, pausa/reanudación sin deriva, cambio de tema y convivencia con ajustes manuales.
+4. **9.3 · Recorrido estructural (pendiente).** Modelar secciones, repeticiones, primera/segunda casilla, introducción y coda y resolverlas a una línea reproducible con mapa al compás fuente. Probar casillas, coda, vuelta y persistencia del cursor al avanzar de tema.
+5. **9.4 · Importación MIDI (pendiente).** Convertir lo admitido en borrador y listar explícitamente eventos omitidos o aproximados; no reemplazar el tema antes de confirmar. Probar archivos válido, corrupto e incompatible.
+6. **9.5 · Importación MusicXML (pendiente).** Importar compases, acordes y estructura en un borrador; documentar límites de partes/articulación y avisos, con fixtures válidos e inválidos.
+7. **9.6 · PDF local (pendiente).** Guardar y reemplazar adjuntos vinculados al tema en IndexedDB; definir borrado, cuota, errores y respaldo; probar persistencia y eliminación del tema.
+8. **9.7 · Pedal para avanzar y retroceder (pendiente).** Definir asignación configurable sin competir con CC64 sustain; probar mensajes simulados, rebote, desconexión y reproducción. Validar pedales Bluetooth compatibles en una prueba física posterior.
 
 ## Fase 10 — Seguimiento del estudio
 

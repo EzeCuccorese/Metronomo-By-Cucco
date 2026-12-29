@@ -46,18 +46,83 @@ export function Repertoire({ list }: { list: Setlist }) {
 }
 
 export function StandControls({ list }: { list: Setlist }) {
-    const { active, songs, loop } = list;
+    const editorContext = JSON.stringify([
+        list.active?.id,
+        list.active?.chart,
+        list.loop,
+        list.range?.start,
+        list.range?.end,
+    ]);
+    return <StandControlsContent key={editorContext} list={list} />;
+}
+
+function StandControlsContent({ list }: { list: Setlist }) {
+    const { active, songs, loop, range } = list;
+    const [rangeOpen, setRangeOpen] = useState(false);
+    const [rangeStart, setRangeStart] = useState('1');
+    const [rangeEnd, setRangeEnd] = useState('1');
+    const [rangeError, setRangeError] = useState('');
+    const resetRangeEditor = () => {
+        setRangeOpen(false);
+        setRangeStart('1');
+        setRangeEnd('1');
+        setRangeError('');
+    };
     if (!active) return null;
-    const next = (offset: number) => list.load(songs[(songs.indexOf(active) + offset + songs.length) % songs.length]);
-    const shift = (delta: number) => list.save({ ...active, shift: (active.shift + delta) % 12 }, loop);
+    const totalBars = arrange(active.chart).sequence.length;
+    const syncRangeFields = () => {
+        setRangeStart(String(range?.start ?? 1));
+        setRangeEnd(String(range?.end ?? totalBars));
+        setRangeError('');
+    };
+    const applyRange = () => {
+        const start = Number(rangeStart);
+        const end = Number(rangeEnd);
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > totalBars) {
+            setRangeError(`Ingresá compases entre 1 y ${totalBars}, con A menor o igual que B.`);
+            return;
+        }
+        setRangeError('');
+        list.load(active, -1, { start, end });
+        resetRangeEditor();
+    };
+    const clearRange = () => {
+        resetRangeEditor();
+        list.load(active, -1, undefined);
+    };
+    const next = (offset: number) => {
+        resetRangeEditor();
+        list.load(songs[(songs.indexOf(active) + offset + songs.length) % songs.length]);
+    };
+    const shift = (delta: number) => list.save({ ...active, shift: (active.shift + delta) % 12 }, range ? -1 : loop, range);
+    const repeatValue = range ? 'range' : String(loop);
+    const selectRepeat = (value: string) => {
+        if (value === 'range') return;
+        resetRangeEditor();
+        list.load(active, Number(value));
+    };
     return <div className="stand-controls">
         <Button aria-label="Tema anterior" onClick={() => next(-1)}>‹</Button>
         <b>{active.title}</b>
         <Button aria-label="Tema siguiente" onClick={() => next(1)}>›</Button>
-        <select aria-label="Repetir sección" value={loop} onChange={e => list.load(active, Number(e.target.value))}>
+        <select aria-label="Repetir sección" value={repeatValue} onChange={e => selectRepeat(e.target.value)}>
             <option value={-1}>Todo</option>
+            {range && <option value="range">A–B</option>}
             {arrange(active.chart).parts.map((part, i) => <option key={i} value={i}>↻ {part.name}</option>)}
         </select>
+        <Button aria-expanded={rangeOpen} aria-controls="stand-bar-range" onClick={() => { if (rangeOpen) resetRangeEditor(); else { syncRangeFields(); setRangeOpen(true); } }}>
+            Rango{range ? ` ${range.start}–${range.end}` : ''}
+        </Button>
+        {rangeOpen && <div id="stand-bar-range" className="stand-range">
+            <label htmlFor="stand-range-start">A</label>
+            <input id="stand-range-start" type="number" min={1} max={totalBars} value={rangeStart} onChange={e => setRangeStart(e.target.value)} aria-describedby={rangeError ? 'stand-range-error' : undefined} />
+            <label htmlFor="stand-range-end">B</label>
+            <input id="stand-range-end" type="number" min={1} max={totalBars} value={rangeEnd} onChange={e => setRangeEnd(e.target.value)} aria-describedby={rangeError ? 'stand-range-error' : undefined} />
+            <span>de {totalBars}</span>
+            <Button onClick={applyRange}>Aplicar rango</Button>
+            {range && <Button onClick={clearRange}>Quitar rango</Button>}
+            {rangeError && <span id="stand-range-error" role="alert">{rangeError}</span>}
+        </div>}
         <Button aria-label="Bajar semitono" onClick={() => shift(-1)}>−</Button>{active.shift}
         <Button aria-label="Subir semitono" onClick={() => shift(1)}>+</Button>
     </div>;

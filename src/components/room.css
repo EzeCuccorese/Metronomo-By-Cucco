@@ -74,6 +74,27 @@
 }
 .app-shell:has(.room){--transport-reserve:0px}
 .room footer button{text-transform:none}
+.stand-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%;}
+.stand-controls>b{min-width:0;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.stand-controls select{min-width:0;max-width:100%;min-height:44px}
+.stand-controls select[aria-label="Repetir sección"]{max-width:min(100%,220px);flex:0 1 auto}
+.stand-range{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex:1 1 100%;justify-content:center;min-width:0}
+.stand-range input{box-sizing:border-box;width:58px;min-width:44px;min-height:44px}
+.stand-range [role=alert]{flex:1 1 100%;text-align:center;color:#ffb3b3;font-size:13px}
+@media(max-width:379px){.stand-controls{gap:2px}.stand-controls>b{flex-basis:100%;max-width:100%}.stand-controls button{padding:0 8px}.stand-range input{width:52px}}
+@media(max-height:480px) and (min-width:640px){
+.stage-mode-content{--stage-beat-limit:42px;--stage-bpm-min:68px;--stage-bpm-max:68px;--stage-chord-min:24px;--stage-chord-max:28px}
+.stage-transport{flex-shrink:0}
+.stage-mode-content .stand-controls{display:grid;grid-template-columns:44px minmax(0,1fr) 44px max-content max-content 44px max-content 44px;grid-template-rows:44px auto;align-items:center;justify-items:center;column-gap:4px;row-gap:4px;width:100%;box-sizing:border-box}
+.stage-mode-content .stand-controls>b{grid-column:2;grid-row:1;max-width:none}
+.stage-mode-content .stand-controls>button[aria-label="Tema anterior"]{grid-column:1;grid-row:1}
+.stage-mode-content .stand-controls>button[aria-label="Tema siguiente"]{grid-column:3;grid-row:1}
+.stage-mode-content .stand-controls>select{grid-column:4;grid-row:1;max-width:100%;width:auto}
+.stage-mode-content .stand-controls>button[aria-controls="stand-bar-range"]{grid-column:5;grid-row:1}
+.stage-mode-content .stand-controls>button[aria-label="Bajar semitono"]{grid-column:6;grid-row:1}
+.stage-mode-content .stand-controls>button[aria-label="Subir semitono"]{grid-column:8;grid-row:1}
+.stage-mode-content .stand-controls>.stand-range{grid-column:1/-1;grid-row:2;flex:initial;flex-wrap:nowrap;justify-content:center;width:100%;box-sizing:border-box}
+}
 .room-mix>div:last-child{flex-wrap:wrap}
 @media(max-height:510px) and (min-width:640px){.room-mix>div:last-child{flex-wrap:nowrap}}
 @media(max-width:379px){.room-tempo button{padding:0 4px}.room-beats{flex-wrap:wrap}.room-tempo{gap:3px}}
