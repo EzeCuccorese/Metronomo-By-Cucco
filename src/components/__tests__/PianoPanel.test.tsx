@@ -291,6 +291,82 @@ describe('PianoPanel', () => {
         expect(engine.setPianoSustain).toHaveBeenLastCalledWith(false);
     });
 
+    it('opens the optional fretboard closed by default and shares piano MIDI callbacks', async () => {
+        vi.useFakeTimers();
+        try {
+        const { engine } = renderPanel();
+        const toggle = screen.getByRole('button', { name: 'Mostrar diapasón' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByTestId('fretboard')).not.toBeInTheDocument();
+
+        fireEvent.click(toggle);
+        expect(screen.getByRole('group', { name: 'Diapasón de guitarra, afinación estándar' })).toBeInTheDocument();
+        expect(screen.getByTestId('fretboard').querySelectorAll('button')).toHaveLength(78);
+        const highEOpen = screen.getByTestId('fret-5-0');
+        expect(highEOpen).toHaveAccessibleName('1 · Mi, traste 0, Mi 4');
+        expect(highEOpen).toHaveTextContent('Mi');
+        expect(highEOpen).toHaveStyle({ minWidth: '44px', minHeight: '44px', touchAction: 'auto' });
+        const legend = screen.getByRole('group', { name: 'Leyenda del diapasón' });
+        expect(legend).toHaveTextContent('raíz');
+        expect(legend).toHaveTextContent('acorde');
+        expect(legend).toHaveTextContent('escala');
+        expect(screen.getByTestId('fretboard-scroll')).toHaveStyle({ touchAction: 'auto', overflowX: 'auto' });
+        expect(screen.getByText('1 · Mi')).toHaveStyle({ position: 'sticky' });
+        fireEvent.pointerDown(highEOpen, { pointerId: 33, pointerType: 'touch' });
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+        expect(engine.pianoNoteOn).toHaveBeenCalledWith(64, 0.8);
+        expect(keyEl(64)).toHaveAttribute('aria-pressed', 'true');
+        expect(highEOpen).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.pointerCancel(highEOpen, { pointerId: 33 });
+        expect(engine.pianoNoteOff).toHaveBeenCalledWith(64);
+        expect(keyEl(64)).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.pointerDown(highEOpen, { pointerId: 34, pointerType: 'touch' });
+        fireEvent.pointerMove(highEOpen, { pointerId: 34, pointerType: 'touch', clientX: 20, clientY: 0 });
+        fireEvent.pointerUp(highEOpen, { pointerId: 34, pointerType: 'touch' });
+        expect(engine.pianoNoteOn).toHaveBeenCalledTimes(1);
+        expect(engine.pianoNoteOff).toHaveBeenCalledTimes(1);
+
+        fireEvent.pointerDown(highEOpen, { pointerId: 35, pointerType: 'mouse', button: 0 });
+        expect(engine.pianoNoteOn).toHaveBeenCalledTimes(2);
+        fireEvent.pointerUp(highEOpen, { pointerId: 35, pointerType: 'mouse' });
+        expect(engine.pianoNoteOff).toHaveBeenCalledTimes(2);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Ocultar diapasón' }));
+        expect(screen.queryByTestId('fretboard')).not.toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('highlights fretboard chord roots and releases held notes on close and window blur', async () => {
+        vi.useFakeTimers();
+        try {
+        const store = createPlaybackStore();
+        const engine = makeEngine({ harmonyProgression: [['C4', 'E4', 'G4']] });
+        renderPanel(engine, true, store);
+        act(() => store.update({ chordIndex: 0 }));
+        fireEvent.click(screen.getByRole('button', { name: 'Mostrar diapasón' }));
+        const cRoot = screen.getByTestId('fret-5-8');
+        expect(cRoot).toHaveAttribute('data-chord', 'true');
+        expect(cRoot).toHaveAttribute('data-root', 'true');
+        expect(cRoot).toHaveAccessibleName('1 · Mi, traste 8, Do 5, fundamental del acorde');
+
+        fireEvent.pointerDown(cRoot, { pointerId: 34, pointerType: 'touch' });
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+        fireEvent(window, new Event('blur'));
+        expect(engine.pianoNoteOff).toHaveBeenCalledWith(72);
+        expect(cRoot).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.pointerDown(cRoot, { pointerId: 35, pointerType: 'touch' });
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+        fireEvent.click(screen.getByRole('button', { name: 'Ocultar diapasón' }));
+        expect(engine.pianoNoteOff).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('shows the octave next to the range', () => {
         renderPanel();
         expect(screen.getByTestId('piano-octave')).toHaveTextContent('Octava 3');

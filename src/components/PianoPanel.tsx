@@ -21,6 +21,7 @@ import { harmonyGrid, isHarmonySequence, type HarmonyStep } from '../theory/harm
 import type { TimeSignature } from '../rhythms/meter';
 import type { PianoStatus } from '../audio/piano/PianoSampler';
 import PianoKeyboard from './piano/PianoKeyboard';
+import Fretboard from './piano/Fretboard';
 import MelodyControls from './piano/MelodyControls';
 import MidiControls from './piano/MidiControls';
 import { useMidiInput } from '../hooks/useMidiInput';
@@ -54,6 +55,7 @@ export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4],
     const { pianoNoteOn, pianoNoteOff, setPianoSustain, releaseAllPianoKeys, preloadPiano, recordMelody, cancelMelodyRecording } = engine;
     const { settings, setSettings, melody, canUndo, replaceMelody, undo } = session;
     const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set());
+    const [fretboardOpen, setFretboardOpen] = useState(false);
     const holdCounts = useRef(new Map<number, number>());
     const panelRef = useRef<HTMLElement | null>(null);
 
@@ -279,6 +281,32 @@ export default function PianoPanel({ engine, isPlaying, session, meter = [4, 4],
                     </Select>
                 </FormControl>
             </Stack>
+
+            <Button
+                size="small"
+                variant="outlined"
+                aria-expanded={fretboardOpen}
+                aria-controls="piano-fretboard-panel"
+                onClick={() => setFretboardOpen(open => !open)}
+                sx={{ mt: 1 }}
+            >
+                {fretboardOpen ? 'Ocultar diapasón' : 'Mostrar diapasón'}
+            </Button>
+            {fretboardOpen && (
+                <Box id="piano-fretboard-panel" sx={{ mt: 1, minWidth: 0, maxWidth: '100%' }}>
+                    <Typography variant="caption" sx={{ display: 'block', mb: 0.5, color: 'text.secondary' }}>
+                        Guitarra · afinación estándar · trastes 0–12
+                    </Typography>
+                    <Fretboard
+                        pressed={pressed}
+                        chordPcs={chordPcs}
+                        chordRootPc={chordRootPc}
+                        scalePcs={scalePcs}
+                        onNoteOn={noteOn}
+                        onNoteOff={noteOff}
+                    />
+                </Box>
+            )}
 
             <PianoKeyboard
                 startMidi={startMidi}
