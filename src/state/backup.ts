@@ -89,17 +89,94 @@ function combine<T extends Item>(local: T[], incoming: T[]) {
     return { items: [...items.values()], resolve: (id: string) => ids.get(id) ?? id, conflicts };
 }
 
+function logContentKey(entry: LogEntry): string {
+    const { id: _id, ...content } = entry;
+    return JSON.stringify(canonicalValue(content));
+}
+
+function contentHash(serialized: string): string {
+    let hash = 2166136261;
+    for (let index = 0; index < serialized.length; index++) {
+        hash = Math.imul(hash ^ serialized.charCodeAt(index), 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function conflictId(entry: LogEntry, contentKey: string): string {
+    return `${entry.id}~conflict-${contentHash(contentKey)}`;
+}
+
+function conflictBaseId(entry: LogEntry, contentKey: string): string | undefined {
+    const suffix = `~conflict-${contentHash(contentKey)}`;
+    if (entry.id.endsWith(suffix)) return entry.id.slice(0, -suffix.length);
+    const collisionSuffix = suffix + '-';
+    const marker = entry.id.lastIndexOf(collisionSuffix);
+    if (marker < 0) return undefined;
+    const collision = entry.id.slice(marker + collisionSuffix.length);
+    return /^(?:[2-9]|[1-9][0-9]+)$/.test(collision) ? entry.id.slice(0, marker) : undefined;
+}
+
+function combineHistory(local: LogEntry[], incoming: LogEntry[]) {
+    const entries: LogEntry[] = [];
+    const byId = new Map<string, Map<string, LogEntry>>();
+    const variantsByBaseId = new Map<string, Set<string>>();
+    const add = (entry: LogEntry, key: string) => {
+        let versions = byId.get(entry.id);
+        if (!versions) {
+            versions = new Map();
+            byId.set(entry.id, versions);
+        }
+        versions.set(key, entry);
+        entries.push(entry);
+    };
+    const hasConflictVariant = (entry: LogEntry, key: string) => {
+        if (variantsByBaseId.get(conflictId(entry, key))?.has(key)) return true;
+        const baseId = conflictBaseId(entry, key);
+        return baseId !== undefined && byId.get(baseId)?.has(key);
+    };
+    let conflicts = 0;
+    const addUniqueConflict = (entry: LogEntry, key: string) => {
+        const baseId = conflictId(entry, key);
+        let variantId = baseId;
+        let suffix = 2;
+        while (byId.get(variantId)?.size && !byId.get(variantId)?.has(key)) {
+            variantId = `${baseId}-${suffix++}`;
+        }
+        if (!byId.get(variantId)?.has(key)) {
+            add({ ...entry, id: variantId }, key);
+            const variants = variantsByBaseId.get(baseId) ?? new Set<string>();
+            variants.add(key);
+            variantsByBaseId.set(baseId, variants);
+            conflicts++;
+        }
+    };
+    for (const entry of local) {
+        const key = logContentKey(entry);
+        if (byId.get(entry.id)?.has(key)) continue;
+        if (byId.has(entry.id)) addUniqueConflict(entry, key);
+        else add(entry, key);
+    }
+    for (const entry of incoming) {
+        const key = logContentKey(entry);
+        if (byId.get(entry.id)?.has(key) || hasConflictVariant(entry, key)) continue;
+        if (byId.has(entry.id)) addUniqueConflict(entry, key);
+        else add(entry, key);
+    }
+    const items = entries.sort((first, second) => second.date - first.date || (first.id < second.id ? -1 : first.id > second.id ? 1 : 0));
+    return { items, conflicts };
+}
+
 export function mergeArchive(local: Archive, incoming: Archive) {
     const exercises = combine(local.exercises, incoming.exercises);
     const songs = combine(local.songs, incoming.songs);
     const routines = combine(local.routines, incoming.routines.map(plan => ({
         ...plan, blocks: plan.blocks.map(b => ({ ...b, exercise: b.exercise && exercises.resolve(b.exercise) })),
     })));
-    const logs = combine(local.history, incoming.history.map(log => ({ ...log, exercise: exercises.resolve(log.exercise) })));
+    const logs = combineHistory(local.history, incoming.history.map(log => ({ ...log, exercise: exercises.resolve(log.exercise) })));
     const resume = incoming.cursor && { ...incoming.cursor, id: routines.resolve(incoming.cursor.id) };
     const archive: Archive = {
         version: 1, exercises: exercises.items, songs: songs.items, routines: routines.items,
-        history: logs.items.sort((a,b) => b.date - a.date), cursor: local.cursor ?? resume,
+        history: logs.items, cursor: local.cursor ?? resume,
     };
     const songIds = Object.fromEntries(incoming.songs.map(song => [song.id, songs.resolve(song.id)]));
     return { archive, conflicts: exercises.conflicts + songs.conflicts + routines.conflicts + logs.conflicts, resume, songIds };

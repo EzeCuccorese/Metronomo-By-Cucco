@@ -1,4 +1,4 @@
-import { circle } from '../state/routine';
+import { circle, type SessionSnapshot } from '../state/routine';
 import { mergeArchive, parseArchive, type Archive } from '../state/backup';
 import { useRoutines } from './useRoutines';
 import { useSetlist } from './useSetlist';
@@ -16,11 +16,11 @@ import { usePomodoro } from './usePomodoro';
 const pattern = getBasePattern('zamba')!;
 const details = { title: 'Zamba en La', minutes: 15, comfortable: 72, notes: 'Dos más uno' };
 const restore = vi.fn();
-function useExample(playing: boolean, performance?: PerformanceSettings) {
+function useExample(playing: boolean, performance?: PerformanceSettings, currentPattern = pattern) {
     const clock = usePomodoro();
-    const mixer = useMixer(pattern, { onPanChange: vi.fn(), onMuteChange: vi.fn(), onVolumeChange: vi.fn() });
+    const mixer = useMixer(currentPattern, { onPanChange: vi.fn(), onMuteChange: vi.fn(), onVolumeChange: vi.fn() });
     return useExercises({
-        pattern, bpm: 66, clock, mixer, restore, isPlaying: playing,
+        pattern: currentPattern, bpm: 66, clock, mixer, restore, isPlaying: playing,
         trainer: { active: false, startBpm: 60, targetBpm: 120, barsPerStep: 4, bpmIncrement: 5, mode: 'linear' },
         silence: { active: false, chance: 0.3 },
         formas: { enabled: false, genre: 'Zamba', introBars: 8 },
@@ -64,8 +64,109 @@ describe('practice snapshots', () => {
         act(() => { vi.advanceTimersByTime(6000); });
         act(() => { window.dispatchEvent(new Event('pagehide')); });
         expect(result.current.active).toMatchObject({ elapsedMs: 9000, playingMs: 6000 });
+        expect(result.current.session).toEqual({ title: details.title, focusMs: 9000, playingMs: 6000, elapsedMs: 9000 });
+        let closed: SessionSnapshot | null = null;
+        act(() => { closed = result.current.takeSession(); });
+        expect(closed).toEqual({ title: details.title, focusMs: 9000, playingMs: 6000, elapsedMs: 9000 });
+        expect(result.current.session).toEqual({ title: details.title, focusMs: 0, playingMs: 0, elapsedMs: 0 });
+        let duplicate: SessionSnapshot | null = null;
+        act(() => { duplicate = result.current.takeSession(); });
+        expect(duplicate).toBeNull();
         act(() => result.current.finish());
         expect(result.current.active).toBeUndefined();
+    });
+
+    it('persists an active session for reload without counting time away', () => {
+        vi.useFakeTimers();
+        const first = renderHook(() => useExample(false));
+        act(() => first.result.current.save(details));
+        act(() => first.result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(4000); });
+        act(() => { window.dispatchEvent(new Event('pagehide')); });
+        first.unmount();
+        act(() => { vi.advanceTimersByTime(12000); });
+
+        const resumed = renderHook(() => useExample(false));
+        expect(resumed.result.current.active?.title).toBe(details.title);
+        expect(resumed.result.current.session).toEqual({ title: details.title, focusMs: 4000, playingMs: 0, elapsedMs: 4000 });
+        act(() => resumed.result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(2000); });
+        act(() => { expect(resumed.result.current.takeSession()?.elapsedMs).toBe(6000); });
+    });
+
+    it('does not restore or count a finished exercise after reload', () => {
+        vi.useFakeTimers();
+        const first = renderHook(() => useExample(false));
+        act(() => first.result.current.save(details));
+        act(() => first.result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(3000); });
+        act(() => first.result.current.finish());
+        expect(first.result.current.active).toBeUndefined();
+        expect(first.result.current.items[0].elapsedMs).toBe(3000);
+        act(() => { vi.advanceTimersByTime(12000); });
+        first.unmount();
+
+        const resumed = renderHook(() => useExample(false));
+        expect(resumed.result.current.active).toBeUndefined();
+        expect(resumed.result.current.session).toBeNull();
+        expect(resumed.result.current.items[0].elapsedMs).toBe(3000);
+    });
+
+    it('does not restore a removed exercise or attach time to it', () => {
+        vi.useFakeTimers();
+        const first = renderHook(() => useExample(false));
+        act(() => first.result.current.save(details));
+        act(() => first.result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(3000); });
+        const id = first.result.current.items[0].id;
+        act(() => first.result.current.remove(id));
+        expect(first.result.current.items).toEqual([]);
+        act(() => { vi.advanceTimersByTime(12000); });
+        first.unmount();
+
+        const resumed = renderHook(() => useExample(false));
+        expect(resumed.result.current.active).toBeUndefined();
+        expect(resumed.result.current.session).toBeNull();
+        expect(resumed.result.current.items).toEqual([]);
+    });
+
+    it('does not reactivate a session after switching A to B to A', () => {
+        vi.useFakeTimers();
+        const { result, rerender } = renderHook(
+            ({ currentPattern }) => useExample(false, undefined, currentPattern),
+            { initialProps: { currentPattern: pattern } },
+        );
+        act(() => result.current.save(details));
+        act(() => result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(3000); });
+        const elapsed = result.current.items[0].elapsedMs;
+
+        rerender({ currentPattern: getBasePattern('rock_basic')! });
+        expect(result.current.active).toBeUndefined();
+        expect(result.current.session).toBeNull();
+        const stoppedElapsed = result.current.items[0].elapsedMs;
+        rerender({ currentPattern: pattern });
+        expect(result.current.active).toBeUndefined();
+        expect(result.current.session).toBeNull();
+        act(() => { vi.advanceTimersByTime(12000); });
+        expect(stoppedElapsed).toBeGreaterThanOrEqual(elapsed);
+        expect(result.current.items[0].elapsedMs).toBe(stoppedElapsed);
+        expect(localStorage.getItem(STORAGE_PREFIX + 'study.exercise-session.v1')).toBe('null');
+    });
+
+    it('starts a separate session when switching exercises', () => {
+        vi.useFakeTimers();
+        const { result } = renderHook(() => useExample(false));
+        act(() => result.current.save(details));
+        act(() => result.current.clock.toggle());
+        act(() => { vi.advanceTimersByTime(2500); });
+        act(() => result.current.save({ ...details, title: 'Huayno' }));
+
+        expect(result.current.active?.title).toBe('Huayno');
+        expect(result.current.session).toEqual({ title: 'Huayno', focusMs: 0, playingMs: 0, elapsedMs: 0 });
+        expect(result.current.items.find(item => item.title === details.title)?.elapsedMs).toBe(2500);
+        act(() => { result.current.takeSession(); });
+        expect(result.current.session?.title).toBe('Huayno');
     });
 
     it('stores custom performance settings, omits defaults, and avoids conflicts with legacy exercises', () => {

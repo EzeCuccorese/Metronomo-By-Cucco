@@ -45,7 +45,7 @@ export function Backup({ library, routine, list, playing }: Props) {
     }
 
     async function apply(useIncomingCursor = false) {
-        if (!merged || applying) return;
+        if (!merged || applying || routine.historyBlocked) return;
         setApplying(true);
         try {
             const data = useIncomingCursor && merged.resume ? { ...merged.archive, cursor: merged.resume } : merged.archive;
@@ -77,12 +77,13 @@ export function Backup({ library, routine, list, playing }: Props) {
             <DialogTitle className="desk-row">Respaldo<Button disabled={applying} onClick={cancel}>Cerrar</Button></DialogTitle>
             <DialogContent><Stack spacing={2}>
                 <p>Sincronización manual, sin cuenta. Llevá el archivo al otro dispositivo y combiná las bibliotecas. Se guardan ejercicios, rutinas, historial, repertorio y el bloque en pausa.</p>
+                {routine.historyBlocked && <p role="alert">No se pudo respaldar el historial dañado. La combinación está deshabilitada para proteger los datos.</p>}
                 <label><input type="checkbox" checked={includePdfs} onChange={event => setIncludePdfs(event.target.checked)} /> Incluir PDFs adjuntos (máximo total 30 MiB)</label>
                 <Button variant="outlined" onClick={() => void exportCopy()}>Exportar copia</Button>
                 {busy ? <p>Pausá la rutina, el reloj y la reproducción antes de importar.</p> :
                     <label>Importar copia<input disabled={applying} style={{ display: 'block', width: '100%', paddingBlock: 12 }} type="file" accept=".json,application/json"
                         onChange={e => { const file = e.target.files?.[0]; if (file) read(file); e.target.value = ''; }}/></label>}
-                <BackupPreview busy={busy} merged={merged || undefined} cursor={current.cursor} pdfCount={incoming?.pdfs.length ?? 0} applying={applying} apply={apply} />
+                <BackupPreview busy={busy} historyBlocked={routine.historyBlocked} merged={merged || undefined} cursor={current.cursor} pdfCount={incoming?.pdfs.length ?? 0} applying={applying} apply={apply} />
                 <div role="status">{message}</div>
             </Stack></DialogContent>
         </Dialog>
@@ -91,8 +92,9 @@ export function Backup({ library, routine, list, playing }: Props) {
 
 type MergedBackup = ReturnType<typeof mergeArchive>;
 
-function BackupPreview({ busy, merged, cursor, pdfCount, applying, apply }: {
+function BackupPreview({ busy, historyBlocked, merged, cursor, pdfCount, applying, apply }: {
     busy: boolean;
+    historyBlocked: boolean;
     merged?: MergedBackup;
     cursor: Archive['cursor'];
     pdfCount: number;
@@ -104,8 +106,8 @@ function BackupPreview({ busy, merged, cursor, pdfCount, applying, apply }: {
         <p>Ejercicios · {merged.archive.exercises.length}　Rutinas · {merged.archive.routines.length}　Temas · {merged.archive.songs.length}</p>
         <p>PDFs para agregar · {pdfCount}. Los adjuntos que ya existen en este dispositivo se conservan.</p>
         <p>{merged.conflicts} diferencias. Conservamos ambas versiones. Podés comparar y eliminar copias después.</p>
-        <Button variant="contained" disabled={applying} onClick={() => void apply()}>Combinar y mantener mi posición</Button>
-        {merged.resume && cursor && <Button disabled={applying} onClick={() => void apply(true)}>Combinar y usar la posición del archivo</Button>}
+        <Button variant="contained" disabled={applying || historyBlocked} onClick={() => void apply()}>Combinar y mantener mi posición</Button>
+        {merged.resume && cursor && <Button disabled={applying || historyBlocked} onClick={() => void apply(true)}>Combinar y usar la posición del archivo</Button>}
     </article>;
 }
 
