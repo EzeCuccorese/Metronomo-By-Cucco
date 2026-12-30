@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.2.0 - 2026-12-30
+
+### Features
+- add guided study review
+- fijar metas semanales y consultar el avance por ejercicio
+- combinar historiales y proteger los registros dañados antes de reparar
+- registrar sesiones de estudio con tiempos de foco y reproducción
+- navegar el repertorio con un pedal MIDI configurable
+- guardar y consultar partituras PDF locales por tema
+- importar MusicXML por parte con cifrado y repeticiones
+- importar archivos MIDI locales como borradores de repertorio
+- recorrer introducción, casillas y coda en el repertorio
+- pausar el ensayo al terminar el compás y retomar la rampa
+- guardar rampas de tempo por tema en el repertorio
+- reorder songs while preserving the active rehearsal
+- rehearse an inclusive bar range from the music stand
+- let musicians hide upcoming chords in practice and stage views
+- add optional guitar fretboard alongside piano
+- generate reproducible harmony exercises with loop constraints
+- preview and append cycles of fifths and thirds
+- borrow chords from parallel modes in the harmony editor
+- add secondary dominants and tritone substitutions to harmony practice
+- add diatonic tensions and balance extended chord voicings
+- coordinate chord inversions and voice leading across editor, piano and accompaniment
+- model diatonic inversions and transpose progressions across all keys
+- align 7/8 accents, chord timing and practice controls with beat groups
+- add five percussion studies and honor snare and cymbal articulations
+- search the visual style library and show saved rhythm edits
+- coordinate band intros, breaks and endings with the musical pulse
+- add reproducible band performance and preserve practice silences
+- alinea la banda al compás y separa el bajo en la mezcla
+- integra sala de práctica, rutinas, repertorio y respaldo
+
+### Fixes
+- refresh weekly study progress when returning
+- evitar reactivar ejercicios al volver al ritmo anterior
+- ampliar el espacio de lectura del PDF en pantallas apaisadas
+- anunciar cambios del recorrido a lectores de pantalla
+- keep chords and transport visible on short landscape screens
+- keep the bar range readable on narrow screens
+- exclude hidden chord placeholders from screen reader output
+- preserve queued rhythm changes across delayed playback updates
+- preserve guide click settings across linked rhythm variants
+- preserve seeded timbre when humanization reorders attacks
+- preserve take timing, melody playback and percussion variation across tempo changes
+- reschedule dense percussion at tempo changes and verify stereo attacks
+- reschedule pending accompaniment when tempo changes before a downbeat
+- preserve requested tempo and downbeat across scheduled breaks
+
 ## 1.1.0 - 2026-12-26
 
 ### Features
